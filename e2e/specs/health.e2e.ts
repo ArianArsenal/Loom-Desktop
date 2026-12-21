@@ -30,7 +30,8 @@ describe("Health", () => {
     it("shows the cards in the phone's order", async () => {
       await expect($("main h1")).toHaveText("Health");
       for (const t of ["Workouts", "Body & Goals", "Trends & Streaks", "Fasting"]) await expect(card(t)).toBeExisting();
-      expect(await card("Trends & Streaks").getText()).toContain("Coming in the next update");
+      // Every card is built now: none says "coming soon"
+      expect(await $("main").getText()).not.toContain("Coming in the next update");
     });
 
     it("hides and reorders cards, and reads old hidden-card names", async () => {

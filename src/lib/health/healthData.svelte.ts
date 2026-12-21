@@ -5,6 +5,7 @@ import { emptyRecord, getRecord, type DailyRecord } from "../data/records";
 import { computeAchievements, type AchievementsState, type Exercise, type ExerciseTemplate, type WorkoutPreset } from "../data/workouts";
 import { prefs } from "../prefs.svelte";
 import type { SkincareProduct, SkincareRoutine } from "../data/routines";
+import type { FastingSession } from "../data/trends";
 
 class HealthData {
   record = $state<DailyRecord>(emptyRecord(""));
@@ -16,6 +17,11 @@ class HealthData {
   products = $state<SkincareProduct[]>([]);
   /** The last 7 days' records, oldest first (sleep average) */
   week = $state<DailyRecord[]>([]);
+  /** Two years of records, oldest first (trends, streaks, measurements) */
+  history = $state<DailyRecord[]>([]);
+  fasts = $state<FastingSession[]>([]);
+  /** Journal days and their mood (0 = none), for the mood chart and journal streak */
+  journal = $state<{ dateId: string; mood: number }[]>([]);
   loaded = $state(false);
 
   today = $derived(this.exercises.filter((e) => e.dateId === clock.today).sort((a, b) => a.id - b.id));
@@ -33,6 +39,22 @@ class HealthData {
       const today = clock.today;
       versions.of("daily_records");
       list<DailyRecord>("daily_records", { range: ["dateId", addDays(today, -6), today], order: "dateId" }).then((r) => (this.week = r));
+    });
+    $effect(() => {
+      const today = clock.today;
+      versions.of("daily_records");
+      list<DailyRecord>("daily_records", { range: ["dateId", addDays(today, -730), today], order: "dateId" }).then((r) => (this.history = r));
+    });
+    $effect(() => {
+      versions.of("fasting_sessions");
+      list<FastingSession>("fasting_sessions", { order: "endMillis", desc: true }).then((f) => (this.fasts = f));
+    });
+    $effect(() => {
+      const today = clock.today;
+      versions.of("diary_notes");
+      list<{ dateId: string; mood: number }>("diary_notes", { range: ["dateId", addDays(today, -730), today] }).then(
+        (n) => (this.journal = n.map((x) => ({ dateId: x.dateId, mood: x.mood }))),
+      );
     });
     $effect(() => {
       versions.of("skincare_routines");

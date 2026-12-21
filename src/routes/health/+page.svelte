@@ -8,9 +8,11 @@
   import SkincareHealth from "$lib/health/SkincareHealth.svelte";
   import HydrationHealth from "$lib/health/HydrationHealth.svelte";
   import SleepCard from "$lib/health/SleepCard.svelte";
+  import TrendsCard from "$lib/health/TrendsCard.svelte";
+  import MeasurementsCard from "$lib/health/MeasurementsCard.svelte";
+  import FastingCard from "$lib/health/FastingCard.svelte";
   import { healthCardTitle, healthOrder, migrateHidden } from "$lib/health/cards";
   import { health } from "$lib/health/healthData.svelte";
-  import Card from "$lib/ui/Card.svelte";
   import CustomizeCards from "$lib/ui/CustomizeCards.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Masonry from "$lib/ui/Masonry.svelte";
@@ -39,10 +41,9 @@
       {:else if id === "skincare"}<SkincareHealth />
       {:else if id === "hydration"}<HydrationHealth />
       {:else if id === "sleep"}<SleepCard />
-      {:else}
-        <Card title={healthCardTitle(id)}>
-          <p class="muted small">Coming in the next update.</p>
-        </Card>
+      {:else if id === "trends"}<TrendsCard />
+      {:else if id === "measurements"}<MeasurementsCard />
+      {:else if id === "fasting"}<FastingCard />
       {/if}
     {/snippet}
   </Masonry>
