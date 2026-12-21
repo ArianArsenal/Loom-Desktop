@@ -141,3 +141,40 @@ export const addToPantry = (f: Omit<FoodItem, "id" | "isUserCreated">) =>
 
 /** "100 g", "1.5 cups" etc.: drops a pointless ".0" */
 export const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
+
+// ---- Shortcuts: copy a day's meals, meal templates ("meal_templates" setting)
+
+export interface MealTemplate {
+  name: string;
+  logs: ConsumedFoodLog[];
+}
+/** The one hand-made "Adjustment" entry a day can have (Calendar's macro edit) */
+const ADJUSTMENT_ID = "adjustment";
+const isAdjustment = (l: ConsumedFoodLog) => l.id === ADJUSTMENT_ID;
+
+export const mealTemplates = () => prefs.json<MealTemplate[]>("meal_templates", []);
+
+async function addLogs(logs: ConsumedFoodLog[], dateId: string) {
+  const now = Date.now();
+  for (const l of logs.filter((x) => !isAdjustment(x))) await restoreMeal({ ...l, id: uuid(), timestamp: now }, dateId);
+}
+
+/** Re-logs every meal of `fromDateId` today; returns how many were copied. */
+export async function copyMeals(fromDateId: string, toDateId = clock.today): Promise<number> {
+  const [rec] = await list<{ consumedFoodsJson: string }>("daily_records", { eq: { dateId: fromDateId } });
+  const logs = decodeList<ConsumedFoodLog>(rec?.consumedFoodsJson).filter((l) => !isAdjustment(l));
+  await addLogs(logs, toDateId);
+  return logs.length;
+}
+
+/** Saves today's meals as a template (replacing one with the same name); false when there's nothing to save. */
+export async function saveMealTemplate(name: string, fromDateId = clock.today): Promise<boolean> {
+  const [rec] = await list<{ consumedFoodsJson: string }>("daily_records", { eq: { dateId: fromDateId } });
+  const logs = decodeList<ConsumedFoodLog>(rec?.consumedFoodsJson).filter((l) => !isAdjustment(l));
+  const clean = name.trim();
+  if (!logs.length || !clean) return false;
+  await prefs.setJson("meal_templates", [...mealTemplates().filter((t) => t.name.toLowerCase() !== clean.toLowerCase()), { name: clean, logs }]);
+  return true;
+}
+export const applyMealTemplate = (t: MealTemplate) => addLogs(t.logs, clock.today);
+export const deleteMealTemplate = (name: string) => prefs.setJson("meal_templates", mealTemplates().filter((t) => t.name !== name));

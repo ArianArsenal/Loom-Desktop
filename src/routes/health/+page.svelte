@@ -3,6 +3,11 @@
   import { prefs } from "$lib/prefs.svelte";
   import BodyCard from "$lib/health/BodyCard.svelte";
   import WorkoutsCard from "$lib/health/WorkoutsCard.svelte";
+  import NutritionHealth from "$lib/health/NutritionHealth.svelte";
+  import SupplementsCard from "$lib/health/SupplementsCard.svelte";
+  import SkincareHealth from "$lib/health/SkincareHealth.svelte";
+  import HydrationHealth from "$lib/health/HydrationHealth.svelte";
+  import SleepCard from "$lib/health/SleepCard.svelte";
   import { healthCardTitle, healthOrder, migrateHidden } from "$lib/health/cards";
   import { health } from "$lib/health/healthData.svelte";
   import Card from "$lib/ui/Card.svelte";
@@ -29,6 +34,11 @@
     {#snippet item(id)}
       {#if id === "workout"}<WorkoutsCard />
       {:else if id === "bio"}<BodyCard />
+      {:else if id === "nutrition"}<NutritionHealth />
+      {:else if id === "supplements"}<SupplementsCard />
+      {:else if id === "skincare"}<SkincareHealth />
+      {:else if id === "hydration"}<HydrationHealth />
+      {:else if id === "sleep"}<SleepCard />
       {:else}
         <Card title={healthCardTitle(id)}>
           <p class="muted small">Coming in the next update.</p>

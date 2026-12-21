@@ -3,7 +3,8 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
-  let { label, items }: { label: string; items: Snippet<[() => void]> } = $props();
+  /** `text`: show a text button instead of the ⋮ icon */
+  let { label, items, text }: { label: string; items: Snippet<[() => void]>; text?: string } = $props();
 
   let open = $state(false);
   let btn: HTMLButtonElement | undefined = $state();
@@ -41,8 +42,16 @@
   });
 </script>
 
-<button bind:this={btn} type="button" class="icon-btn" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onclick={toggle}>
-  <Icon name="more" />
+<button
+  bind:this={btn}
+  type="button"
+  class={text ? "btn text" : "icon-btn"}
+  aria-label={label}
+  title={text ? undefined : label}
+  aria-haspopup="menu"
+  aria-expanded={open}
+  onclick={toggle}>
+  {#if text}{text}{:else}<Icon name="more" />{/if}
 </button>
 {#if open}
   <div bind:this={pop} class="menu" role="menu" style:top="{pos.top}px" style:left="{pos.left}px">
