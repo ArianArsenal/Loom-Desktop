@@ -44,4 +44,8 @@ export const backupApi = {
   mediaPath: (url: string) => invoke<string | null>("media_path", { url }),
   mediaAdd: (path: string) => invoke<string>("media_add", { path }),
   mediaAddBytes: (data: number[], ext: string) => invoke<string>("media_add_bytes", { data, ext }),
+  /** Any media kind: "image" | "video" | "audio" | "file"; returns [url, original file name] */
+  mediaAddKind: (path: string, kind: string) => invoke<[string, string]>("media_add_kind", { path, kind }),
+  mediaAddKindBytes: (data: number[], ext: string, kind: string) => invoke<string>("media_add_kind_bytes", { data, ext, kind }),
+  openExternal: (target: string) => invoke<void>("open_external", { target }),
 };

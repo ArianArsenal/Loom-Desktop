@@ -48,10 +48,21 @@ The laptop keeps window/layout settings (sidebar folded, open skincare dropdowns
 Calendar week view, Trends period, weekly backup folder and last run) in
 its own `laptop` store. They're never written into backups, so the phone never sees them.
 
-## 5. Spaces (laptop, round 1)
+## 5. Spaces (laptop)
 
-- The laptop edits these block types: text, headings, bullet and numbered lists, to-dos, quotes, callouts,
-  toggles, cards (pin to Home/Health), galleries, progress, space links, tables and calendars. Other
-  blocks made on the phone show as "Opens on your phone for now" and are kept exactly as they are.
+- The laptop edits every block type the phone has. A type it doesn't know (from a newer phone) shows
+  as "Opens on your phone for now" and is kept exactly as it is.
+- The "/" menu shows the blocks in groups (Text, Layout, Media, Data, Time, More), keeps matching while
+  you type several words ("/heading 2"), and closes when you click anywhere else. Phone: consider the same.
+- Web links and bookmarks stay offline on the laptop: a bookmark shows the title, description and
+  picture the phone saved; its title and description can be typed by hand instead of fetched.
+- Audio blocks record from the microphone as .webm (Opus). Check the phone plays .webm voice notes.
+- File blocks open in the file's own Windows app; PDFs preview inside the page. Media blocks take any
+  file except programs and scripts (exe, bat, ps1…), up to 512 MB.
+- Sketches keep the phone's canvas shape (about 1.2:1, tall about 0.7:1) so drawings don't stretch;
+  stroke widths are in the phone's pixels.
+- Timer and countdown: at the end the phone's chime plays and the taskbar button flashes (no Windows
+  notification), also when another page is open, as long as Loom is running.
+- Kanban, timeline events and the sketch are dragged with the mouse; the phone uses long-press.
 - "Copy as Markdown" puts the page on the clipboard (the phone shares a file); the format is the same.
 - Text blocks are saved without the phone's leading zero-width space; the phone adds it back when editing.

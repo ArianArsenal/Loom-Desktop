@@ -5,6 +5,7 @@
   import { untrack } from "svelte";
   import { adjustFormats, removeBlock, splitFormats, TEXT_TYPES, update, type Block } from "../data/spaces";
   import { useEditor } from "./editorState.svelte";
+  import { matching } from "./blockTypes";
   import { plainText, selectionOffsets, setSelection, toHtml } from "./richText";
 
   let {
@@ -48,7 +49,7 @@
     shown = text + "\u0000" + JSON.stringify(formats);
     ed.update(block.id, { content: text, textFormats: formats }, `type:${block.id}`);
     // "/" on an empty line opens the block menu; it filters as you type
-    if (text.startsWith("/") && !text.includes(" ")) ed.slashFor = block.id;
+    if (text.startsWith("/") && (!text.includes(" ") || matching(text.slice(1)).length > 0)) ed.slashFor = block.id;
     else if (ed.slashFor === block.id) ed.slashFor = null;
   }
 

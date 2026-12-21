@@ -69,7 +69,6 @@ export interface Space {
 }
 
 /** The block types this app can show and edit (more come in later rounds). */
-export const EDITABLE = ["TEXT", "HEADING", "BULLET", "TODO", "TOGGLE", "CARD", "GALLERY", "PROGRESS", "SPACE", "TABLE", "CALENDAR"] as const;
 /** Blocks whose text is typed straight into the line. */
 export const TEXT_TYPES = ["TEXT", "HEADING", "HEADING_2", "HEADING_3", "HEADING_4", "BULLET", "NUMBER", "TODO", "QUOTE", "CALLOUT", "TOGGLE"];
 /** Blocks that hold other blocks. */

@@ -17,6 +17,21 @@
     void query;
     active = 0;
   });
+  // Closes on a click anywhere else, or when the caret moves to another field
+  $effect(() => {
+    const id = ed.slashFor;
+    if (!id) return;
+    const inside = (t: EventTarget | null) => t instanceof Element && (!!t.closest(".slash") || t.closest("[data-block-text]")?.getAttribute("data-block-text") === id);
+    const away = (e: Event) => {
+      if (!inside(e.target)) ed.slashFor = null;
+    };
+    document.addEventListener("pointerdown", away, true);
+    document.addEventListener("focusin", away, true);
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("focusin", away, true);
+    };
+  });
   // Under the line, kept on screen
   $effect(() => {
     const id = ed.slashFor;
@@ -24,7 +39,7 @@
     untrack(() => {
       const line = document.querySelector(`[data-block-text="${id}"]`);
       const r = line?.getBoundingClientRect();
-      if (r) pos = { top: Math.min(r.bottom + 4, innerHeight - 340), left: Math.min(r.left, innerWidth - 300) };
+      if (r) pos = { top: Math.min(r.bottom + 4, innerHeight - 390), left: Math.min(r.left, innerWidth - 300) };
     });
   });
 
@@ -52,6 +67,7 @@
       e.stopPropagation();
       const n = options.length || 1;
       active = (active + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      requestAnimationFrame(() => document.querySelector(".slash [aria-selected=true]")?.scrollIntoView({ block: "nearest" }));
     } else if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
@@ -70,6 +86,7 @@
 {#if ed.slashFor && block}
   <div class="slash" role="listbox" aria-label="Add a block" style:top="{pos.top}px" style:left="{pos.left}px">
     {#each options as c, i (c.type)}
+      {#if !query.trim() && c.group !== options[i - 1]?.group}<p class="group">{c.group}</p>{/if}
       <button
         type="button"
         role="option"
@@ -92,7 +109,7 @@
     position: fixed;
     z-index: 50;
     width: 290px;
-    max-height: 330px;
+    max-height: 380px;
     overflow-y: auto;
     padding: 6px;
     border-radius: 14px;
@@ -128,6 +145,14 @@
   .txt {
     display: flex;
     flex-direction: column;
+  }
+  .group {
+    margin: 8px 8px 2px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--on-surface-variant);
   }
   .none {
     padding: 8px;

@@ -12,7 +12,9 @@
   };
 </script>
 
-<div class={["text-block", block.type.toLowerCase(), { done: block.type === "TODO" && block.isChecked }]}>
+<div
+  class={["text-block", block.type.toLowerCase(), { done: block.type === "TODO" && block.isChecked }]}
+  style:--callout={block.type === "CALLOUT" && /^#[0-9a-f]{6}/i.test(block.secondaryContent) ? block.secondaryContent.slice(0, 7) : undefined}>
   {#if block.type === "BULLET"}
     <span class="marker" aria-hidden="true">•</span>
   {:else if block.type === "NUMBER"}
@@ -26,7 +28,17 @@
       disabled={ed.readOnly || block.isLocked}
       onchange={(e) => ed.update(block.id, { isChecked: e.currentTarget.checked })} />
   {:else if block.type === "CALLOUT"}
-    <span class="marker call" aria-hidden="true">{block.icon || "💡"}</span>
+    <input
+      class="call"
+      aria-label="Callout icon"
+      title="Type an emoji"
+      value={block.icon || "💡"}
+      readonly={ed.readOnly || block.isLocked}
+      onfocus={(e) => e.currentTarget.select()}
+      oninput={(e) => {
+        const v = [...e.currentTarget.value.trim()].slice(-2).join("");
+        if (v) ed.update(block.id, { icon: v });
+      }} />
   {/if}
   <TextLine {block} placeholder={placeholders[block.type] ?? ""} />
 </div>
@@ -86,13 +98,22 @@
   .quote :global(.line) {
     font-style: italic;
   }
+  /* Its colour (secondaryContent "#RRGGBB" on the phone), faint behind the text */
   .callout {
     padding: 10px 12px;
     border-radius: 12px;
-    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    background: color-mix(in srgb, var(--callout, var(--primary)) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--callout, var(--primary)) 30%, transparent);
   }
   .call {
-    width: auto;
-    padding-top: 2px;
+    flex: none;
+    width: 34px;
+    border: none;
+    background: transparent;
+    font-size: 1.2rem;
+    text-align: center;
+    outline: none;
+    padding: 0;
+    cursor: pointer;
   }
 </style>

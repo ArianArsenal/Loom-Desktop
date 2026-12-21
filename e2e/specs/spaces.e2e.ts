@@ -1,7 +1,7 @@
 // Spaces: the list (nesting, search, tags, trash), the page (title, icon, cover, tags, pin, private),
 // the editor (typing, Enter/Backspace, the "/" menu, styles, row menu, drag, Undo/Redo), each of the
 // 11 block types, layouts, Markdown, and cards pinned to Home.
-import { $, $$, browser, call, card, dayOffset, expect, go, loadFixture, resize, today } from "../helpers";
+import { $, $$, browser, call, card, dayOffset, expect, go, loadFixture, reload, resize, today } from "../helpers";
 
 const DAY = 86_400_000;
 const btn = (scope: any, text: string) => scope.$(`.//button[normalize-space()="${text}"]`);
@@ -74,7 +74,9 @@ describe("Spaces", () => {
           block("CALENDAR", { id: IDS.cal, calendarEvents: { [today()]: [{ id: "e1", title: "Shop", type: "Task", details: "", checklist: [], imageUrl: "", frequency: "Once" }] } }),
           block("CARD", { id: IDS.card, content: "Daily", pinnedTab: "Home", children: [block("TODO", { content: "Stretch" })] }),
           block("KANBAN", { content: "Board" }),
+          block("FUTURE_BLOCK", { content: "From a newer phone" }),
         ]),
+        space("M", "More blocks", { updatedAt: Date.now() - 3000 }, []),
         space("B", "Linked page", { updatedAt: Date.now() - 1000 }, [block("TEXT", { content: "Inside B" })]),
         space("P", "Private notes", { isPrivate: true, updatedAt: Date.now() - 2000 }, [block("TEXT", { content: "secret recipe" })]),
         space("T", "Old space", { isDeleted: true, deletedAt: Date.now() - 2 * DAY }, [block("TEXT", { content: "old" })]),
@@ -118,7 +120,7 @@ describe("Spaces", () => {
       await listItem("Recipes").click();
       await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Recipes");
     });
-    it("shows all 11 block types and keeps phone-only blocks", async () => {
+    it("shows the block types and keeps unknown ones as they are", async () => {
       await expect(line("Breakfast")).toBeExisting();
       await expect(line("Eggs")).toBeExisting(); // the phone's zero-width space is gone
       await expect(line("Low heat")).toBeExisting();
@@ -128,7 +130,9 @@ describe("Spaces", () => {
       await expect(pageCard().$('div[aria-label="Gallery Plates"] input[aria-label="Title of photo 1"]')).toHaveValue("Blue");
       await expect(pageCard().$(`button[aria-label*="1 card"]`)).toBeExisting();
       await expect(pageCard().$('div[aria-label="Card Daily"]')).toHaveText(expect.stringContaining("Stretch"));
+      await expect(pageCard().$('div[aria-label="Column To Do"]')).toBeExisting(); // the kanban board
       await expect(pageCard()).toHaveText(expect.stringContaining("Opens on your phone for now"));
+      expect(await findBlock("A", (b) => b.type === "FUTURE_BLOCK")).toBeTruthy();
     });
     it("types, splits with Enter and joins with Backspace, saving the phone's format", async () => {
       await caretIn(await line("Omelette"));
@@ -145,8 +149,13 @@ describe("Spaces", () => {
     });
     it("adds each block type from the / menu", async () => {
       const kinds: [string, string][] = [
-        ["Text", "TEXT"], ["Heading", "HEADING"], ["Bullet list", "BULLET"], ["To-do", "TODO"], ["Toggle", "TOGGLE"], ["Card", "CARD"],
-        ["Gallery", "GALLERY"], ["Progress", "PROGRESS"], ["Link to a space", "SPACE"], ["Table", "TABLE"], ["Calendar", "CALENDAR"],
+        ["Text", "TEXT"], ["Heading", "HEADING"], ["Heading 2", "HEADING_2"], ["Heading 3", "HEADING_3"], ["Heading 4", "HEADING_4"],
+        ["Bullet list", "BULLET"], ["Numbered list", "NUMBER"], ["To-do", "TODO"], ["Toggle", "TOGGLE"], ["Quote", "QUOTE"],
+        ["Callout", "CALLOUT"], ["Divider", "DIVIDER"], ["Card", "CARD"], ["Link to a space", "SPACE"], ["Table of contents", "TOC"],
+        ["Image", "IMAGE"], ["Gallery", "GALLERY"], ["Video", "VIDEO"], ["Audio", "AUDIO"], ["File", "FILE"], ["Link", "LINK"],
+        ["Web bookmark", "BOOKMARK"], ["Table", "TABLE"], ["Database", "DATABASE"], ["Kanban board", "KANBAN"], ["Chart", "CHART"],
+        ["Progress", "PROGRESS"], ["Calendar", "CALENDAR"], ["Timeline", "TIMELINE"], ["Pomodoro timer", "TIMER"], ["Countdown", "COUNTDOWN"],
+        ["Code", "CODE"], ["Math", "MATH"], ["Sketch", "SKETCH"],
       ];
       // On the linked page, so Recipes keeps its blocks for the tests below
       await pageCard().$('button[aria-label="Open Linked page"]').click();
@@ -155,7 +164,7 @@ describe("Spaces", () => {
         const count = (await blocks("B")).filter((b: any) => b.type === kind).length;
         await caretIn(await line("Inside B"));
         await browser.keys("Enter");
-        await type("/" + label.split(" ")[0].toLowerCase());
+        await type("/" + label.toLowerCase());
         const menu = $('div[role="listbox"][aria-label="Add a block"]');
         await expect(menu).toBeExisting();
         await menu.$(`.//button[.//b[normalize-space()="${label}"]]`).click();
@@ -167,6 +176,13 @@ describe("Spaces", () => {
       await type("/zzz");
       await expect($('div[aria-label="Add a block"]')).toHaveText(expect.stringContaining("No block called"));
       await browser.keys("Escape");
+      await expect($('div[aria-label="Add a block"]')).not.toBeExisting();
+      // A click anywhere else closes it too
+      await browser.keys("End");
+      await browser.keys("Enter");
+      await type("/");
+      await expect($('div[aria-label="Add a block"]')).toBeExisting();
+      await pageCard().$('input[aria-label="Title"]').click();
       await expect($('div[aria-label="Add a block"]')).not.toBeExisting();
       await listItem("Recipes").click();
       await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Recipes");
@@ -407,6 +423,325 @@ describe("Spaces", () => {
       await c.$(".//a[normalize-space()=\"Open in Spaces\"]").click();
       await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Cook Book");
       expect(dayOffset(0)).toBe(today());
+    });
+  });
+
+  describe("More blocks", () => {
+    const M = "M";
+    const get = (id: string) => findBlock(M, (b) => b.id === id);
+    const meta = async (id: string) => JSON.parse((await get(id)).secondaryContent || "{}");
+    const el = (label: string) => pageCard().$(`[aria-label="${label}"]`);
+    const dragBy = (target: any, dx: number, dy: number) =>
+      browser
+        .action("pointer", { parameters: { pointerType: "mouse" } })
+        .move({ origin: target })
+        .down()
+        .move({ duration: 120, origin: "pointer", x: Math.sign(dx) * 8, y: Math.sign(dy) * 8 })
+        .move({ duration: 250, origin: "pointer", x: dx - Math.sign(dx) * 8, y: dy - Math.sign(dy) * 8 })
+        .up()
+        .perform();
+    before(async () => {
+      const png = Array.from(Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")));
+      const img = await call<string>("media_add_kind_bytes", { data: png, ext: "png", kind: "image" });
+      const pdf = await call<string>("media_add_kind_bytes", { data: Array.from(Buffer.from("%PDF-1.1\n%%EOF")), ext: "pdf", kind: "file" });
+      const aud = await call<string>("media_add_kind_bytes", { data: [26, 69, 223, 163], ext: "webm", kind: "audio" });
+      await call("space_blocks_set", {
+        spaceId: M,
+        blocks: [
+          block("HEADING", { content: "Top" }),
+          block("HEADING_3", { content: "Deeper" }),
+          block("TOC", { id: "toc" }),
+          block("CALLOUT", { id: "call", content: "Careful", icon: "⚠️", secondaryContent: "#F44336" }),
+          block("DIVIDER"),
+          block("IMAGE", { id: "img", url: img }),
+          block("IMAGE", { id: "img2" }),
+          block("AUDIO", { id: "aud", url: aud, content: "Voice" }),
+          block("FILE", { id: "pdf", url: pdf, content: "Plan.pdf" }),
+          block("FILE", { id: "gone", url: "file:///data/user/0/com.example.loom/files/media_404.pdf" }),
+          block("LINK", { id: "link" }),
+          block("BOOKMARK", { id: "bm", url: "github.com", secondaryContent: "github.com|||GitHub|||Where code lives|||" }),
+          block("CODE", { id: "code", content: "print(1)" }),
+          block("MATH", { id: "math", content: "x^2 + a_1" }),
+          block("SKETCH", { id: "sk" }),
+          block("KANBAN", { id: "kb" }),
+          block("CHART", { id: "ch", content: "\u200BMon: 3\nTue: 5" }),
+          block("DATABASE", {
+            id: "db",
+            secondaryContent: JSON.stringify({
+              properties: [
+                { id: "p1", name: "Item", type: "TEXT", options: {} },
+                { id: "p2", name: "Price", type: "NUMBER", options: {} },
+                { id: "p3", name: "Qty", type: "NUMBER", options: {} },
+                { id: "p4", name: "Total", type: "FORMULA", options: { __formula: "{Price} * {Qty}" } },
+                { id: "p5", name: "State", type: "STATUS", options: {} },
+              ],
+              calculations: {},
+            }),
+            tableData: [["Pen", "2", "10", "", ""], ["Ink", "15", "2", "", "Done"]],
+          }),
+          block("TIMELINE", {
+            id: "tl",
+            secondaryContent: JSON.stringify({ mode: "WEEKDAYS", startDayOfWeek: 2, granularityMin: 30, startHour: 8, endHour: 20 }),
+            children: [block("TIMELINE_CARD", { id: "ev", content: "\u200BGym", secondaryContent: JSON.stringify({ dayIndex: 0, startTimeMin: 9 * 60, durationMin: 60, colorHex: "#2196F3" }) })],
+          }),
+          block("TIMER", { id: "tm" }),
+          block("COUNTDOWN", { id: "cd", secondaryContent: JSON.stringify({ targetTimeMillis: Date.now() - 1000, title: "Launch" }) }),
+          block("TEXT", { content: "End" }),
+        ],
+      });
+      await listItem("More blocks").click();
+      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("More blocks");
+    });
+
+    // SHOTS=1: pictures of every new block, light and dark, for a look
+    after(async function () {
+      if (!process.env.SHOTS) return;
+      const dir = process.env.SHOTS_DIR ?? "e2e/.shots";
+      for (const theme of ["light", "dark"]) {
+        await call("pref_set", { store: "prefs", key: "app_theme", kind: "string", value: theme === "dark" ? "Dark" : "Light" });
+        await reload();
+        await go("/spaces");
+        await listItem("More blocks").click();
+        await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("More blocks");
+        const ids = ["toc", "img", "aud", "link", "code", "sk", "kb", "ch", "db", "tl", "tm", "cd"];
+        for (const id of ids) {
+          await browser.execute((i) => document.querySelector(`[data-row-id="${i}"]`)?.scrollIntoView({ block: "start" }), id);
+          await browser.pause(150);
+          await browser.saveScreenshot(`${dir}/blocks-${theme}-${id}.png`);
+        }
+      }
+      await call("pref_set", { store: "prefs", key: "app_theme", kind: "string", value: "System" });
+    });
+    it("shows the callout's colour and changes its icon; lists headings and jumps to them", async () => {
+      const box = pageCard().$(`.//div[@data-row-id="call"]//div[contains(@class,"callout")]`);
+      expect(await box.getAttribute("style")).toContain("#F44336");
+      // (WebDriver can't type emoji)
+      await browser.execute((i: HTMLInputElement) => {
+        i.value = "💡";
+        i.dispatchEvent(new Event("input", { bubbles: true }));
+      }, await pageCard().$('input[aria-label="Callout icon"]'));
+      await browser.waitUntil(async () => (await get("call")).icon === "💡");
+      const toc = el("Table of Contents");
+      await expect(toc).toHaveText(expect.stringContaining("Top"));
+      await toc.$('.//button[normalize-space()="Deeper"]').click();
+      await browser.waitUntil(() => browser.execute(() => document.activeElement?.textContent === "Deeper"));
+      await expect(pageCard().$('div[role="separator"]')).toBeExisting();
+    });
+
+    it("shows a stored image, pastes into an empty one, and removes with Undo", async () => {
+      await expect(pageCard().$(`.//div[@data-row-id="img"]//img`)).toBeExisting();
+      await browser.execute(() => {
+        const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], "dot.png", { type: "image/png" }));
+        document.querySelector('[data-row-id="img2"] [aria-label="Image"]')!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true }));
+      });
+      await browser.waitUntil(async () => /files\/media_\d+\.png$/.test((await get("img2")).url));
+      const imgRow = pageCard().$('[data-row-id="img"]');
+      await imgRow.moveTo();
+      await imgRow.$('.//button[normalize-space()="Remove image"]').click();
+      await browser.waitUntil(async () => (await get("img")).url === "");
+      await $('.//div[contains(@class,"snack")]//button[normalize-space()="Undo"]').click();
+      await browser.waitUntil(async () => (await get("img")).url !== "");
+    });
+
+    it("plays audio at a chosen speed, previews a PDF, and says when a file is missing", async () => {
+      const row = pageCard().$('[data-row-id="aud"]');
+      await expect(row.$("audio")).toBeExisting();
+      await row.$('button[title="Playback speed"]').click();
+      await expect(row.$('button[title="Playback speed"]')).toHaveText("1.25×");
+      expect(await row.$("audio").getProperty("playbackRate")).toBe(1.25);
+      await expect(pageCard().$('[data-row-id="pdf"] iframe[title="Plan.pdf"]')).toBeExisting();
+      await expect(pageCard().$('[data-row-id="pdf"]')).toHaveText(expect.stringContaining("PDF"));
+      await expect(pageCard().$('[data-row-id="gone"]')).toHaveText(expect.stringContaining("isn't on this computer"));
+      // Only Loom's own media files (and web links) can be opened
+      expect((await call("open_external", { target: "C:/Windows/notepad.exe" })).__error).toContain("isn't on this computer");
+      expect((await call("media_add_kind_bytes", { data: [77, 90], ext: "exe", kind: "file" })).__error).toContain("can't be attached");
+    });
+
+    it("adds a link, shows a cached bookmark offline, and edits its title", async () => {
+      const input = pageCard().$('input[aria-label="Web link"]');
+      await input.setValue("example.com/page");
+      await browser.keys("Enter");
+      await browser.waitUntil(async () => (await get("link")).url === "https://example.com/page");
+      await expect(pageCard().$('button[aria-label="Open https://example.com/page"]')).toHaveText(expect.stringContaining("example.com"));
+      await expect(pageCard().$('button[aria-label="Open github.com"]')).toHaveText(expect.stringContaining("Where code lives"));
+      await pageCard().$('input[aria-label="Bookmark title"]').setValue("GitHub home");
+      await browser.waitUntil(async () => (await get("bm")).secondaryContent === "github.com|||GitHub home|||Where code lives|||");
+    });
+
+    it("edits code with its language, and math with symbols, powers and indexes", async () => {
+      await pageCard().$('select[aria-label="Language"]').selectByVisibleText("Python");
+      await browser.waitUntil(async () => (await get("code")).secondaryContent === "Python");
+      const code = pageCard().$('textarea[aria-label="Code"]');
+      await code.click();
+      await browser.keys(["Control", "End"]);
+      await browser.keys("Enter");
+      await browser.keys("Tab");
+      await type("x");
+      await browser.waitUntil(async () => (await get("code")).content === "print(1)\n  x");
+      const math = pageCard().$('[data-row-id="math"]');
+      await expect(math.$("sup")).toHaveText("2");
+      await expect(math.$("sub")).toHaveText("1");
+      await math.$("button.view").click();
+      await browser.keys("End");
+      await math.$('.//div[@aria-label="Math Symbols"]/button[normalize-space()="π"]').click();
+      await browser.waitUntil(async () => (await get("math")).content === "x^2 + a_1π");
+    });
+
+    it("draws, undoes a stroke, goes tall, and clears after asking", async () => {
+      const canvas = pageCard().$('[data-row-id="sk"] canvas');
+      await canvas.scrollIntoView({ block: "center" });
+      await dragBy(canvas, 60, 30);
+      await browser.waitUntil(async () => (await get("sk")).sketchStrokes.length === 1);
+      const stroke = (await get("sk")).sketchStrokes[0];
+      expect(stroke.color).toBe("#000000");
+      expect(stroke.points.every((p: any) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)).toBe(true);
+      await pageCard().$('[data-row-id="sk"] button[aria-label="Colour #F44336"]').click();
+      await dragBy(canvas, -40, 20);
+      await browser.waitUntil(async () => (await get("sk")).sketchStrokes.length === 2);
+      expect((await get("sk")).sketchStrokes[1].color).toBe("#F44336");
+      await pageCard().$('[data-row-id="sk"] button[aria-label="Undo stroke"]').click();
+      await browser.waitUntil(async () => (await get("sk")).sketchStrokes.length === 1);
+      await pageCard().$('[data-row-id="sk"] button[aria-label="Tall canvas"]').click();
+      await browser.waitUntil(async () => (await get("sk")).secondaryContent === "tall");
+      await pageCard().$('[data-row-id="sk"] button[aria-label="Clear"]').click();
+      await btn(await topDialog(), "Clear").click();
+      await browser.waitUntil(async () => (await get("sk")).sketchStrokes.length === 0);
+    });
+
+    it("adds kanban cards, edits them, and drags one to another column", async () => {
+      const kb = pageCard().$('[data-row-id="kb"]');
+      await kb.scrollIntoView({ block: "center" });
+      await kb.$('div[aria-label="Column To Do"]').$('.//button[normalize-space()="+ Add Card"]').click();
+      const d = await topDialog();
+      await d.$(".//label[contains(.,'Task Name')]//input").setValue("Write report");
+      await d.$('button[aria-label="Priority 4"]').click();
+      await d.$('input[placeholder="Type tag and press Add..."]').setValue("work");
+      await btn(d, "Add").click();
+      await d.$('input[placeholder="New subtask"]').setValue("Outline");
+      await btn(d, "+ Add Subtask").click();
+      await btn(d, "Save").click();
+      await browser.waitUntil(async () => (await get("kb")).kanbanColumns[0]?.cards[0]?.text === "Write report");
+      const c = (await get("kb")).kanbanColumns[0].cards[0];
+      expect([c.priority, c.tags, c.subtasks.map((s: any) => s.text)]).toEqual([4, ["work"], ["Outline"]]);
+      const cardEl = kb.$('div[aria-label="Card Write report"]');
+      const done = kb.$('div[aria-label="Column Done"]');
+      await browser
+        .action("pointer", { parameters: { pointerType: "mouse" } })
+        .move({ origin: cardEl })
+        .down()
+        .move({ duration: 120, origin: cardEl, x: 10, y: 0 })
+        .move({ duration: 300, origin: done, x: 0, y: 0 })
+        .up()
+        .perform();
+      await browser.waitUntil(async () => (await get("kb")).kanbanColumns[2].cards.length === 1, { timeoutMsg: "not moved" });
+      expect((await get("kb")).kanbanColumns[0].cards).toEqual([]);
+    });
+
+    it("draws a chart from its points, switches type, and adds a point", async () => {
+      const ch = pageCard().$('[data-row-id="ch"]');
+      await ch.scrollIntoView({ block: "center" });
+      await expect(ch.$$("svg rect")).toBeElementsArrayOfSize(2);
+      await btn(ch, "Pie").click();
+      await browser.waitUntil(async () => (await get("ch")).secondaryContent === "PIE");
+      await expect(ch.$$("svg path")).toBeElementsArrayOfSize(2);
+      await expect(ch).toHaveText(expect.stringContaining("63%"));
+      await btn(ch, "+ Add Data Point").click();
+      await ch.$('input[aria-label="Value 3"]').setValue("2");
+      await browser.waitUntil(async () => (await get("ch")).content === "Mon: 3\nTue: 5\nItem 3: 2");
+    });
+
+    it("computes formulas, sorts, totals, adds rows and edits a column", async () => {
+      const db = pageCard().$('[data-row-id="db"]');
+      await db.scrollIntoView({ block: "center" });
+      await expect(db.$$("span.formula").map((x) => x.getText())).resolves.toEqual(["20", "30"]);
+      await expect(db.$('select[aria-label="State row 2"]')).toHaveValue("Done");
+      await expect(db.$('select[aria-label="State row 1"]')).toHaveValue("Not Started");
+      await btn(db, "Sort").click();
+      await db.$('.//button[normalize-space()="Price ↓"]').click();
+      await browser.waitUntil(async () => JSON.parse((await get("db")).secondaryContent).sortDesc === true);
+      await expect(db.$$('input[aria-label^="Item row"]').map((x) => x.getValue())).resolves.toEqual(["Ink", "Pen"]);
+      await db.$$(".//button[normalize-space()='Calculate']")[1].click(); // the Qty column
+      await btn(db, "SUM").click();
+      await expect(db).toHaveText(expect.stringContaining("SUM: 12"));
+      await btn(db, "+ New Row").click();
+      await browser.waitUntil(async () => (await get("db")).tableData.length === 3);
+      await db.$('.//button[@title="Edit property"][contains(.,"Item")]').click();
+      const d = await topDialog();
+      await d.$(".//label[contains(.,'Name')]//input").setValue("Thing");
+      await d.$('.//button[contains(.,"Select") and not(contains(.,"Multi"))]').click();
+      await d.$('input[placeholder="New Tag Name..."]').setValue("Red");
+      await btn(d, "Add Tag").click();
+      await btn(d, "Save").click();
+      await browser.waitUntil(async () => {
+        const p = JSON.parse((await get("db")).secondaryContent).properties[0];
+        return p.name === "Thing" && p.type === "SELECT" && !!p.options.Red;
+      });
+      // The phone's own fields stay
+      expect(JSON.parse((await get("db")).secondaryContent).properties[3].options.__formula).toBe("{Price} * {Qty}");
+    });
+
+    it("moves and resizes timeline events, edits them and changes the day labels", async () => {
+      const tl = pageCard().$('[data-row-id="tl"]');
+      // (WebdriverIO scrolls with the wheel, which would also scroll the hours sideways)
+      await browser.execute((e: HTMLElement) => e.scrollIntoView({ block: "center" }), await tl);
+      await expect(tl).toHaveText(expect.stringContaining("Mon"));
+      const ev = tl.$('div[aria-label^="Gym"]');
+      await expect(ev).toHaveAttribute("aria-label", "Gym, Mon 09:00–10:00");
+      await dragBy(ev, 120, 60); // an hour later, a day later
+      await browser.waitUntil(async () => (await meta("ev")).startTimeMin === 600 && (await meta("ev")).dayIndex === 1, { timeoutMsg: "not moved" });
+      const grip = tl.$('div[aria-label^="Gym"] span.grip');
+      await dragBy(grip, 60, 0); // half an hour longer
+      await browser.waitUntil(async () => (await meta("ev")).durationMin === 90, { timeoutMsg: "not resized" });
+      await tl.$('div[aria-label^="Gym"]').click();
+      const d = await topDialog();
+      await d.$(".//label[contains(.,'Event Name')]//input").setValue("Swim");
+      await btn(d, "Save Event").click();
+      await browser.waitUntil(async () => (await get("ev")).content === "Swim");
+      await btn(tl, "Timeline Settings").click();
+      await btn(await topDialog(), "TEMPLATE").click();
+      await browser.waitUntil(async () => (await meta("tl")).mode === "TEMPLATE");
+      await closeDialogs();
+      await expect(tl).toHaveText(expect.stringContaining("Day 1"));
+    });
+
+    it("runs the focus timer, pauses it, and rings at the end", async () => {
+      const tm = pageCard().$('[data-row-id="tm"]');
+      await tm.scrollIntoView({ block: "center" });
+      await btn(tm, "Start").click();
+      await browser.waitUntil(async () => (await meta("tm")).endsAt > Date.now());
+      await btn(tm, "Pause").click();
+      await browser.waitUntil(async () => (await meta("tm")).endsAt === 0 && (await meta("tm")).remainingSec > 1490);
+      await btn(tm, "Break").click();
+      await browser.waitUntil(async () => (await meta("tm")).mode === "BREAK");
+      await expect(tm.$('[role="timer"]')).toHaveAttribute("aria-label", "Break 05:00 left");
+      // Ends in 2 seconds: the chime plays and the stored state shows it finished
+      const before = await browser.execute(() => (window as any).__loomLastChime ?? 0);
+      await browser.execute(() => (window as any).__loomEditor.update("tm", { secondaryContent: JSON.stringify({ workMin: 25, breakMin: 5, mode: "WORK", endsAt: Date.now() + 2000, remainingSec: -1 }) }));
+      await browser.waitUntil(async () => (await browser.execute(() => (window as any).__loomLastChime ?? 0)) > before, { timeout: 8000, timeoutMsg: "no chime" });
+      await browser.waitUntil(async () => (await meta("tm")).remainingSec === 0 && (await meta("tm")).endsAt === 0);
+    });
+
+    it("counts down to a moment and shows when it has passed", async () => {
+      const cd = pageCard().$('[data-row-id="cd"]');
+      await cd.scrollIntoView({ block: "center" });
+      await expect(cd).toHaveText(expect.stringContaining("Time's up!"));
+      await btn(cd, "Change Target Date").click();
+      const d = await topDialog();
+      await browser.execute((input: HTMLInputElement) => {
+        const t = new Date(Date.now() + 2 * 86_400_000 + 3 * 3_600_000 + 90_000);
+        input.value = new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }, await d.$('input[type="datetime-local"]'));
+      await btn(d, "Save").click();
+      await browser.waitUntil(async () => (await meta("cd")).targetTimeMillis > Date.now());
+      await expect(cd.$('[role="timer"]')).toHaveAttribute("aria-label", expect.stringMatching(/^2 days 3 hours/));
+      await btn(cd, "Rename").click();
+      const r = await topDialog();
+      await r.$("input").setValue("Trip");
+      await btn(r, "Save").click();
+      await browser.waitUntil(async () => (await meta("cd")).title === "Trip");
     });
   });
 });

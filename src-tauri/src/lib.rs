@@ -123,17 +123,39 @@ fn media_path(app: State<App>, url: String) -> Option<String> {
 /// Image types a diary photo can be.
 const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp"];
 
+/// What each kind of media block accepts.
+fn allowed(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "image" => IMAGE_EXTS,
+        "video" => &["mp4", "webm", "mov", "m4v", "mkv", "3gp"],
+        "audio" => &["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "webm", "flac", "3gp", "amr"],
+        // Any file: everything but programs and scripts
+        _ => &[],
+    }
+}
+const BLOCKED_EXTS: &[&str] = &["exe", "bat", "cmd", "com", "msi", "ps1", "vbs", "js", "scr", "lnk", "dll"];
+
 /// Stores image bytes as a new media file and returns its url in the phone's form
 /// (`file:///data/user/0/com.example.loom/files/media_…`), which the phone re-points at its own folder
 /// when it imports a backup.
 fn store_media(dir: &std::path::Path, bytes: &[u8], ext: &str) -> Res<String> {
-    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
-    if !IMAGE_EXTS.contains(&ext.as_str()) {
-        return Err("Pick a photo (jpg, png, gif, webp or bmp)".into());
+    store_kind(dir, bytes, ext, "image")
+}
+
+fn store_kind(dir: &std::path::Path, bytes: &[u8], ext: &str, kind: &str) -> Res<String> {
+    let ext: String = ext.trim_start_matches('.').to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
+    let ok = allowed(kind);
+    if (!ok.is_empty() && !ok.contains(&ext.as_str())) || BLOCKED_EXTS.contains(&ext.as_str()) {
+        return Err(match kind {
+            "image" => "Pick a photo (jpg, png, gif, webp or bmp)".into(),
+            "video" => "Pick a video (mp4, webm or mov)".into(),
+            "audio" => "Pick an audio file (mp3, m4a, wav, ogg…)".into(),
+            _ => "That kind of file can't be attached".into(),
+        });
     }
     std::fs::create_dir_all(dir).map_err(db::e)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(db::e)?.as_nanos();
-    let name = format!("media_{stamp}.{ext}");
+    let name = if ext.is_empty() { format!("media_{stamp}") } else { format!("media_{stamp}.{ext}") };
     std::fs::write(dir.join(&name), bytes).map_err(db::e)?;
     Ok(format!("file:///data/user/0/com.example.loom/files/{name}"))
 }
@@ -145,6 +167,43 @@ fn media_add(app: State<App>, path: String) -> Res<String> {
     let ext = src.extension().and_then(|x| x.to_str()).unwrap_or_default().to_string();
     let bytes = std::fs::read(&src).map_err(db::e)?;
     store_media(&app.media_dir, &bytes, &ext)
+}
+
+/// Copies any picked media (kind: image | video | audio | file) into Loom's media folder.
+/// Returns the url and the file's own name (shown on file blocks).
+#[tauri::command]
+fn media_add_kind(app: State<App>, path: String, kind: String) -> Res<(String, String)> {
+    let src = PathBuf::from(&path);
+    let ext = src.extension().and_then(|x| x.to_str()).unwrap_or_default().to_string();
+    let bytes = std::fs::read(&src).map_err(db::e)?;
+    if bytes.len() > 512 * 1024 * 1024 {
+        return Err("That file is over 512 MB".into());
+    }
+    let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("File").to_string();
+    Ok((store_kind(&app.media_dir, &bytes, &ext, &kind)?, name))
+}
+
+/// Stores recorded or pasted bytes of a kind (a voice note from the microphone, a pasted photo).
+#[tauri::command]
+fn media_add_kind_bytes(app: State<App>, data: Vec<u8>, ext: String, kind: String) -> Res<String> {
+    store_kind(&app.media_dir, &data, &ext, &kind)
+}
+
+/// Opens a web link in the browser, or a stored file in its own app (PDFs, documents…).
+#[tauri::command]
+fn open_external(app: State<App>, target: String) -> Res<()> {
+    let path = if target.starts_with("http://") || target.starts_with("https://") {
+        target.clone()
+    } else {
+        let name = target.rsplit(['/', '\\']).next().unwrap_or_default();
+        let p = app.media_dir.join(name);
+        if !name.starts_with("media_") || !p.is_file() {
+            return Err("That file isn't on this computer".into());
+        }
+        p.to_string_lossy().into_owned()
+    };
+    // explorer hands a link to the default browser and a file to the app that opens it
+    std::process::Command::new("explorer").arg(path).spawn().map(|_| ()).map_err(db::e)
 }
 
 /// Stores a pasted image.
@@ -264,6 +323,9 @@ pub fn run() {
             erase_all,
             data_folder,
             media_add_bytes,
+            media_add_kind,
+            media_add_kind_bytes,
+            open_external,
             startup_page,
             is_installed,
             test_mode,
@@ -275,7 +337,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::store_media;
+    use super::{store_kind, store_media};
 
     #[test]
     fn photos_are_stored_with_a_phone_style_url() {
@@ -285,6 +347,13 @@ mod tests {
         let name = url.rsplit('/').next().unwrap();
         assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"png-bytes");
         assert!(store_media(&dir, b"x", "exe").is_err());
+        // Other kinds: their own types; any file except programs
+        assert!(store_kind(&dir, b"v", "mp4", "video").is_ok());
+        assert!(store_kind(&dir, b"v", "png", "video").is_err());
+        assert!(store_kind(&dir, b"a", "webm", "audio").is_ok());
+        assert!(store_kind(&dir, b"f", "pdf", "file").unwrap().ends_with(".pdf"));
+        assert!(store_kind(&dir, b"f", "exe", "file").is_err());
+        assert!(store_kind(&dir, b"f", "../x", "file").unwrap().ends_with(".x"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

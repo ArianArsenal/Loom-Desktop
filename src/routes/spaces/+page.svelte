@@ -102,6 +102,7 @@
       return s;
     };
     editor = e;
+    (window as any).__loomEditor = e; // the tests drive time-based blocks through it
   }
   // Keep the editor's list of spaces current (for links)
   $effect(() => {

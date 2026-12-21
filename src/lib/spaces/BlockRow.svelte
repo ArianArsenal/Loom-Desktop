@@ -3,12 +3,25 @@
   // duplicate, move, indent, colour, delete with Undo), and the block itself.
   import { TEXT_TYPES, toggleFormat, type Block } from "../data/spaces";
   import { snackbar } from "../ui/snackbar.svelte";
-  import { CHOICES, LINE_TYPES, PHONE_ONLY } from "./blockTypes";
+  import { CHOICES, labelOf, LINE_TYPES } from "./blockTypes";
   import { useEditor } from "./editorState.svelte";
   import CalendarBlock from "./blocks/CalendarBlock.svelte";
   import CardBlock from "./blocks/CardBlock.svelte";
   import GalleryBlock from "./blocks/GalleryBlock.svelte";
+  import ChartBlock from "./blocks/ChartBlock.svelte";
+  import CodeBlock from "./blocks/CodeBlock.svelte";
+  import CountdownBlock from "./blocks/CountdownBlock.svelte";
+  import DatabaseBlock from "./blocks/DatabaseBlock.svelte";
+  import DividerBlock from "./blocks/DividerBlock.svelte";
+  import KanbanBlock from "./blocks/KanbanBlock.svelte";
+  import MathBlock from "./blocks/MathBlock.svelte";
+  import MediaBlock from "./blocks/MediaBlock.svelte";
   import PhoneOnlyBlock from "./blocks/PhoneOnlyBlock.svelte";
+  import SketchBlock from "./blocks/SketchBlock.svelte";
+  import TimelineBlock from "./blocks/TimelineBlock.svelte";
+  import TimerBlock from "./blocks/TimerBlock.svelte";
+  import TocBlock from "./blocks/TocBlock.svelte";
+  import WebBlock from "./blocks/WebBlock.svelte";
   import ProgressBlock from "./blocks/ProgressBlock.svelte";
   import SpaceLinkBlock from "./blocks/SpaceLinkBlock.svelte";
   import TableBlock from "./blocks/TableBlock.svelte";
@@ -50,7 +63,7 @@
       ed.cardToDelete = block.id;
       return;
     }
-    const label = CHOICES.find((c) => c.type === block.type)?.label ?? PHONE_ONLY[block.type] ?? "Block";
+    const label = labelOf(block.type);
     snackbar.undo(`${label} deleted`, ed.removeWithUndo(block.id));
   }
   /** Lines change kind in place; anything else keeps its contents (a card's lines stay inside it). */
@@ -132,8 +145,34 @@
       <TableBlock {block} />
     {:else if block.type === "CALENDAR"}
       <CalendarBlock {block} />
+    {:else if block.type === "DIVIDER"}
+      <DividerBlock />
+    {:else if ["IMAGE", "VIDEO", "AUDIO", "FILE"].includes(block.type)}
+      <MediaBlock {block} />
+    {:else if block.type === "LINK" || block.type === "BOOKMARK"}
+      <WebBlock {block} />
+    {:else if block.type === "CODE"}
+      <CodeBlock {block} />
+    {:else if block.type === "MATH"}
+      <MathBlock {block} />
+    {:else if block.type === "TOC"}
+      <TocBlock />
+    {:else if block.type === "SKETCH"}
+      <SketchBlock {block} />
+    {:else if block.type === "KANBAN"}
+      <KanbanBlock {block} />
+    {:else if block.type === "CHART"}
+      <ChartBlock {block} />
+    {:else if block.type === "DATABASE"}
+      <DatabaseBlock {block} />
+    {:else if block.type === "TIMELINE"}
+      <TimelineBlock {block} {depth} />
+    {:else if block.type === "TIMER"}
+      <TimerBlock {block} />
+    {:else if block.type === "COUNTDOWN"}
+      <CountdownBlock {block} />
     {:else}
-      <PhoneOnlyBlock {block} name={PHONE_ONLY[block.type] ?? block.type} />
+      <PhoneOnlyBlock {block} name={labelOf(block.type)} />
     {/if}
   </div>
 </div>
