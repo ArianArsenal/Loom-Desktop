@@ -1,0 +1,143 @@
+// Logging meals (port of data/food/FoodLogger.kt and FoodShortcuts.quickFoods)
+import { foods } from "../api";
+import { addDays, clock } from "../dates.svelte";
+import { prefs } from "../prefs.svelte";
+import { decodeList, list, save, uuid } from "./live.svelte";
+import { editRecord, type DailyRecord } from "./records";
+
+export interface FoodItem {
+  id: number;
+  name: string;
+  servingUnit: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+  isUserCreated: boolean;
+}
+export interface ConsumedFoodLog {
+  id: string;
+  foodName: string;
+  emoji: string;
+  servings: number;
+  servingUnit: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+  timestamp: number;
+}
+
+export const MANUAL_ENTRY = "Manual Entry";
+export const ADJUSTMENT = "Adjustment";
+
+export function mealEmoji(ts: number) {
+  const h = new Date(ts).getHours();
+  if (h >= 5 && h <= 9) return "🍳";
+  if (h >= 10 && h <= 12) return "🍎";
+  if (h >= 13 && h <= 15) return "🍛";
+  if (h >= 16 && h <= 19) return "☕";
+  if (h >= 20 && h <= 23) return "🍲";
+  return "🌙";
+}
+
+const add = (r: DailyRecord, log: ConsumedFoodLog): DailyRecord => ({
+  ...r,
+  calories: r.calories + log.calories,
+  protein: r.protein + log.protein,
+  carbs: r.carbs + log.carbs,
+  fats: r.fats + log.fats,
+  consumedFoodsJson: JSON.stringify([...decodeList<ConsumedFoodLog>(r.consumedFoodsJson), log]),
+});
+
+export function logFood(food: FoodItem, servings: number, dateId = clock.today) {
+  const now = Date.now();
+  const r = (v: number) => Math.round(v * servings);
+  const log: ConsumedFoodLog = {
+    id: uuid(), foodName: food.name, emoji: mealEmoji(now), servings, servingUnit: food.servingUnit,
+    calories: r(food.calories), protein: r(food.protein), carbs: r(food.carbs), fats: r(food.fats), timestamp: now,
+  };
+  return editRecord(dateId, (rec) => add(rec, log));
+}
+
+export function logManual(name: string, calories: number, protein: number, carbs: number, fats: number, dateId = clock.today) {
+  const log: ConsumedFoodLog = {
+    id: uuid(), foodName: name.trim() || MANUAL_ENTRY, emoji: "✍️", servings: 1, servingUnit: "serving",
+    calories, protein, carbs, fats, timestamp: Date.now(),
+  };
+  return editRecord(dateId, (rec) => add(rec, log));
+}
+
+export const restoreMeal = (log: ConsumedFoodLog, dateId = clock.today) => editRecord(dateId, (rec) => add(rec, log));
+
+export function removeMeal(logId: string, dateId = clock.today) {
+  return editRecord(dateId, (r) => {
+    const logs = decodeList<ConsumedFoodLog>(r.consumedFoodsJson);
+    const gone = logs.find((l) => l.id === logId);
+    if (!gone) return r;
+    return {
+      ...r,
+      calories: Math.max(0, r.calories - gone.calories),
+      protein: Math.max(0, r.protein - gone.protein),
+      carbs: Math.max(0, r.carbs - gone.carbs),
+      fats: Math.max(0, r.fats - gone.fats),
+      consumedFoodsJson: JSON.stringify(logs.filter((l) => l.id !== logId)),
+    };
+  });
+}
+
+/** A logged meal with new servings; macros scale from what one serving was. */
+export function changeServings(log: ConsumedFoodLog, servings: number, dateId = clock.today) {
+  const old = log.servings > 0 ? log.servings : 1;
+  const s = (v: number) => Math.round((v / old) * servings);
+  const updated = { ...log, servings, calories: s(log.calories), protein: s(log.protein), carbs: s(log.carbs), fats: s(log.fats) };
+  return editRecord(dateId, (r) => {
+    const logs = decodeList<ConsumedFoodLog>(r.consumedFoodsJson);
+    const prev = logs.find((l) => l.id === log.id);
+    if (!prev) return r;
+    return {
+      ...r,
+      calories: Math.max(0, r.calories - prev.calories + updated.calories),
+      protein: Math.max(0, r.protein - prev.protein + updated.protein),
+      carbs: Math.max(0, r.carbs - prev.carbs + updated.carbs),
+      fats: Math.max(0, r.fats - prev.fats + updated.fats),
+      consumedFoodsJson: JSON.stringify(logs.map((l) => (l.id === log.id ? updated : l))),
+    };
+  });
+}
+
+export const searchFoods = (text: string) => foods.search(text, 30) as Promise<FoodItem[]>;
+
+/** Variants of one food (same name, different serving units). */
+export const variantsOf = (name: string) => list<FoodItem>("food_items", { eq: { name } });
+
+/** Shown when the search is empty: favourites first, then foods eaten in the last two weeks. */
+export async function quickFoods(): Promise<FoodItem[]> {
+  const favs = prefs.json<string[]>("favorite_foods", []).slice().sort();
+  const records = await list<DailyRecord>("daily_records", { range: ["dateId", addDays(clock.today, -14), clock.today] });
+  const recent = records
+    .flatMap((r) => decodeList<ConsumedFoodLog>(r.consumedFoodsJson))
+    .filter((l) => l.foodName !== MANUAL_ENTRY && l.foodName !== ADJUSTMENT)
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .map((l) => l.foodName);
+  const names = [...new Set([...favs, ...recent])].slice(0, 30);
+  const found: FoodItem[] = [];
+  for (const n of names) {
+    const [f] = await list<FoodItem>("food_items", { eq: { name: n }, limit: 1 });
+    if (f) found.push(f);
+  }
+  return found;
+}
+
+export async function toggleFavorite(name: string) {
+  const favs = new Set(prefs.json<string[]>("favorite_foods", []));
+  if (favs.has(name)) favs.delete(name);
+  else favs.add(name);
+  await prefs.set("favorite_foods", "stringSet", JSON.stringify([...favs]));
+}
+
+export const addToPantry = (f: Omit<FoodItem, "id" | "isUserCreated">) =>
+  save<FoodItem>("food_items", { ...f, id: 0, name: f.name.trim(), servingUnit: f.servingUnit.trim(), isUserCreated: true });
+
+/** "100 g", "1.5 cups" etc.: drops a pointless ".0" */
+export const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));

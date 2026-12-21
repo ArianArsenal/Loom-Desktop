@@ -55,6 +55,10 @@ export function homeDateLabel(id: string, jalali = isJalali()): string {
   return persianDigits(`${persianWeekdays[d.getDay()]} ${j.day} ${monthNames[j.month - 1]} ${j.year}`);
 }
 
+// Right-to-left isolate, so Persian dates keep their order inside English text
+const RLI = String.fromCharCode(0x2067);
+const PDI = String.fromCharCode(0x2069);
+
 /** "Dec 5" (with the year when not this year), or "۱۴ آذر" in an RTL isolate. */
 export function shortDateLabel(id: string, jalali = isJalali()): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) return id;
@@ -63,7 +67,7 @@ export function shortDateLabel(id: string, jalali = isJalali()): string {
   if (!jalali)
     return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }) });
   const j = fromGregorian(id);
-  return "⁧" + persianDigits(`${j.day} ${monthNames[j.month - 1]}` + (thisYear ? "" : ` ${j.year}`)) + "⁩";
+  return RLI + persianDigits(`${j.day} ${monthNames[j.month - 1]}` + (thisYear ? "" : ` ${j.year}`)) + PDI;
 }
 
 export const formatClock = (millis: number) =>

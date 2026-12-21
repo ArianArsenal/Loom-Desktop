@@ -1,0 +1,74 @@
+<script lang="ts">
+  // A tickable row: emoji, title, optional subtitle, circle check on the right.
+  let {
+    emoji,
+    title,
+    subtitle = "",
+    done,
+    ontoggle,
+  }: { emoji?: string; title: string; subtitle?: string; done: boolean; ontoggle?: () => void } = $props();
+</script>
+
+<button class={["check-row", { done }]} role="checkbox" aria-checked={done} onclick={ontoggle} disabled={!ontoggle}>
+  {#if emoji}<span class="emoji" aria-hidden="true">{emoji}</span>{/if}
+  <span class="text">
+    <span class="title" dir="auto">{title}</span>
+    {#if subtitle}<span class="sub" dir="auto">{subtitle}</span>{/if}
+  </span>
+  <span class="tick" aria-hidden="true">
+    {#if done}
+      <svg width="22" height="22" viewBox="0 0 24 24"
+        ><circle cx="12" cy="12" r="11" fill="var(--primary)" /><path
+          d="M9.5 16.2 5.8 12.5l1.4-1.4 2.3 2.3 6.3-6.3 1.4 1.4z"
+          fill="var(--on-primary)" /></svg>
+    {:else}
+      <svg width="22" height="22" viewBox="0 0 24 24"
+        ><circle cx="12" cy="12" r="10" fill="none" stroke="var(--outline)" stroke-width="2" /></svg>
+    {/if}
+  </span>
+</button>
+
+<style>
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    text-align: start;
+  }
+  .check-row:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+  }
+  .check-row:disabled {
+    cursor: default;
+  }
+  .emoji {
+    font-size: 1.25rem;
+    width: 28px;
+    text-align: center;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color 0.2s;
+  }
+  .sub {
+    font-size: 0.8rem;
+    color: var(--on-surface-variant);
+  }
+  .done .title {
+    text-decoration: line-through;
+    color: var(--on-surface-variant);
+  }
+</style>
