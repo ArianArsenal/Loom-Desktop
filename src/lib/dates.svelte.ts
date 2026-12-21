@@ -26,14 +26,21 @@ class Clock {
   now = $state(Date.now());
   #timer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Tests pin the time here; null = real time */
+  fixed: number | null = null;
+
   start() {
     const tick = () => {
-      this.now = Date.now();
+      this.now = this.fixed ?? Date.now();
       clearTimeout(this.#timer);
       if (document.visibilityState === "visible") this.#timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
     };
     document.addEventListener("visibilitychange", tick);
     tick();
+  }
+  set(millis: number | null) {
+    this.fixed = millis;
+    this.now = millis ?? Date.now();
   }
   get today() {
     return logicalDateId(this.now);

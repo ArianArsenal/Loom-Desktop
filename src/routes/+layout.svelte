@@ -2,6 +2,8 @@
   // Laptop shell: a left sidebar instead of the phone's bottom bar; each screen scrolls on its own.
   import "../app.css";
   import { page } from "$app/state";
+  import { invoke } from "@tauri-apps/api/core";
+  import { versions } from "$lib/data/live.svelte";
   import { prefs } from "$lib/prefs.svelte";
   import { clock } from "$lib/dates.svelte";
   import { applyTheme } from "$lib/theme";
@@ -19,6 +21,10 @@
   ];
 
   let ready = $state(false);
+  // Under the end-to-end tests: hand the test runner the app's clock and stores
+  invoke<boolean>("test_mode").then((on) => {
+    if (on) (window as any).__loom = { clock, prefs, versions };
+  });
   prefs.load().then(() => {
     clock.start();
     ready = true;
@@ -45,7 +51,7 @@
       </a>
     {/each}
     <div class="spacer"></div>
-    <a href="/settings" class={{ active: active("/settings") }}>
+    <a href="/settings" class={{ active: active("/settings") }} aria-current={active("/settings") ? "page" : undefined}>
       <span class="pill"><Icon name="settings" size={22} /></span>
       <span>Settings</span>
     </a>

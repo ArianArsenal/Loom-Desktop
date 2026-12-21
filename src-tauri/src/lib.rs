@@ -93,12 +93,32 @@ fn media_path(app: State<App>, url: String) -> Option<String> {
     (name.starts_with("media_") && p.is_file()).then(|| p.to_string_lossy().into_owned())
 }
 
+/// True when the app runs under the end-to-end tests (they set LOOM_DATA_DIR to a temp folder).
+#[tauri::command]
+fn test_mode() -> bool {
+    std::env::var_os("LOOM_DATA_DIR").is_some()
+}
+
+/// Tests only: WebDriver can't size a Tauri window, so the tests ask the app to.
+#[tauri::command]
+fn test_resize(window: tauri::WebviewWindow, width: f64, height: f64) -> Res<()> {
+    if !test_mode() {
+        return Err("only available under tests".into());
+    }
+    window.unmaximize().map_err(db::e)?;
+    window.set_size(tauri::LogicalSize::new(width, height)).map_err(db::e)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let dir = app.path().app_data_dir()?;
+            // Tests run the real app on a throwaway folder, never on the user's data
+            let dir = match std::env::var_os("LOOM_DATA_DIR") {
+                Some(d) => PathBuf::from(d),
+                None => app.path().app_data_dir()?,
+            };
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db"))?;
             app.manage(App { db: Mutex::new(conn), media_dir: dir.join("media"), backups_dir: dir.join("backups") });
@@ -116,7 +136,9 @@ pub fn run() {
             space_blocks_set,
             backup_export,
             backup_import,
-            media_path
+            media_path,
+            test_mode,
+            test_resize
         ])
         .run(tauri::generate_context!())
         .expect("error while running Loom");

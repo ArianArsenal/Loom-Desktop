@@ -1,10 +1,12 @@
 <script lang="ts">
   // New / Edit Task (the phone's task editor): details, deadline, status, priority, section, tags,
   // subtasks and repeat.
+  import { untrack } from "svelte";
   import { clock, shortDateLabel } from "../dates.svelte";
-  import { decodeList, remove, save } from "../data/live.svelte";
+  import { decodeList, save } from "../data/live.svelte";
   import { deleteTask, newSubtask, newTask, recurrenceWeekdays, restoreTask, saveEdited, STATUSES, type SubTask, type Task } from "../data/tasks";
   import Dialog from "../ui/Dialog.svelte";
+  import Icon from "../ui/Icon.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
   import { home } from "./homeData.svelte";
 
@@ -24,10 +26,10 @@
   let newTagName = $state("");
   let newTagColor = $state("#6B8E76");
 
-  // Fresh copy each time the editor opens
+  // Fresh copy each time the editor opens (and only then: new tags or sections must not reset it)
   $effect(() => {
     if (!open) return;
-    const base = task ? { ...task } : newTask({ sectionId: home.sections[0]?.id ?? 1 });
+    const base = untrack(() => (task ? { ...task } : newTask({ sectionId: home.sections[0]?.id ?? 1 })));
     t = base;
     tags = decodeList(base.tagsJson);
     subtasks = decodeList<SubTask>(base.subtasksJson);
@@ -110,7 +112,7 @@
         <select id="section" class="field" bind:value={t.sectionId}>
           {#each home.sections as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
         </select>
-        <button type="button" class="icon-btn" aria-label="New section" title="New section" onclick={() => (newSectionOpen = true)}>+</button>
+        <button type="button" class="icon-btn" aria-label="New section" title="New section" onclick={() => (newSectionOpen = true)}><Icon name="add" /></button>
       </div>
     </div>
   </div>

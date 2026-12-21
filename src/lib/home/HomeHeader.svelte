@@ -48,7 +48,7 @@
         <span class="letter">{dayLetter(d.id)}</span>
         <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
           <circle cx="20" cy="20" r="17" class="track" />
-          {#if d.total > 0}
+          {#if d.done > 0}
             <circle cx="20" cy="20" r="17" class="fill" stroke-dasharray="{(d.done / d.total) * C} {C}" />
           {/if}
           <text x="20" y="24.5" text-anchor="middle">{dayNumber(d.id)}</text>

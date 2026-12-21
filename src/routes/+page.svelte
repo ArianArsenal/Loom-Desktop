@@ -11,6 +11,7 @@
   import TodayCard from "$lib/home/TodayCard.svelte";
   import { homeOrder } from "$lib/home/cards";
   import { home } from "$lib/home/homeData.svelte";
+  import Masonry from "$lib/ui/Masonry.svelte";
 
   home.track();
 
@@ -24,8 +25,8 @@
   {#if cards.length === 0}
     <p class="muted">All cards are hidden. Use Customize Home (top right) to show them again.</p>
   {/if}
-  <div class="grid">
-    {#each cards as id (id)}
+  <Masonry items={cards} key={(id) => id}>
+    {#snippet item(id)}
       {#if id === "Today"}<TodayCard />
       {:else if id === "Habits"}<HabitsCard />
       {:else if id === "Nutrition"}<NutritionCard />
@@ -33,8 +34,8 @@
       {:else if id === "Skincare"}<SkincareCard />
       {:else if id === "Tasks"}<TasksCard />
       {/if}
-    {/each}
-  </div>
+    {/snippet}
+  </Masonry>
 </div>
 
 <CustomizeHome bind:open={customizing} />
@@ -42,21 +43,5 @@
 <style>
   .home {
     padding: 24px 32px 48px;
-    max-width: 1500px;
-  }
-  /* Cards flow top-to-bottom in columns, keeping the user's order within each column */
-  .grid {
-    column-gap: 16px;
-    columns: 1;
-  }
-  @media (min-width: 900px) {
-    .grid {
-      columns: 2;
-    }
-  }
-  @media (min-width: 1380px) {
-    .grid {
-      columns: 3;
-    }
   }
 </style>

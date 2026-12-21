@@ -106,7 +106,16 @@
         </button>
         {#if show}
           {#each rows as r (r.key)}
-            <CheckRow emoji={r.emoji} title={r.title} subtitle={r.subtitle} done={r.done} ontoggle={r.toggle} />
+            <CheckRow
+              emoji={r.emoji}
+              title={r.title}
+              subtitle={r.subtitle}
+              done={r.done}
+              ontoggle={() => {
+                // Keep this part open while working in it, even once everything is ticked
+                opened[slot] = true;
+                r.toggle?.();
+              }} />
           {/each}
         {/if}
       {/if}

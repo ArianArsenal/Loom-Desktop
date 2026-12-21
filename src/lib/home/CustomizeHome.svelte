@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Show, hide and drag to reorder Home's cards (same settings as the phone).
+  // Show, hide and drag to reorder Home's cards (same settings as the phone). The dragged row follows
+  // the pointer; the others swap as it passes their middle. Arrow keys on the handle move it too.
   import { prefs } from "../prefs.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -9,6 +10,10 @@
 
   let order = $state<string[]>([]);
   let dragging = $state<string | null>(null);
+  let offset = $state(0); // px the dragged row is moved from its slot
+  let list: HTMLUListElement | undefined = $state();
+  let startY = 0;
+
   $effect(() => {
     if (open) order = homeOrder();
   });
@@ -29,33 +34,45 @@
     order = next;
     prefs.setJson("home_card_order", next);
   }
-  function dragOver(e: DragEvent, id: string) {
-    e.preventDefault();
-    if (!dragging || dragging === id) return;
+
+  function down(e: PointerEvent, id: string) {
+    if (e.button !== 0) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragging = id;
+    startY = e.clientY;
+    offset = 0;
+  }
+  function moveDrag(e: PointerEvent) {
+    if (!dragging || !list) return;
+    const rows = [...list.children] as HTMLElement[];
     const from = order.indexOf(dragging);
-    const to = order.indexOf(id);
-    const next = [...order];
-    next.splice(to, 0, next.splice(from, 1)[0]);
-    order = next;
+    const h = rows[from].offsetHeight + 6; // row + gap
+    let dy = e.clientY - startY;
+    // Swap with the neighbour once the row passes half of it
+    if (dy > h / 2 && from < order.length - 1) {
+      order = order.toSpliced(from, 1).toSpliced(from + 1, 0, dragging);
+      startY += h;
+      dy -= h;
+    } else if (dy < -h / 2 && from > 0) {
+      order = order.toSpliced(from, 1).toSpliced(from - 1, 0, dragging);
+      startY -= h;
+      dy += h;
+    }
+    offset = dy;
+  }
+  function up() {
+    if (!dragging) return;
+    dragging = null;
+    offset = 0;
+    prefs.setJson("home_card_order", order);
   }
 </script>
 
 <Dialog bind:open title="Customize Home" confirmText={null} dismissText="Done">
   <p class="muted small">Show, hide and drag to reorder</p>
-  <ul>
+  <ul bind:this={list}>
     {#each order as id (id)}
-      <li
-        draggable="true"
-        class={{ dragging: dragging === id }}
-        ondragstart={(e) => {
-          dragging = id;
-          e.dataTransfer?.setData("text/plain", id);
-        }}
-        ondragover={(e) => dragOver(e, id)}
-        ondragend={() => {
-          dragging = null;
-          prefs.setJson("home_card_order", order);
-        }}>
+      <li class={{ dragging: dragging === id }} style:transform={dragging === id ? `translateY(${offset}px)` : undefined}>
         <label class="row spacer">
           <input type="checkbox" checked={!hidden.has(id)} onchange={(e) => setVisible(id, e.currentTarget.checked)} />
           <span>{cardTitle(id)}</span>
@@ -64,6 +81,10 @@
           type="button"
           class="icon-btn handle"
           aria-label="Drag to reorder {cardTitle(id)} (arrow keys move it)"
+          onpointerdown={(e) => down(e, id)}
+          onpointermove={moveDrag}
+          onpointerup={up}
+          onpointercancel={up}
           onkeydown={(e) => {
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
               e.preventDefault();
@@ -80,6 +101,9 @@
     list-style: none;
     padding: 0;
     margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
   li {
     display: flex;
@@ -87,11 +111,14 @@
     min-height: 48px;
     padding: 0 4px 0 8px;
     border-radius: 12px;
-    background: var(--surface-container-high);
+    background: var(--surface-container);
+    user-select: none;
   }
   li.dragging {
+    position: relative;
+    z-index: 1;
     background: var(--secondary-container);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   }
   label {
     cursor: pointer;
@@ -103,5 +130,9 @@
   }
   .handle {
     cursor: grab;
+    touch-action: none;
+  }
+  li.dragging .handle {
+    cursor: grabbing;
   }
 </style>
