@@ -194,6 +194,43 @@ export async function go(href: string) {
   else await browser.executeAsync((h: string, done: () => void) => (window as any).__loom.goto(h).then(done), href);
 }
 
+/**
+ * How the card columns end: each column's bottom (page coordinates), where the page's content ends,
+ * how far each title sits below its card's top, and which column each card is in.
+ */
+export const columnLayout = () =>
+  browser.execute(() => {
+    const main = document.querySelector("main")!;
+    const pageBottom = Math.max(main.scrollHeight, main.clientHeight);
+    const cols = [...document.querySelectorAll(".masonry .col")];
+    return {
+      filled: !!document.querySelector(".masonry.fill"),
+      pageBottom,
+      bottoms: cols.map((c) => {
+        const cards = c.querySelectorAll("section.card");
+        const last = cards[cards.length - 1];
+        return last ? last.getBoundingClientRect().bottom + main.scrollTop : 0;
+      }),
+      titleGaps: [...document.querySelectorAll(".masonry section.card")].map(
+        (card) => (card.querySelector("h2")?.getBoundingClientRect().top ?? card.getBoundingClientRect().top) - card.getBoundingClientRect().top,
+      ),
+      placement: Object.fromEntries(
+        cols.flatMap((c, i) => [...c.querySelectorAll("section.card h2")].map((h) => [h.textContent ?? "", i])),
+      ) as Record<string, number>,
+    };
+  });
+
+/** Every column ends on the same line, at the bottom of the page (24 px padding), titles at the top. */
+export async function expectColumnsFilled() {
+  const l = await columnLayout();
+  expect(l.filled).toBe(true);
+  const top = Math.max(...l.bottoms);
+  for (const b of l.bottoms) expect(Math.abs(b - top)).toBeLessThan(2);
+  expect(Math.abs(l.pageBottom - 24 - top)).toBeLessThan(3);
+  for (const g of l.titleGaps) expect(g).toBeLessThan(40);
+  return l;
+}
+
 /** The Home card whose title is `title`. */
 export const card = (title: string) => $(`//section[contains(@class,"card")][.//h2[normalize-space()="${title}"]]`);
 

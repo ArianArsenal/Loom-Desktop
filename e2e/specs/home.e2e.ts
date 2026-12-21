@@ -1,4 +1,4 @@
-import { $, $$, browser, call, card, checkRow, dayOffset, dialog, expect, expectChecked, linkedFixture, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
+import { $, $$, browser, call, card, checkRow, columnLayout, expectColumnsFilled, dayOffset, dialog, expect, expectChecked, linkedFixture, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
 
 const record = async () => (await rows("daily_records", { eq: { dateId: today() } }))[0];
 const btn = (scope: any, text: string) => scope.$(`.//button[normalize-space()="${text}"]`);
@@ -611,6 +611,33 @@ describe("Home", () => {
         });
         expect(gap).toBeLessThan(2);
       }
+    });
+
+    it("stretches the columns to the bottom of the window, titles staying at the top", async () => {
+      for (const [w, h] of [[1920, 1040], [1280, 820]] as const) {
+        await resize(w, h);
+        await browser.waitUntil(async () => (await columnLayout()).filled);
+        await expectColumnsFilled();
+      }
+    });
+
+    it("keeps the columns aligned, without moving cards, when a card grows", async () => {
+      await resize(1920, 1040);
+      const before = await expectColumnsFilled();
+      const quick = card("Tasks & Deadlines").$('input[placeholder="Add a task for today…"]');
+      for (const t of ["Grow one", "Grow two", "Grow three", "Grow four"]) {
+        await quick.setValue(t);
+        await browser.keys("Enter");
+        await expect(card("Tasks & Deadlines")).toHaveText(expect.stringContaining(t));
+      }
+      const after = await expectColumnsFilled();
+      expect(after.placement).toEqual(before.placement);
+    });
+
+    it("keeps natural heights in one column", async () => {
+      await resize(700, 900);
+      await browser.waitUntil(async () => (await $$(".masonry .col")).length === 1);
+      expect((await columnLayout()).filled).toBe(false);
     });
 
     it("never scrolls sideways", async () => {

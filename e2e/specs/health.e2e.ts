@@ -1,5 +1,5 @@
 // Health, step 1: the page, Workouts (log, sets, rest, PRs, routines, library, trophy room) and Body & Goals.
-import { $, $$, browser, call, card, dialog, expect, go, healthFixture, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
+import { $, $$, browser, call, card, columnLayout, dialog, expectColumnsFilled, expect, go, healthFixture, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
 
 const btn = (scope: any, text: string) => scope.$(`.//button[normalize-space()="${text}"]`);
 const pref = async (key: string) => (await call<any[]>("prefs_all", { store: "prefs" })).find((p) => p.key === key)?.value;
@@ -302,6 +302,22 @@ describe("Health", () => {
       await expect(body().$(".badges")).toHaveText(expect.stringContaining(String(cals + Math.round(cals * 0.1))));
       await btn(body(), "Rest day").click();
       await expect(body().$(".badges")).toHaveText(expect.stringContaining(String(cals - Math.round(cals * 0.1))));
+    });
+  });
+
+  describe("layout", () => {
+    after(() => resize(1280, 820));
+    it("stretches the columns to the bottom of the window, titles staying at the top", async () => {
+      for (const [w, h] of [[1920, 1040], [1280, 820]] as const) {
+        await resize(w, h);
+        await browser.waitUntil(async () => (await columnLayout()).filled);
+        await expectColumnsFilled();
+      }
+    });
+    it("keeps natural heights in one column", async () => {
+      await resize(700, 900);
+      await browser.waitUntil(async () => (await $$(".masonry .col")).length === 1);
+      expect((await columnLayout()).filled).toBe(false);
     });
   });
 });

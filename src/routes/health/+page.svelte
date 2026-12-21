@@ -32,7 +32,7 @@
   {#if cards.length === 0}
     <p class="muted">All cards are hidden. Use Customize Health (top right) to show them again.</p>
   {/if}
-  <Masonry items={cards} key={(id) => id}>
+  <Masonry items={cards} key={(id) => id} fill>
     {#snippet item(id)}
       {#if id === "workout"}<WorkoutsCard />
       {:else if id === "bio"}<BodyCard />
@@ -59,8 +59,13 @@
   normalizeHidden={migrateHidden} />
 
 <style>
+  /* Full window height: the card columns reach its bottom */
   .health {
-    padding: 24px 32px 48px;
+    box-sizing: border-box;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 24px 32px;
   }
   header {
     display: flex;
