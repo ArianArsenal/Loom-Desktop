@@ -1,9 +1,12 @@
 // Diary: list and editor side by side, autosave, mood / feelings / tags, checklist and photos,
 // one entry per day, private flag, phone-locked entries, search, delete with Undo.
-import { $, $$, browser, dayOffset, expect, fixture, go, loadFixture, resize, rows, snackbarText, today } from "../helpers";
+import { $, $$, browser, call, dayOffset, expect, fixture, go, loadFixture, resize, rows, snackbarText, today } from "../helpers";
 
 const btn = (scope: any, text: string) => scope.$(`.//button[normalize-space()="${text}"]`);
-const topDialog = async () => (await $$("dialog[open]")).at(-1)!;
+const topDialog = async () => {
+  await $("dialog[open]").waitForExist();
+  return (await $$("dialog[open]")).at(-1)!;
+};
 const closeDialogs = () => browser.execute(() => document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close()));
 const editor = () => $('section[aria-label="Entry"]');
 const listing = () => $('section[aria-label="Entries"]');
@@ -196,6 +199,30 @@ describe("Diary", () => {
     await expect(entryRows()).toBeElementsArrayOfSize(3);
     await $("div.snack button").click();
     await browser.waitUntil(async () => (await todays())?.title === "A good Monday");
+  });
+
+  it("keeps tags on one line that scrolls sideways (wheel too), the ⋮ staying in view", async () => {
+    for (const name of ["Apply", "Code", "University", "Reading", "Travel", "Family"]) await call("db_upsert", { table: "note_tags", row: { name, colorHex: "#2196F3" } });
+    await go("/");
+    await go("/diary");
+    const layout = () =>
+      browser.execute(() => {
+        const row = document.querySelector('section[aria-label="Entries"] .tag-row') as HTMLElement;
+        const chips = [...row.querySelectorAll("button")].map((b) => b.getBoundingClientRect().top);
+        const menu = document.querySelector('section[aria-label="Entries"] button[aria-label="Tag options"]')!.getBoundingClientRect();
+        const card = document.querySelector('section[aria-label="Entries"]')!.getBoundingClientRect();
+        return { tops: new Set(chips).size, scrolls: row.scrollWidth > row.clientWidth, left: row.scrollLeft, menuInside: menu.right <= card.right };
+      });
+    const before = await layout();
+    expect(before.tops).toBe(1);
+    expect(before.scrolls).toBe(true);
+    expect(before.menuInside).toBe(true);
+    await $('section[aria-label="Entries"] .tag-row').moveTo();
+    await browser.action("wheel").scroll({ origin: await $('section[aria-label="Entries"] .tag-row'), deltaY: 200 }).perform();
+    await browser.waitUntil(async () => (await layout()).left > 0);
+    // The editor's tag row is one line too
+    const editorTops = await browser.execute(() => new Set([...document.querySelectorAll('section[aria-label="Entry"] .tags button')].map((b) => b.getBoundingClientRect().top)).size);
+    expect(editorTops).toBe(1);
   });
 
   it("opens a day from Calendar's journal row", async () => {

@@ -16,6 +16,7 @@
   import type { NoteTag } from "../home/homeData.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { sideScroll } from "../ui/sideScroll";
   import { snackbar } from "../ui/snackbar.svelte";
   import PhotoBlock from "./PhotoBlock.svelte";
   import TagDialogs from "./TagDialogs.svelte";
@@ -274,7 +275,7 @@
     {#if summary.length}
       <div class="facts" aria-label="The day">{#each summary as part}<span>{part}</span>{/each}</div>
     {/if}
-    <div class="chips tags">
+    <div class="chips tags" {@attach sideScroll}>
       <button type="button" class="chip" onclick={() => tagDialogs.openNew((name) => (note.tag = name))}>+ New Tag</button>
       {#each tags as t (t.name)}
         <button
@@ -456,6 +457,15 @@
     flex-wrap: wrap;
     gap: 6px;
     margin: 4px 0;
+  }
+  .tags {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+  }
+  .tags > :global(*) {
+    flex: none;
   }
   .tag.selected {
     color: var(--tag);

@@ -14,6 +14,7 @@
   import type { NoteTag } from "$lib/home/homeData.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
+  import { sideScroll } from "$lib/ui/sideScroll";
   import { snackbar } from "$lib/ui/snackbar.svelte";
 
   let notes = $state<DiaryNote[]>([]);
@@ -76,6 +77,7 @@
     </header>
     <input class="field search" type="search" placeholder="Search entries..." aria-label="Search entries" bind:value={query} dir="auto" />
     <div class="tags">
+      <div class="tag-row" {@attach sideScroll}>
       {#each tags as t (t.name)}
         <button
           class={["chip", "tag", { selected: tagFilter === t.name }]}
@@ -83,6 +85,7 @@
           aria-pressed={tagFilter === t.name}
           onclick={() => (tagFilter = tagFilter === t.name ? null : t.name)}>{t.name}</button>
       {/each}
+      </div>
       {#if tags.length}
         <Menu label="Tag options">
           {#snippet items(close)}
@@ -184,11 +187,24 @@
     font-size: 1.5rem;
     font-weight: 700;
   }
+  /* One line of tags that scrolls sideways; the ⋮ stays at the end */
   .tags {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
     align-items: center;
+    min-width: 0;
+  }
+  .tag-row {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-bottom: 2px;
+  }
+  .tag-row > :global(*) {
+    flex: none;
   }
   .tag.selected {
     color: var(--tag);
