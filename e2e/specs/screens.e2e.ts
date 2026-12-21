@@ -38,6 +38,15 @@ describe("Screenshots", () => {
         await $('nav a[href="/settings"]').click();
         await shot(`settings-${tag}`);
         await $('nav a[href="/"]').click();
+        if (w === 1920) {
+          await call("pref_set", { store: "laptop", key: "sidebar_collapsed", kind: "bool", value: "true" });
+          await call("pref_set", { store: "laptop", key: "skincare_open", kind: "string", value: '["Morning"]' });
+          await reload();
+          await shot(`home-collapsed-${tag}`);
+          await call("pref_set", { store: "laptop", key: "sidebar_collapsed", kind: "bool", value: null });
+          await call("pref_set", { store: "laptop", key: "skincare_open", kind: "string", value: null });
+          await reload();
+        }
       });
     }
   }

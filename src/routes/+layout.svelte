@@ -4,7 +4,8 @@
   import { page } from "$app/state";
   import { invoke } from "@tauri-apps/api/core";
   import { versions } from "$lib/data/live.svelte";
-  import { prefs } from "$lib/prefs.svelte";
+  import { laptop, prefs } from "$lib/prefs.svelte";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { clock } from "$lib/dates.svelte";
   import { applyTheme } from "$lib/theme";
   import { setupAutostartOnce, watchLaunches } from "$lib/launch";
@@ -26,7 +27,7 @@
   invoke<boolean>("test_mode").then((on) => {
     if (on) (window as any).__loom = { clock, prefs, versions };
   });
-  prefs.load().then(() => {
+  Promise.all([prefs.load(), laptop.load()]).then(() => {
     clock.start();
     ready = true;
     watchLaunches();
@@ -41,22 +42,72 @@
     applyTheme();
   });
 
+  // Sidebar folded to icons (remembered on this computer)
+  const collapsed = $derived(laptop.bool("sidebar_collapsed"));
+
+  // Full screen: button, F11, Esc to leave (when no dialog is open), `loom --fullscreen`
+  const win = getCurrentWindow();
+  let fullscreen = $state(false);
+  win.isFullscreen().then((f) => (fullscreen = f));
+  win.onResized(async () => (fullscreen = await win.isFullscreen()));
+  async function setFullscreen(on: boolean) {
+    await win.setFullscreen(on);
+    fullscreen = on;
+  }
+  function onKey(e: KeyboardEvent) {
+    if (e.key === "F11") {
+      e.preventDefault();
+      setFullscreen(!fullscreen);
+    } else if (e.key === "Escape" && fullscreen && !document.querySelector("dialog[open]")) {
+      setFullscreen(false);
+    }
+  }
+
   const active = (href: string) => (href === "/" ? page.url.pathname === "/" : page.url.pathname.startsWith(href));
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 <div class="shell">
-  <nav aria-label="Main">
-    <div class="brand">Loom</div>
+  <nav aria-label="Main" class={{ collapsed }}>
+    <div class="top">
+      <button
+        class="icon-btn toggle"
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-expanded={!collapsed}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        onclick={() => laptop.set("sidebar_collapsed", "bool", !collapsed)}><Icon name={collapsed ? "menu" : "menuOpen"} /></button>
+      <span class="brand">Loom</span>
+    </div>
     {#each nav as item}
-      <a href={item.href} class={{ active: active(item.href) }} aria-current={active(item.href) ? "page" : undefined}>
+      <a
+        href={item.href}
+        class={{ active: active(item.href) }}
+        aria-current={active(item.href) ? "page" : undefined}
+        title={collapsed ? item.label : undefined}
+        aria-label={item.label}>
         <span class="pill"><Icon name={item.icon} size={22} /></span>
-        <span>{item.label}</span>
+        <span class="label">{item.label}</span>
       </a>
     {/each}
     <div class="spacer"></div>
-    <a href="/settings" class={{ active: active("/settings") }} aria-current={active("/settings") ? "page" : undefined}>
+    <button
+      class="nav-btn"
+      aria-pressed={fullscreen}
+      aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+      title={(fullscreen ? "Exit full screen" : "Full screen") + " (F11)"}
+      onclick={() => setFullscreen(!fullscreen)}>
+      <span class="pill"><Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} size={22} /></span>
+      <span class="label">{fullscreen ? "Exit full screen" : "Full screen"}</span>
+    </button>
+    <a
+      href="/settings"
+      class={{ active: active("/settings") }}
+      aria-current={active("/settings") ? "page" : undefined}
+      title={collapsed ? "Settings" : undefined}
+      aria-label="Settings">
       <span class="pill"><Icon name="settings" size={22} /></span>
-      <span>Settings</span>
+      <span class="label">Settings</span>
     </a>
   </nav>
   <main>
@@ -78,33 +129,51 @@
     gap: 4px;
     width: 200px;
     flex: none;
-    padding: 20px 12px;
+    padding: 16px 12px 20px;
     background: var(--surface-container-low);
+    transition: width 0.15s ease, padding 0.15s ease;
+    overflow: hidden;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 0 12px 6px;
+  }
+  .toggle {
+    flex: none;
   }
   .brand {
     font-size: 1.4rem;
     font-weight: 700;
     color: var(--primary);
-    padding: 0 12px 16px;
+    white-space: nowrap;
   }
-  nav a {
+  nav a,
+  .nav-btn {
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 4px 8px;
+    border: none;
     border-radius: 16px;
+    background: transparent;
     color: var(--on-surface-variant);
     text-decoration: none;
     font-weight: 500;
+    text-align: start;
+    white-space: nowrap;
   }
   .pill {
     display: grid;
     place-items: center;
+    flex: none;
     width: 52px;
     height: 32px;
     border-radius: 16px;
   }
-  nav a:hover .pill {
+  nav a:hover .pill,
+  .nav-btn:hover .pill {
     background: color-mix(in srgb, var(--on-surface) 8%, transparent);
   }
   nav a.active {
@@ -120,17 +189,34 @@
     min-width: 0;
     overflow-y: auto;
   }
-  /* Narrow windows: icons only */
+  /* Folded by the button, or a narrow window: icons only */
+  nav.collapsed {
+    width: 76px;
+    padding: 16px 4px 20px;
+  }
+  nav.collapsed .label,
+  nav.collapsed .brand {
+    display: none;
+  }
+  nav.collapsed a,
+  nav.collapsed .nav-btn,
+  nav.collapsed .top {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
   @media (max-width: 760px) {
     nav {
       width: 76px;
-      padding: 16px 4px;
+      padding: 16px 4px 20px;
     }
-    nav a span:last-child,
-    .brand {
+    .label,
+    .brand,
+    .toggle {
       display: none;
     }
-    nav a {
+    nav a,
+    .nav-btn {
       justify-content: center;
     }
   }

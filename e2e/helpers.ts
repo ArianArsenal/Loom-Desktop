@@ -96,6 +96,20 @@ export function fixture(over: Record<string, any> = {}) {
   };
 }
 
+/** The fixture plus three habits linked to water, skincare and supplements (ids 5, 6, 7). */
+export function linkedFixture() {
+  const f = fixture();
+  const habit = (id: number, name: string, emoji: string) => ({
+    id, name, emoji, area: "Body", timeOfDay: "Anytime", daysOfWeek: "", orderIndex: id, archived: false, createdAt: Date.now() - 40 * 86_400_000,
+  });
+  return {
+    habits: [...f.habits, habit(5, "3L Water Daily", "💧"), habit(6, "Daily Skincare", "🧴"), habit(7, "Daily Pills", "💊")],
+    preferences: [...f.preferences, { key: "habit_links", type: "string", value: '{"5":"water","6":"skincare","7":"supplements"}' }],
+  };
+}
+
+export const isFullscreen = () => call<boolean>("plugin:window|is_fullscreen", { label: "main" });
+
 /** Calls a Rust command from the page. */
 export function call<T = any>(cmd: string, args: Record<string, any> = {}): Promise<T> {
   return browser.executeAsync(

@@ -13,7 +13,7 @@ pub const PAGES: &[(&str, &str)] = &[
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    Open { page: Option<String> },
+    Open { page: Option<String>, fullscreen: bool },
     Add { title: String, date: Option<String>, section: Option<String> },
     Water { ml: Option<i64> },
     Backup { folder: Option<String> },
@@ -23,13 +23,16 @@ pub enum Command {
 }
 
 pub fn parse(args: &[String]) -> Result<Command, String> {
-    let Some(first) = args.first() else { return Ok(Command::Open { page: None }) };
+    // `--fullscreen` goes with opening Loom: `loom --fullscreen`, `loom health --fullscreen`
+    let fullscreen = args.iter().any(|a| a == "--fullscreen" || a == "-f");
+    let args: Vec<String> = args.iter().filter(|a| *a != "--fullscreen" && *a != "-f").cloned().collect();
+    let Some(first) = args.first() else { return Ok(Command::Open { page: None, fullscreen }) };
     let rest = &args[1..];
     let first = first.to_lowercase();
     match first.as_str() {
         "help" | "-h" | "--help" | "/?" => Ok(Command::Help { topic: rest.first().map(|t| t.to_lowercase()) }),
         "--version" | "-v" | "version" => Ok(Command::Version),
-        "open" => Ok(Command::Open { page: rest.first().map(|p| p.to_lowercase()) }),
+        "open" => Ok(Command::Open { page: rest.first().map(|p| p.to_lowercase()), fullscreen }),
         "add" => {
             let mut title = vec![];
             let mut date = None;
@@ -63,7 +66,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             let file = rest.iter().find(|a| !a.starts_with('-')).ok_or("Which backup? e.g. loom import Loom_Backup.zip")?;
             Ok(Command::Import { file: file.clone(), yes })
         }
-        page if PAGES.iter().any(|(p, _)| *p == page) => Ok(Command::Open { page: Some(page.to_string()) }),
+        page if PAGES.iter().any(|(p, _)| *p == page) => Ok(Command::Open { page: Some(page.to_string()), fullscreen }),
         other => Err(format!("Unknown command “{other}”. Run loom help to see what Loom can do.")),
     }
 }
@@ -95,6 +98,7 @@ impl Style {
 const COMMANDS: &[(&str, &str)] = &[
     ("loom", "Open Loom (or bring the open window to the front)"),
     ("loom <page>", "Open on a page: home, tasks, health, calendar, diary, habits, spaces, settings"),
+    ("loom --fullscreen", "Open full screen (also: loom health --fullscreen)"),
     ("loom add \"<task>\"", "Add a task for today, without opening the window"),
     ("loom water [ml]", "Log a drink and see today's total"),
     ("loom backup [folder]", "Save a backup ZIP (Downloads by default)"),
@@ -135,6 +139,7 @@ pub fn help(s: &Style, version: &str) -> String {
 
     let examples: &[(&str, &str)] = &[
         ("loom tasks", "jump straight to your tasks"),
+        ("loom -f", "open full screen"),
         ("loom add \"Email supervisor\" --date tomorrow", "due tomorrow"),
         ("loom add \"Fix login bug\" --section Code", "into the Code section"),
         ("loom water 500", "log half a litre"),
@@ -176,8 +181,8 @@ pub fn help_topic(s: &Style, topic: &str) -> Option<String> {
             &[("--yes, -y", "don't ask for confirmation")],
         ),
         "open" | "pages" | "page" => (
-            "loom [page]",
-            "Opens Loom. If it's already open, that window comes to the front and goes to the page.",
+            "loom [page] [--fullscreen]",
+            "Opens Loom. If it's already open, that window comes to the front and goes to the page. --fullscreen (or -f) makes it full screen; F11 or Esc leaves.",
             PAGES,
         ),
         p if PAGES.iter().any(|(x, _)| *x == p) => return help_topic(s, "pages"),
@@ -205,9 +210,11 @@ mod tests {
 
     #[test]
     fn parses_every_command() {
-        assert_eq!(p(&[]).unwrap(), Command::Open { page: None });
-        assert_eq!(p(&["Health"]).unwrap(), Command::Open { page: Some("health".into()) });
-        assert_eq!(p(&["open", "tasks"]).unwrap(), Command::Open { page: Some("tasks".into()) });
+        assert_eq!(p(&[]).unwrap(), Command::Open { page: None, fullscreen: false });
+        assert_eq!(p(&["Health"]).unwrap(), Command::Open { page: Some("health".into()), fullscreen: false });
+        assert_eq!(p(&["open", "tasks"]).unwrap(), Command::Open { page: Some("tasks".into()), fullscreen: false });
+        assert_eq!(p(&["--fullscreen"]).unwrap(), Command::Open { page: None, fullscreen: true });
+        assert_eq!(p(&["health", "-f"]).unwrap(), Command::Open { page: Some("health".into()), fullscreen: true });
         assert_eq!(
             p(&["add", "Buy", "milk", "--date", "tomorrow", "-s", "Uni"]).unwrap(),
             Command::Add { title: "Buy milk".into(), date: Some("tomorrow".into()), section: Some("Uni".into()) }

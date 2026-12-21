@@ -144,6 +144,11 @@ pub fn run() {
             if let Some(page) = page_arg(&args) {
                 let _ = app.emit("loom://open", page);
             }
+            if args.iter().any(|a| a == "--fullscreen") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_fullscreen(true);
+                }
+            }
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(tauri_plugin_dialog::init())
@@ -153,6 +158,11 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db"))?;
             app.manage(App { db: Mutex::new(conn), media_dir: dir.join("media"), backups_dir: dir.join("backups") });
+            if std::env::args().any(|a| a == "--fullscreen") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_fullscreen(true);
+                }
+            }
             // Started with Windows: wait on the taskbar instead of popping up
             if std::env::args().any(|a| a == "--minimized") {
                 if let Some(w) = app.get_webview_window("main") {

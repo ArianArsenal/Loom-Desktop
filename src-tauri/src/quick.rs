@@ -132,7 +132,27 @@ pub fn add_water(conn: &Connection, ml: Option<i64>) -> Result<Water, String> {
     rec.insert("waterLogsJson".into(), json!(serde_json::to_string(&logs).map_err(e)?));
     rec.insert("waterIntakeMl".into(), json!(total));
     db::save(conn, "daily_records", &rec)?;
-    Ok(Water { added: ml, total, goal: pref_int(conn, "water_daily_goal", 3000).max(1) })
+    let goal = pref_int(conn, "water_daily_goal", 3000).max(1);
+    sync_water_links(conn, &date, total >= goal)?;
+    Ok(Water { added: ml, total, goal })
+}
+
+/// Habits linked to the water goal (the "habit_links" setting, as in src/lib/data/links.ts) follow it.
+fn sync_water_links(conn: &Connection, date: &str, met: bool) -> Result<(), String> {
+    let links: Map<String, Value> = pref(conn, "habit_links").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    for (id, kind) in links {
+        let Ok(habit_id) = id.parse::<i64>() else { continue };
+        if kind != "water" || db::list(conn, "habits", &db::Query { eq: Map::from_iter([("id".into(), json!(habit_id))]), ..Default::default() })?.is_empty() {
+            continue;
+        }
+        let key: Map<String, Value> = Map::from_iter([("habitId".into(), json!(habit_id)), ("dateId".into(), json!(date))]);
+        if met {
+            db::save(conn, "habit_checks", &key)?;
+        } else {
+            db::delete(conn, "habit_checks", &key)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -199,6 +219,18 @@ mod tests {
         assert_eq!(logs[1]["containerName"], "Shaker");
         assert_eq!(rec["consumedFoodsJson"], "[]");
         assert_ne!(logs[0]["id"], logs[1]["id"]);
+
+        // A habit linked to the water goal ticks itself once the goal is reached
+        db::save(&conn, "habits", &serde_json::from_value(json!({"id": 5, "name": "3L Water Daily", "emoji": "💧", "area": "Body",
+            "timeOfDay": "Anytime", "daysOfWeek": "", "orderIndex": 0, "archived": false, "createdAt": 0})).unwrap()).unwrap();
+        db::set_pref(&conn, "prefs", "habit_links", "string", Some(r#"{"5":"water","99":"water"}"#)).unwrap();
+        let checks = |c: &Connection| db::list(c, "habit_checks", &Default::default()).unwrap().len();
+        add_water(&conn, Some(100)).unwrap(); // 950 of 2000
+        assert_eq!(checks(&conn), 0);
+        add_water(&conn, Some(1050)).unwrap(); // 2000: reached
+        assert_eq!(checks(&conn), 1);
+        add_water(&conn, Some(250)).unwrap(); // still reached, no duplicate
+        assert_eq!(checks(&conn), 1);
         drop(conn);
         let _ = std::fs::remove_dir_all(dir);
     }

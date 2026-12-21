@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { $, browser, card, dataDir, expect, loadFixture, rows } from "../helpers";
+import { $, browser, card, dataDir, expect, isFullscreen, linkedFixture, loadFixture, resize, rows, today } from "../helpers";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const loom = path.join(root, "src-tauri", "target", "debug", "loom.exe");
@@ -18,7 +18,7 @@ const focusApp = () => browser.execute(() => window.dispatchEvent(new Event("foc
 describe("loom command", () => {
   before(async () => {
     await $("nav").waitForExist({ timeout: 20_000 });
-    await loadFixture();
+    await loadFixture(linkedFixture());
   });
 
   it("shows help with every command, plain when not in a terminal", () => {
@@ -53,6 +53,8 @@ describe("loom command", () => {
     expect(r.out).toContain("+500 ml · 1 / 1 L today · goal reached");
     await focusApp();
     await expect(card("Hydration").$(".amount")).toHaveText("1 / 1 L");
+    // The habit linked to the water goal ticked itself
+    expect((await rows("habit_checks", { eq: { habitId: 5, dateId: today() } })).length).toBe(1);
   });
 
   it("saves a backup and imports it again", () => {
@@ -78,5 +80,13 @@ describe("loom command", () => {
     const r2 = run("tasks");
     expect(r2.code).toBe(0);
     await browser.waitUntil(async () => (await $("main h1").getText()).startsWith("Good"), { timeout: 8000 });
+  });
+
+  it("`loom --fullscreen` makes the open window full screen", async () => {
+    expect(run("--fullscreen").code).toBe(0);
+    await browser.waitUntil(() => isFullscreen(), { timeout: 8000, timeoutMsg: "not full screen" });
+    await browser.keys("Escape");
+    await browser.waitUntil(async () => !(await isFullscreen()));
+    await resize(1280, 800);
   });
 });

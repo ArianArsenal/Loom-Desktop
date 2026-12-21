@@ -6,10 +6,11 @@
     subtitle = "",
     done,
     ontoggle,
-  }: { emoji?: string; title: string; subtitle?: string; done: boolean; ontoggle?: () => void } = $props();
+    hint,
+  }: { emoji?: string; title: string; subtitle?: string; done: boolean; ontoggle?: () => void; hint?: string } = $props();
 </script>
 
-<button class={["check-row", { done }]} role="checkbox" aria-checked={done} onclick={ontoggle} disabled={!ontoggle}>
+<button class={["check-row", { done }]} role="checkbox" aria-checked={done} onclick={ontoggle} disabled={!ontoggle} title={hint}>
   {#if emoji}<span class="emoji" aria-hidden="true">{emoji}</span>{/if}
   <span class="text">
     <span class="title" dir="auto">{title}</span>

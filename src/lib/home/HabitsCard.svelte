@@ -1,6 +1,7 @@
 <script lang="ts">
   import { clock } from "../dates.svelte";
   import { habitsToday, TIMES } from "../data/habits";
+  import { LINK_LABELS, linkOf } from "../data/links";
   import { remove, save } from "../data/live.svelte";
   import Card from "../ui/Card.svelte";
   import CheckRow from "../ui/CheckRow.svelte";
@@ -34,7 +35,13 @@
           <CheckRow
             emoji={h.habit.emoji}
             title={h.habit.name}
-            subtitle={h.streak.current > 0 ? `🔥 ${h.streak.current} day${h.streak.current === 1 ? "" : "s"}` : ""}
+            subtitle={[
+              h.streak.current > 0 ? `🔥 ${h.streak.current} day${h.streak.current === 1 ? "" : "s"}` : "",
+              linkOf(h.habit.id) ? "🔗 auto" : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            hint={linkOf(h.habit.id) ? LINK_LABELS[linkOf(h.habit.id)!] : undefined}
             done={h.done}
             ontoggle={() => toggle(h.habit.id, h.done)} />
         {/each}

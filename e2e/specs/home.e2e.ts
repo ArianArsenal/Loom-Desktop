@@ -1,4 +1,4 @@
-import { $, $$, browser, call, card, checkRow, dayOffset, dialog, expect, expectChecked, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
+import { $, $$, browser, call, card, checkRow, dayOffset, dialog, expect, expectChecked, linkedFixture, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
 
 const record = async () => (await rows("daily_records", { eq: { dateId: today() } }))[0];
 const btn = (scope: any, text: string) => scope.$(`.//button[normalize-space()="${text}"]`);
@@ -189,6 +189,27 @@ describe("Home", () => {
   describe("Skincare", () => {
     before(() => loadFixture());
 
+    it("steps start folded and the dropdown opens them (remembered)", async () => {
+      const c = card("Skincare Routines");
+      const fold = c.$('button[aria-label="Show steps of Morning"]');
+      await expect(fold).toHaveAttribute("aria-expanded", "false");
+      await expect(c.$(".steps")).not.toBeExisting();
+      await fold.click();
+      await expect(c.$('button[aria-label="Hide steps of Morning"]')).toHaveAttribute("aria-expanded", "true");
+      await expect(c.$$(".steps .check-row")).toBeElementsArrayOfSize(3);
+      await reload();
+      await expect(card("Skincare Routines").$$(".steps .check-row")).toBeElementsArrayOfSize(3);
+    });
+
+    it("the routine tick works while folded", async () => {
+      const c = card("Skincare Routines");
+      await c.$('button[aria-label="Show steps of Night"]').waitForExist();
+      await checkRow(c, "Night").click();
+      await expect(checkRow(c, "Night").$(".sub")).toHaveText("2/2 steps");
+      await checkRow(c, "Night").click();
+      await expect(checkRow(c, "Night").$(".sub")).toHaveText("0/2 steps");
+    });
+
     it("ticking a routine ticks every step", async () => {
       const c = card("Skincare Routines");
       await checkRow(c, "Morning").click();
@@ -200,13 +221,77 @@ describe("Home", () => {
       await expect(checkRow(card("Today"), "Morning").$(".sub")).toHaveText("0/3 steps");
     });
 
+    after(async () => {
+      // Fold everything again for the next tests
+      await call("pref_set", { store: "laptop", key: "skincare_open", kind: "string", value: null });
+    });
+
     it("one step leaves the routine partly done (old routine format too)", async () => {
       const c = card("Skincare Routines");
+      await c.$('button[aria-label="Show steps of Night"]').click();
       const night = c.$(`.//div[contains(@class,"routine")][.//span[normalize-space()="Night"]]`);
       await night.$(`.//div[contains(@class,"steps")]//button[.//span[normalize-space()="Retinol"]]`).click();
       await expect(checkRow(c, "Night").$(".sub")).toHaveText("1/2 steps");
       await expectChecked(checkRow(c, "Night"), false);
       expect(JSON.parse((await record()).completedSkincareRoutinesJson)).toContain("Night");
+    });
+  });
+
+  describe("Linked habits", () => {
+    before(async () => {
+      await loadFixture(linkedFixture());
+      await call("pref_set", { store: "laptop", key: "skincare_open", kind: "string", value: '["Morning","Night"]' });
+      await reload();
+    });
+    after(() => call("pref_set", { store: "laptop", key: "skincare_open", kind: "string", value: null }));
+    const checked = async (habitId: number) => (await rows("habit_checks", { eq: { habitId, dateId: today() } })).length === 1;
+
+    it("are marked as automatic", async () => {
+      const row = checkRow(card("Today"), "3L Water Daily");
+      await expect(row.$(".sub")).toHaveText("🔗 auto");
+      await expect(row).toHaveAttribute("title", "Ticks itself when you reach your water goal");
+    });
+
+    it("water: ticks at the goal, unticks below it", async () => {
+      const c = card("Hydration");
+      await btn(c, "+ 250ml").click(); // 0.75 of 1 L
+      await browser.pause(200);
+      expect(await checked(5)).toBe(false);
+      await btn(c, "+ 250ml").click(); // 1 L
+      await browser.waitUntil(() => checked(5), { timeoutMsg: "water habit not ticked" });
+      await expectChecked(checkRow(card("Today"), "3L Water Daily"), true);
+      await c.$('button[aria-label="Remove last drink"]').click();
+      await browser.waitUntil(async () => !(await checked(5)), { timeoutMsg: "water habit not unticked" });
+    });
+
+    it("a manual change sticks until the source changes", async () => {
+      await checkRow(card("Today"), "3L Water Daily").click(); // tick by hand, below the goal
+      await expectChecked(checkRow(card("Today"), "3L Water Daily"), true);
+      await reload();
+      await expectChecked(checkRow(card("Today"), "3L Water Daily"), true);
+      await btn(card("Hydration"), "+ 250ml").click(); // reaches the goal: stays ticked
+      await browser.pause(200);
+      expect(await checked(5)).toBe(true);
+    });
+
+    it("skincare: ticks when every routine is done", async () => {
+      const c = card("Skincare Routines");
+      await checkRow(c, "Morning").click();
+      await browser.pause(200);
+      expect(await checked(6)).toBe(false);
+      await checkRow(c, "Night").click();
+      await browser.waitUntil(() => checked(6), { timeoutMsg: "skincare habit not ticked" });
+      // Unticking one step unticks it again
+      const night = c.$(`.//div[contains(@class,"routine")][.//span[normalize-space()="Night"]]`);
+      await night.$(`.//div[contains(@class,"steps")]//button[.//span[normalize-space()="Retinol"]]`).click();
+      await browser.waitUntil(async () => !(await checked(6)), { timeoutMsg: "skincare habit not unticked" });
+    });
+
+    it("supplements: ticks when all of today's are taken", async () => {
+      await checkRow(card("Today"), "Vitamin D3").click(); // the only one due today
+      await browser.waitUntil(() => checked(7), { timeoutMsg: "pills habit not ticked" });
+      await checkRow(card("Today"), "Vitamin D3").click();
+      await browser.waitUntil(async () => !(await checked(7)), { timeoutMsg: "pills habit not unticked" });
     });
   });
 

@@ -101,3 +101,36 @@ describe("Supplements and skincare", () => {
     expect(routineSlot("Weekly mask")).toBe("Anytime");
   });
 });
+
+describe("Linked habits", async () => {
+  const { linkMet } = await import("../data/links");
+  const rec = (p: Record<string, any> = {}) => ({
+    waterIntakeMl: 0, completedSkincareStepsJson: "[]", completedSkincareRoutinesJson: "[]", completedSupplementsJson: "[]", ...p,
+  });
+  const routine = (name: string, products: string[]) => ({
+    id: 1, name, isPinnedToHome: true, productsJson: JSON.stringify(products.map((n, i) => ({ id: i, name: n }))),
+  });
+  const supp = (id: string, p: Record<string, any> = {}) => ({
+    id, name: id, dosage: "", category: "", timeOfUse: "Morning", recurrenceType: "DAILY", recurrenceValue: "", instruction: "", isActive: true, ...p,
+  });
+  const ctx = (p: Record<string, any> = {}) => ({ waterGoal: 3000, routines: [] as any[], supplements: [] as any[], dateId: "2026-12-21", ...p });
+
+  it("water: reached at the goal", () => {
+    expect(linkMet("water", rec({ waterIntakeMl: 2999 }), ctx())).toBe(false);
+    expect(linkMet("water", rec({ waterIntakeMl: 3000 }), ctx())).toBe(true);
+  });
+  it("skincare: every pinned routine fully done; nothing to judge without routines", () => {
+    const routines = [routine("Morning", ["Cleanser", "Sunscreen"]), { ...routine("Night", []), id: 2 }];
+    const allSteps = JSON.stringify(["Morning_Cleanser", "Morning_Sunscreen"]);
+    expect(linkMet("skincare", rec({ completedSkincareStepsJson: allSteps }), ctx({ routines }))).toBe(false); // Night not done
+    expect(linkMet("skincare", rec({ completedSkincareStepsJson: allSteps, completedSkincareRoutinesJson: '["Night"]' }), ctx({ routines }))).toBe(true);
+    expect(linkMet("skincare", rec({ completedSkincareStepsJson: '["Morning_Cleanser"]', completedSkincareRoutinesJson: '["Morning","Night"]' }), ctx({ routines }))).toBe(false);
+    expect(linkMet("skincare", rec(), ctx())).toBeNull();
+  });
+  it("supplements: all of today's taken; days with none scheduled aren't judged", () => {
+    const supplements = [supp("a"), supp("b"), supp("c", { isActive: false }), supp("d", { recurrenceType: "SPECIFIC_DAYS", recurrenceValue: "TUE" })];
+    expect(linkMet("supplements", rec({ completedSupplementsJson: '["a"]' }), ctx({ supplements }))).toBe(false);
+    expect(linkMet("supplements", rec({ completedSupplementsJson: '["a","b"]' }), ctx({ supplements }))).toBe(true); // Monday: d not due
+    expect(linkMet("supplements", rec(), ctx({ supplements: [supp("x", { isActive: false })] }))).toBeNull();
+  });
+});

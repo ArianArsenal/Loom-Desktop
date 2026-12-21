@@ -3,6 +3,7 @@
   import { clock, formatClock, shortDateLabel } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { habitsToday } from "../data/habits";
+  import { LINK_LABELS, linkOf } from "../data/links";
   import { decodeList, save, remove } from "../data/live.svelte";
   import { productNames, roster, routineSlot, setRoutineDone, stepId, supplementScheduled, toggleSupplement } from "../data/routines";
   import { toggleDone, visibleToday, type Task } from "../data/tasks";
@@ -21,6 +22,7 @@
     subtitle: string;
     done: boolean;
     toggle?: () => void;
+    hint?: string;
   }
 
   const slotFor = (t: string): Slot =>
@@ -42,8 +44,9 @@
     for (const h of habitsToday(home.habits, home.checks, today)) {
       out.push({
         key: `habit-${h.habit.id}`, slot: slotFor(h.habit.timeOfDay), emoji: h.habit.emoji, title: h.habit.name,
-        subtitle: h.streak.current > 0 ? `🔥 ${h.streak.current}` : "", done: h.done,
-        toggle: () => toggleHabit(h.habit.id, h.done),
+        subtitle: [h.streak.current > 0 ? `🔥 ${h.streak.current}` : "", linkOf(h.habit.id) ? "🔗 auto" : ""].filter(Boolean).join(" · "),
+        done: h.done, toggle: () => toggleHabit(h.habit.id, h.done),
+        hint: linkOf(h.habit.id) ? LINK_LABELS[linkOf(h.habit.id)!] : undefined,
       });
     }
     const supps = decodeList(rec.completedSupplementsJson);
@@ -111,6 +114,7 @@
               title={r.title}
               subtitle={r.subtitle}
               done={r.done}
+              hint={r.hint}
               ontoggle={() => {
                 // Keep this part open while working in it, even once everything is ticked
                 opened[slot] = true;

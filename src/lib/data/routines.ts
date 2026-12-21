@@ -3,6 +3,7 @@ import { clock, parseDateId } from "../dates.svelte";
 import { prefs } from "../prefs.svelte";
 import { DAY_CODES } from "./habits";
 import { addIds, decodeList, list, removeIds, toggleId } from "./live.svelte";
+import { syncLinks } from "./links";
 import { editRecord } from "./records";
 
 export interface SkincareProduct {
@@ -30,18 +31,20 @@ export function productNames(json: string): string[] {
 export const pinnedRoutines = () => list<SkincareRoutine>("skincare_routines", { eq: { isPinnedToHome: true } });
 
 /** Ticking a routine logs it and all its steps; unticking removes both. */
-export function setRoutineDone(routine: string, products: string[], done: boolean, dateId = clock.today) {
+export async function setRoutineDone(routine: string, products: string[], done: boolean, dateId = clock.today) {
   const steps = products.map((p) => stepId(routine, p));
-  return editRecord(dateId, (r) =>
+  const rec = await editRecord(dateId, (r) =>
     done
       ? { ...r, completedSkincareStepsJson: addIds(r.completedSkincareStepsJson, steps), completedSkincareRoutinesJson: addIds(r.completedSkincareRoutinesJson, [routine]) }
       : { ...r, completedSkincareStepsJson: removeIds(r.completedSkincareStepsJson, steps), completedSkincareRoutinesJson: removeIds(r.completedSkincareRoutinesJson, [routine]) },
   );
+  await syncLinks(rec, ["skincare"], dateId);
+  return rec;
 }
 
 /** One step; the routine counts as done while any of its steps is ticked. */
-export function toggleStep(routine: string, product: string, products: string[], dateId = clock.today) {
-  return editRecord(dateId, (r) => {
+export async function toggleStep(routine: string, product: string, products: string[], dateId = clock.today) {
+  const rec = await editRecord(dateId, (r) => {
     const steps = toggleId(r.completedSkincareStepsJson, stepId(routine, product));
     const ids = new Set(products.map((p) => stepId(routine, p)));
     const anyDone = decodeList(steps).some((s) => ids.has(s));
@@ -51,6 +54,8 @@ export function toggleStep(routine: string, product: string, products: string[],
       completedSkincareRoutinesJson: anyDone ? addIds(r.completedSkincareRoutinesJson, [routine]) : removeIds(r.completedSkincareRoutinesJson, [routine]),
     };
   });
+  await syncLinks(rec, ["skincare"], dateId);
+  return rec;
 }
 
 /** Morning / evening from the routine's name, like the phone's reminder hints. */
@@ -95,5 +100,8 @@ export function supplementScheduled(s: SupplementItem, dateId: string): boolean 
   return true;
 }
 
-export const toggleSupplement = (id: string, dateId = clock.today) =>
-  editRecord(dateId, (r) => ({ ...r, completedSupplementsJson: toggleId(r.completedSupplementsJson, id) }));
+export async function toggleSupplement(id: string, dateId = clock.today) {
+  const rec = await editRecord(dateId, (r) => ({ ...r, completedSupplementsJson: toggleId(r.completedSupplementsJson, id) }));
+  await syncLinks(rec, ["supplements"], dateId);
+  return rec;
+}

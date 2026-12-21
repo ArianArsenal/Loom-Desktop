@@ -1,12 +1,14 @@
-// The phone's settings (DataStore keys, same names and types), loaded once and kept in memory.
+// Settings, loaded once and kept in memory. `prefs` = the phone's settings (DataStore keys, same names
+// and types; they travel in backups). `laptop` = settings that only make sense here (never exported).
 import { prefsApi, type Pref } from "./api";
 
 class Prefs {
   values = $state<Record<string, Pref>>({});
   loaded = $state(false);
+  constructor(private store: string) {}
 
   async load() {
-    const all = await prefsApi.all();
+    const all = await prefsApi.all(this.store);
     this.values = Object.fromEntries(all.map((p) => [p.key, p]));
     this.loaded = true;
   }
@@ -36,7 +38,7 @@ class Prefs {
   /** type: int | long | float | double | bool | string | stringSet (as on the phone) */
   async set(key: string, type: string, value: string | number | boolean | null) {
     const text = value == null ? null : String(value);
-    await prefsApi.set(key, type, text);
+    await prefsApi.set(key, type, text, this.store);
     if (text == null) delete this.values[key];
     else this.values[key] = { key, type, value: text };
   }
@@ -45,4 +47,5 @@ class Prefs {
   }
 }
 
-export const prefs = new Prefs();
+export const prefs = new Prefs("prefs");
+export const laptop = new Prefs("laptop");

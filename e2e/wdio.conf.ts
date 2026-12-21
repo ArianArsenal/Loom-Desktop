@@ -28,8 +28,10 @@ export const config: WebdriverIO.Config = {
   waitforTimeout: 5_000,
 
   onPrepare() {
+    // The test build has its own identity (tauri.test.conf.json), so it never hands itself over to
+    // an installed Loom that is open at the same time
     if (!process.env.SKIP_BUILD) {
-      const r = spawnSync("npx", ["tauri", "build", "--debug", "--no-bundle"], { cwd: root, stdio: "inherit", shell: true });
+      const r = spawnSync("npx", ["tauri", "build", "--debug", "--no-bundle", "--config", "src-tauri/tauri.test.conf.json"], { cwd: root, stdio: "inherit", shell: true });
       if (r.status !== 0) throw new Error("debug build failed");
       // The `loom` command, next to the app it opens
       const c = spawnSync("cargo", ["build", "--bin", "loom"], { cwd: path.join(root, "src-tauri"), stdio: "inherit", shell: true });

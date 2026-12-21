@@ -40,7 +40,7 @@ fn run(cmd: cli::Command, style: &cli::Style) -> Result<(), String> {
             None => return Err(format!("No help for “{t}”. Run loom help to see every command.")),
         },
         cli::Command::Version => println!("loom {VERSION}"),
-        cli::Command::Open { page } => open_app(page.as_deref())?,
+        cli::Command::Open { page, fullscreen } => open_app(page.as_deref(), fullscreen)?,
         cli::Command::Add { title, date, section } => {
             let t = quick::add_task(&open_db()?, &title, date.as_deref(), section.as_deref())?;
             let when = if t.date == quick::today(&open_db()?) { "today".to_string() } else { t.date.format("%a %-d %b").to_string() };
@@ -99,7 +99,7 @@ fn downloads_dir() -> PathBuf {
 }
 
 /// Starts the window app next to this program (or brings the open one forward) and returns at once.
-fn open_app(page: Option<&str>) -> Result<(), String> {
+fn open_app(page: Option<&str>, fullscreen: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let app = exe.parent().unwrap_or(Path::new(".")).join("loom-app.exe");
     if !app.is_file() {
@@ -108,6 +108,9 @@ fn open_app(page: Option<&str>) -> Result<(), String> {
     let mut cmd = std::process::Command::new(app);
     if let Some(p) = page {
         cmd.args(["--page", p]);
+    }
+    if fullscreen {
+        cmd.arg("--fullscreen");
     }
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     cmd.spawn().map_err(|e| format!("Couldn't start Loom: {e}"))?;

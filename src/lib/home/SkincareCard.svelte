@@ -1,13 +1,24 @@
 <script lang="ts">
-  // Pinned routines with their steps; ticking the routine ticks every step.
+  // Pinned routines; ticking a routine ticks every step. Each routine's steps fold away behind a
+  // dropdown button (what's open is remembered on this computer).
   import { decodeList } from "../data/live.svelte";
   import { productNames, setRoutineDone, stepId, toggleStep } from "../data/routines";
+  import { laptop } from "../prefs.svelte";
   import Card from "../ui/Card.svelte";
   import CheckRow from "../ui/CheckRow.svelte";
+  import Icon from "../ui/Icon.svelte";
   import { home } from "./homeData.svelte";
 
   const steps = $derived(new Set(decodeList(home.record.completedSkincareStepsJson)));
   const routinesDone = $derived(decodeList(home.record.completedSkincareRoutinesJson));
+  const open = $derived(new Set(laptop.json<string[]>("skincare_open", [])));
+
+  function toggleOpen(name: string) {
+    const next = new Set(open);
+    if (next.has(name)) next.delete(name);
+    else next.add(name);
+    laptop.setJson("skincare_open", [...next]);
+  }
 </script>
 
 <Card title="Skincare Routines">
@@ -18,18 +29,33 @@
       {@const products = productNames(r.productsJson)}
       {@const count = products.filter((p) => steps.has(stepId(r.name, p))).length}
       {@const done = products.length ? count === products.length : routinesDone.includes(r.name)}
+      {@const isOpen = open.has(r.name)}
       <div class="routine">
-        <CheckRow
-          emoji="🧴"
-          title={r.name}
-          subtitle={products.length ? `${count}/${products.length} steps` : ""}
-          {done}
-          ontoggle={() => setRoutineDone(r.name, products, !done)} />
-        <div class="steps">
-          {#each products as p (p)}
-            <CheckRow title={p} done={steps.has(stepId(r.name, p))} ontoggle={() => toggleStep(r.name, p, products)} />
-          {/each}
+        <div class="head">
+          <div class="spacer">
+            <CheckRow
+              emoji="🧴"
+              title={r.name}
+              subtitle={products.length ? `${count}/${products.length} steps` : ""}
+              {done}
+              ontoggle={() => setRoutineDone(r.name, products, !done)} />
+          </div>
+          {#if products.length}
+            <button
+              class={["icon-btn", "fold", { open: isOpen }]}
+              aria-expanded={isOpen}
+              aria-label="{isOpen ? 'Hide' : 'Show'} steps of {r.name}"
+              title={isOpen ? "Hide steps" : "Show steps"}
+              onclick={() => toggleOpen(r.name)}><Icon name="expand" size={22} /></button>
+          {/if}
         </div>
+        {#if isOpen}
+          <div class="steps">
+            {#each products as p (p)}
+              <CheckRow title={p} done={steps.has(stepId(r.name, p))} ontoggle={() => toggleStep(r.name, p, products)} />
+            {/each}
+          </div>
+        {/if}
       </div>
     {/each}
   {/if}
@@ -37,10 +63,21 @@
 
 <style>
   .routine + .routine {
-    margin-top: 8px;
+    margin-top: 4px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .fold :global(svg) {
+    transition: transform 0.15s ease;
+  }
+  .fold.open :global(svg) {
+    transform: rotate(180deg);
   }
   .steps {
-    margin-left: 36px;
+    margin: 0 38px 6px 36px;
     border-left: 2px solid var(--outline-variant);
     padding-left: 4px;
   }

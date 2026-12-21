@@ -2,6 +2,7 @@
   import { clock } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { decodeList, uuid } from "../data/live.svelte";
+  import { syncLinks } from "../data/links";
   import { editRecord } from "../data/records";
   import Card from "../ui/Card.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -21,21 +22,22 @@
   const intake = $derived(home.record.waterIntakeMl);
   const liters = (ml: number) => (Math.round(ml / 10) / 100).toString();
 
-  function addWater() {
+  async function addWater() {
     const ml = increment;
     const name = ml === 250 ? "Glass" : ml === 600 ? "Shaker" : ml === 1500 ? "Bottle" : `${ml}ml Drink`;
     const emoji = ml === 600 ? "LocalCafe" : ml === 1500 ? "WaterDrop" : "LocalDrink";
     const log: WaterLog = { id: uuid(), containerName: name, emoji, amountMl: ml, hydrationFactor: 1, timestamp: Date.now() };
-    return editRecord(clock.today, (r) => ({
+    const rec = await editRecord(clock.today, (r) => ({
       ...r,
       waterLogsJson: JSON.stringify([...decodeList<WaterLog>(r.waterLogsJson), log]),
       waterIntakeMl: r.waterIntakeMl + ml,
     }));
+    await syncLinks(rec, ["water"]);
   }
 
   /** Removes the last drink logged today, whatever its size. */
-  function removeWater() {
-    return editRecord(clock.today, (r) => {
+  async function removeWater() {
+    const rec = await editRecord(clock.today, (r) => {
       const logs = decodeList<WaterLog>(r.waterLogsJson);
       const last = logs.at(-1);
       if (!last) return { ...r, waterIntakeMl: Math.max(0, r.waterIntakeMl - increment) };
@@ -45,6 +47,7 @@
         waterIntakeMl: Math.max(0, r.waterIntakeMl - Math.round(last.amountMl * last.hydrationFactor)),
       };
     });
+    await syncLinks(rec, ["water"]);
   }
 </script>
 
