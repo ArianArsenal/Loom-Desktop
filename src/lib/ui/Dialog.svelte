@@ -1,6 +1,8 @@
 <script lang="ts">
   // The phone's dialog format: bold title, content, Cancel + filled confirm on the right.
   import type { Snippet } from "svelte";
+  import SnackbarHost from "./SnackbarHost.svelte";
+  import { layers } from "./snackbar.svelte";
 
   let {
     open = $bindable(false),
@@ -12,6 +14,7 @@
     onconfirm,
     onclose,
     extra,
+    actions,
     children,
     width = 460,
   }: {
@@ -25,16 +28,30 @@
     onclose?: () => void;
     /** Left-aligned extra button (e.g. a red Delete) */
     extra?: Snippet;
+    /** Replaces the whole button row (Cancel stays available through Esc) */
+    actions?: Snippet;
     children?: Snippet;
     width?: number;
   } = $props();
 
   let el: HTMLDialogElement | undefined = $state();
 
+  let layer = $state(0);
   $effect(() => {
     if (!el) return;
-    if (open && !el.open) el.showModal();
+    if (open && !el.open) {
+      el.showModal();
+      layer = layers.open();
+    }
     if (!open && el.open) el.close();
+    if (!open && layer) {
+      layers.close(layer);
+      layer = 0;
+    }
+  });
+  // Closed by unmounting while open
+  $effect(() => () => {
+    if (layer) layers.close(layer);
   });
 
   function close() {
@@ -54,14 +71,19 @@
       <h2>{title}</h2>
       <div class="content">{@render children?.()}</div>
       <div class="actions">
-        {@render extra?.()}
-        <div class="spacer"></div>
-        <button type="button" class="btn text" onclick={close}>{dismissText}</button>
-        {#if confirmText}
-          <button type="submit" class={["btn", { danger: destructive }]} disabled={!confirmEnabled}>{confirmText}</button>
+        {#if actions}
+          {@render actions()}
+        {:else}
+          {@render extra?.()}
+          <div class="spacer"></div>
+          <button type="button" class="btn text" onclick={close}>{dismissText}</button>
+          {#if confirmText}
+            <button type="submit" class={["btn", { danger: destructive }]} disabled={!confirmEnabled}>{confirmText}</button>
+          {/if}
         {/if}
       </div>
     </form>
+    {#if layer}<SnackbarHost {layer} />{/if}
   {/if}
 </dialog>
 

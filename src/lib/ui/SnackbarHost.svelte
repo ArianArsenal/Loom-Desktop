@@ -1,8 +1,11 @@
 <script lang="ts">
-  import { snackbar } from "./snackbar.svelte";
+  import { layers, snackbar } from "./snackbar.svelte";
+
+  /** 0 = the page; otherwise the dialog layer this host lives in */
+  let { layer = 0 }: { layer?: number } = $props();
 </script>
 
-{#if snackbar.current}
+{#if snackbar.current && layers.top === layer}
   {@const m = snackbar.current}
   <div class="snack" role="status">
     <span>{m.text}</span>

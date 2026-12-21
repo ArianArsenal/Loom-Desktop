@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { $, browser, call, card, dialog, loadFixture, reload, resize } from "../helpers";
+import { $, browser, call, card, dialog, healthFixture, loadFixture, reload, resize } from "../helpers";
 
 const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "screens");
 const shot = (name: string) => browser.saveScreenshot(path.join(out, `${name}.png`));
@@ -12,7 +12,7 @@ describe("Screenshots", () => {
   before(async () => {
     fs.mkdirSync(out, { recursive: true });
     await $("nav").waitForExist({ timeout: 20_000 });
-    await loadFixture();
+    await loadFixture(healthFixture());
   });
   after(() => resize(1280, 820));
 
@@ -34,6 +34,23 @@ describe("Screenshots", () => {
         await closeDialogs();
         await $('button[aria-label="Customize Home"]').click();
         await shot(`dialog-customize-${tag}`);
+        await closeDialogs();
+        await $('nav a[href="/health"]').click();
+        await $("main h1").waitForExist();
+        await shot(`health-${tag}`);
+        await card("Workouts").$("button=+ Log").click();
+        await $("#ex-name").click();
+        await shot(`dialog-logworkout-${tag}`);
+        await dialog().$("button=Routines").click();
+        await dialog().$("#routine-pick").selectByVisibleText("PPL – Push");
+        await shot(`dialog-routine-${tag}`);
+        await closeDialogs();
+        await card("Workouts").$('button[aria-label="Achievements"]').click();
+        await browser.pause(150);
+        await shot(`trophies-${tag}`);
+        await closeDialogs();
+        await card("Body & Goals").$("button=Edit").click();
+        await shot(`dialog-body-${tag}`);
         await closeDialogs();
         await $('nav a[href="/settings"]').click();
         await shot(`settings-${tag}`);

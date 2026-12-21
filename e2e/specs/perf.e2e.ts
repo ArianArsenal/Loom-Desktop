@@ -1,5 +1,5 @@
 // How fast the app answers: time from a click until the screen shows the result, measured inside the page.
-import { $, browser, expect, loadFixture, resize } from "../helpers";
+import { $, browser, expect, healthFixture, loadFixture, resize } from "../helpers";
 
 /** Clicks `selector` (CSS, or XPath starting with //) in the page and waits (per animation frame) until `doneJs` is true; returns ms. */
 function timeClick(selector: string, doneJs: string): Promise<number> {
@@ -25,7 +25,7 @@ describe("Speed", () => {
   before(async () => {
     await $("nav").waitForExist({ timeout: 20_000 });
     await resize(1280, 820);
-    await loadFixture();
+    await loadFixture(healthFixture());
   });
 
   it("ticks a habit in under 100 ms", async () => {
@@ -67,5 +67,18 @@ describe("Speed", () => {
     const t = await timeClick('nav a[href="/"]', "document.querySelectorAll('section.card').length >= 6 && !!document.querySelector('section.card button[role=checkbox]')");
     console.log("home ms", Math.round(t));
     expect(t).toBeLessThan(300);
+  });
+
+  it("shows Health within 300 ms, and the workout log opens in under 100 ms", async () => {
+    const t = await timeClick('nav a[href="/health"]', "!!document.querySelector('section.card button[aria-label=Achievements]') && !!document.querySelector('.badges')");
+    console.log("health ms", Math.round(t));
+    expect(t).toBeLessThan(300);
+    const d = await timeClick('//section[.//h2[normalize-space()="Workouts"]]//button[normalize-space()="+ Log"]', "!!document.querySelector('dialog[open] #ex-name')");
+    console.log("log dialog ms", Math.round(d));
+    expect(d).toBeLessThan(100);
+    await browser.execute(() => document.querySelectorAll("dialog[open]").forEach((x) => (x as HTMLDialogElement).close()));
+    const tr = await timeClick('section.card button[aria-label="Achievements"]', "!!document.querySelector('dialog.panel[open] .tiles')");
+    console.log("trophy room ms", Math.round(tr));
+    expect(tr).toBeLessThan(150);
   });
 });

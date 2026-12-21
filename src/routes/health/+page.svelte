@@ -1,5 +1,69 @@
 <script lang="ts">
-  import ComingSoon from "$lib/ui/ComingSoon.svelte";
+  // Health: the phone's cards in the user's order and the same multi-column layout as Home.
+  import { prefs } from "$lib/prefs.svelte";
+  import BodyCard from "$lib/health/BodyCard.svelte";
+  import WorkoutsCard from "$lib/health/WorkoutsCard.svelte";
+  import { healthCardTitle, healthOrder, migrateHidden } from "$lib/health/cards";
+  import { health } from "$lib/health/healthData.svelte";
+  import Card from "$lib/ui/Card.svelte";
+  import CustomizeCards from "$lib/ui/CustomizeCards.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import Masonry from "$lib/ui/Masonry.svelte";
+
+  health.track();
+
+  let customizing = $state(false);
+  const hidden = $derived(new Set(migrateHidden(prefs.json<string[]>("hidden_health_cards", []))));
+  const cards = $derived(healthOrder().filter((id) => !hidden.has(id) && !id.startsWith("space_")));
 </script>
 
-<ComingSoon title="Health" phase={2} />
+<div class="health">
+  <header>
+    <h1>Health</h1>
+    <button class="icon-btn round" aria-label="Customize Health" title="Customize Health" onclick={() => (customizing = true)}><Icon name="tune" size={20} /></button>
+  </header>
+  {#if cards.length === 0}
+    <p class="muted">All cards are hidden. Use Customize Health (top right) to show them again.</p>
+  {/if}
+  <Masonry items={cards} key={(id) => id}>
+    {#snippet item(id)}
+      {#if id === "workout"}<WorkoutsCard />
+      {:else if id === "bio"}<BodyCard />
+      {:else}
+        <Card title={healthCardTitle(id)}>
+          <p class="muted small">Coming in the next update.</p>
+        </Card>
+      {/if}
+    {/snippet}
+  </Masonry>
+</div>
+
+<CustomizeCards
+  bind:open={customizing}
+  title="Customize Health"
+  resolveOrder={healthOrder}
+  cardTitle={healthCardTitle}
+  orderKey="health_card_order"
+  hiddenKey="hidden_health_cards"
+  normalizeHidden={migrateHidden} />
+
+<style>
+  .health {
+    padding: 24px 32px 48px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    margin-bottom: 20px;
+  }
+  h1 {
+    flex: 1;
+    font-size: 1.7rem;
+    font-weight: 700;
+  }
+  .round {
+    background: color-mix(in srgb, var(--surface-variant) 50%, transparent);
+    width: 40px;
+    height: 40px;
+  }
+</style>

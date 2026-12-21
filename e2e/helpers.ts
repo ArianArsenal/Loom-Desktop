@@ -110,6 +110,50 @@ export function linkedFixture() {
 
 export const isFullscreen = () => call<boolean>("plugin:window|is_fullscreen", { label: "main" });
 
+/** The fixture plus a workout history, routines, the exercise library and a body profile. */
+export function healthFixture() {
+  const f = fixture();
+  const ex = (id: number, date: string, name: string, weight: number, reps: number, sets = 3, timed = false) => ({
+    id, dateId: date, exerciseName: name, sets, reps: timed ? 0 : reps, weight: timed ? 0 : weight, weightListJson: "[]",
+    isTimeBased: timed, durationInSeconds: timed ? reps : 0, isCompleted: true,
+    setLogJson: JSON.stringify(Array.from({ length: sets }, () => ({ reps: timed ? 0 : reps, weight: timed ? 0 : weight, seconds: timed ? reps : 0, done: true }))),
+  });
+  const preset = (name: string, sets: number, reps: number, weight = 0) => ({ name, sets, reps, weight, weightListJson: "[]", isTimeBased: false, durationInSeconds: 0 });
+  return {
+    exercises: [
+      ex(1, dayOffset(-20), "Bench Press", 60, 5),
+      ex(2, dayOffset(-10), "Bench Press", 70, 5),
+      ex(3, dayOffset(-10), "Push-ups", 0, 20, 2),
+    ],
+    exerciseTemplates: [
+      { id: 1, name: "Bench Press", category: "Chest" },
+      { id: 2, name: "Push-ups", category: "Chest" },
+      { id: 3, name: "Squat", category: "Legs" },
+      { id: 4, name: "Lateral Raises", category: "Shoulders" },
+      { id: 5, name: "Neck Curl", category: "Other" },
+    ],
+    workoutPresets: [{ id: 3, presetName: "PPL – Push", exercises: [preset("Bench Press", 3, 8), preset("Lateral Raises", 2, 15)] }],
+    preferences: [
+      ...f.preferences.filter((p: any) => !p.key.startsWith("target_")),
+      { key: "bio_weight", type: "float", value: "66.0" },
+      { key: "bio_height", type: "int", value: "173" },
+      { key: "bio_age", type: "int", value: "22" },
+      { key: "bio_gender", type: "string", value: "Male" },
+      { key: "bio_activity", type: "string", value: "Active" },
+      { key: "bio_goal", type: "string", value: "Build Muscle" },
+      { key: "bio_diet_type", type: "string", value: "Balanced" },
+      { key: "bio_body_fat", type: "float", value: "0.0" },
+      { key: "bio_phase_weeks", type: "int", value: "12" },
+      { key: "bio_phase_start", type: "long", value: String(Date.now() - 10 * 86_400_000) },
+      { key: "bio_phase_start_weight", type: "float", value: "65.0" },
+      { key: "target_calories", type: "int", value: "3122" },
+      { key: "target_protein", type: "int", value: "145" },
+      { key: "target_carbs", type: "int", value: "518" },
+      { key: "target_fats", type: "int", value: "52" },
+    ],
+  };
+}
+
 /** Calls a Rust command from the page. */
 export function call<T = any>(cmd: string, args: Record<string, any> = {}): Promise<T> {
   return browser.executeAsync(

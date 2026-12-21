@@ -1,0 +1,84 @@
+<script lang="ts">
+  // A small ⋮ menu: the button opens a list of actions next to it; clicking outside or Esc closes it.
+  import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
+
+  let { label, items }: { label: string; items: Snippet<[() => void]> } = $props();
+
+  let open = $state(false);
+  let btn: HTMLButtonElement | undefined = $state();
+  let pop: HTMLDivElement | undefined = $state();
+  let pos = $state({ top: 0, left: 0 });
+
+  function toggle() {
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    // Below the button, right-aligned, kept on screen
+    pos = { top: Math.min(r.bottom + 4, innerHeight - 220), left: Math.max(8, r.right - 200) };
+    open = !open;
+  }
+  const close = () => (open = false);
+
+  $effect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!pop?.contains(e.target as Node) && !btn?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        close();
+        btn?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    queueMicrotask(() => pop?.querySelector<HTMLElement>("button")?.focus());
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  });
+</script>
+
+<button bind:this={btn} type="button" class="icon-btn" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onclick={toggle}>
+  <Icon name="more" />
+</button>
+{#if open}
+  <div bind:this={pop} class="menu" role="menu" style:top="{pos.top}px" style:left="{pos.left}px">
+    {@render items(close)}
+  </div>
+{/if}
+
+<style>
+  .menu {
+    position: fixed;
+    z-index: 50;
+    min-width: 200px;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--surface-container-highest);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    display: flex;
+    flex-direction: column;
+  }
+  .menu :global(button) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    text-align: start;
+    color: var(--on-surface);
+  }
+  .menu :global(button:hover),
+  .menu :global(button:focus-visible) {
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  }
+  .menu :global(button.danger) {
+    color: var(--error);
+  }
+</style>

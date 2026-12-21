@@ -1,6 +1,6 @@
 # Memory and idle CPU of a running Loom (the app + its WebView2 processes).
 # Usage: powershell -File e2e/measure.ps1   (with Loom open and left alone)
-$loom = Get-Process loom -ErrorAction Stop | Select-Object -First 1
+$loom = Get-Process loom-app -ErrorAction Stop | Select-Object -First 1
 $web = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -match 'loom' }
 $ids = @($loom.Id) + @($web | ForEach-Object ProcessId)
 $procs = $ids | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }

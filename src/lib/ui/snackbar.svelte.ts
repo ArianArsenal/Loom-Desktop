@@ -27,3 +27,24 @@ class Snackbar {
 }
 
 export const snackbar = new Snackbar();
+
+/**
+ * Open modal dialogs, oldest first. Everything outside the top one can't be clicked, so the message
+ * bar is shown inside the top dialog (or on the page when none is open).
+ */
+class Layers {
+  stack = $state<number[]>([]);
+  #next = 1;
+  open() {
+    const id = this.#next++;
+    this.stack = [...this.stack, id];
+    return id;
+  }
+  close(id: number) {
+    this.stack = this.stack.filter((x) => x !== id);
+  }
+  get top() {
+    return this.stack.at(-1) ?? 0;
+  }
+}
+export const layers = new Layers();
