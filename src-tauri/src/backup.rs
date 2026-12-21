@@ -304,3 +304,98 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+/// Checks a real phone backup end to end: `LOOM_REAL_BACKUP=<zip> cargo test real_backup -- --ignored --nocapture`
+#[cfg(test)]
+mod real_backup {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn real_backup_round_trips() {
+        let Some(src) = std::env::var_os("LOOM_REAL_BACKUP") else { return };
+        let src = std::path::PathBuf::from(src);
+        let dir = std::env::temp_dir().join(format!("loom-real-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db")).unwrap();
+
+        // The original backup.json
+        let mut zip = zip::ZipArchive::new(fs::File::open(&src).unwrap()).unwrap();
+        let mut text = String::new();
+        zip.by_name("backup.json").unwrap().read_to_string(&mut text).unwrap();
+        let original: Value = serde_json::from_str(&text).unwrap();
+
+        let media = dir.join("media");
+        let r = import(&mut conn, &media, &src).unwrap();
+        println!("imported {} items, {} media files", r.rows, r.media);
+        let out = build_json(&conn).unwrap();
+
+        let mut problems = 0;
+        for (key, value) in original.as_object().unwrap() {
+            let Some(list) = value.as_array() else { continue };
+            let back = out[key].as_array().map(|a| a.len()).unwrap_or(0);
+            // Order doesn't matter (the phone lists rows in its own order): compare as sorted sets
+            // Field order inside a row doesn't matter either
+            fn canonical(v: &Value) -> String {
+                match v {
+                    Value::Object(m) => {
+                        let mut keys: Vec<_> = m.keys().collect();
+                        keys.sort();
+                        let parts: Vec<String> = keys.iter().map(|k| format!("{k:?}:{}", canonical(&m[*k]))).collect();
+                        format!("{{{}}}", parts.join(","))
+                    }
+                    Value::Array(a) => format!("[{}]", a.iter().map(canonical).collect::<Vec<_>>().join(",")),
+                    other => other.to_string(),
+                }
+            }
+            let sorted = |v: &Value| {
+                let mut items: Vec<String> = v.as_array().into_iter().flatten().map(canonical).collect();
+                items.sort();
+                items
+            };
+            let same = sorted(&out[key]) == sorted(value);
+            println!("{key:<20} {:>4} -> {:>4}  {}", list.len(), back, if same { "identical" } else { "DIFFERENT" });
+            if !same {
+                problems += 1;
+                // Show what differs, matching rows by their id-like field
+                let id = |x: &Value| ["id", "dateId", "name", "key"].iter().find_map(|k| x.get(*k).map(|v| v.to_string())).unwrap_or_default();
+                for a in list {
+                    let b = out[key].as_array().into_iter().flatten().find(|b| id(b) == id(a));
+                    match b {
+                        None => println!("    missing: {}", id(a)),
+                        Some(b) if b != a => {
+                            for (k, v) in a.as_object().into_iter().flatten() {
+                                if b.get(k) != Some(v) {
+                                    let short = |x: String| x.chars().take(120).collect::<String>();
+                                    println!("    {} {k}: {} -> {}", id(a), short(v.to_string()), short(b.get(k).map(|x| x.to_string()).unwrap_or("(missing)".into())));
+                                }
+                            }
+                            for k in b.as_object().into_iter().flatten().map(|(k, _)| k) {
+                                if a.get(k).is_none() {
+                                    println!("    {} extra field {k}", id(a));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for key in ["targetCalories", "targetProtein", "dayRolloverHour", "appTheme"] {
+            println!("{key:<20} {} -> {}", original[key], out[key]);
+        }
+        // Media files byte for byte
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i).unwrap();
+            if let Some(name) = f.name().unwrap().strip_prefix("media/").map(String::from) {
+                let mut a = vec![];
+                f.read_to_end(&mut a).unwrap();
+                assert_eq!(fs::read(media.join(&name)).unwrap(), a, "media {name}");
+            }
+        }
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(problems, 0, "some lists changed");
+    }
+}

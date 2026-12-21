@@ -1,10 +1,13 @@
-mod backup;
-mod db;
+pub mod backup;
+pub mod cli;
+pub mod db;
+pub mod paths;
+pub mod quick;
 
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 use std::{path::PathBuf, sync::Mutex};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 /// Everything lives in %APPDATA%\com.arian.loom: loom.db, media\, backups\ (safety copies).
 struct App {
@@ -109,19 +112,53 @@ fn test_resize(window: tauri::WebviewWindow, width: f64, height: f64) -> Res<()>
     window.set_size(tauri::LogicalSize::new(width, height)).map_err(db::e)
 }
 
+/// True for the installed app (the installer puts uninstall.exe next to it); dev and test builds
+/// never register themselves to start with Windows.
+#[tauri::command]
+fn is_installed() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    !cfg!(debug_assertions) && !test_mode() && exe.parent().is_some_and(|d| d.join("uninstall.exe").is_file())
+}
+
+/// The page asked for on the command line (`loom health` starts the app with `--page health`).
+fn page_arg(args: &[String]) -> Option<String> {
+    args.iter().position(|a| a == "--page").and_then(|i| args.get(i + 1)).cloned()
+}
+
+/// The page Loom was started on, read once by the window when it loads.
+#[tauri::command]
+fn startup_page() -> Option<String> {
+    page_arg(&std::env::args().collect::<Vec<_>>())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // One window only: a second start hands its page to the open window, which comes forward
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            if let Some(page) = page_arg(&args) {
+                let _ = app.emit("loom://open", page);
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // Tests run the real app on a throwaway folder, never on the user's data
-            let dir = match std::env::var_os("LOOM_DATA_DIR") {
-                Some(d) => PathBuf::from(d),
-                None => app.path().app_data_dir()?,
-            };
+            // The same folder the `loom` command uses (tests point LOOM_DATA_DIR at a throwaway one)
+            let dir = paths::data_dir();
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db"))?;
             app.manage(App { db: Mutex::new(conn), media_dir: dir.join("media"), backups_dir: dir.join("backups") });
+            // Started with Windows: wait on the taskbar instead of popping up
+            if std::env::args().any(|a| a == "--minimized") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.minimize();
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -137,6 +174,8 @@ pub fn run() {
             backup_export,
             backup_import,
             media_path,
+            startup_page,
+            is_installed,
             test_mode,
             test_resize
         ])

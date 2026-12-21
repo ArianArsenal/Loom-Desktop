@@ -7,6 +7,7 @@
   import { prefs } from "$lib/prefs.svelte";
   import { clock } from "$lib/dates.svelte";
   import { applyTheme } from "$lib/theme";
+  import { setupAutostartOnce, watchLaunches } from "$lib/launch";
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
   import SnackbarHost from "$lib/ui/SnackbarHost.svelte";
 
@@ -28,6 +29,8 @@
   prefs.load().then(() => {
     clock.start();
     ready = true;
+    watchLaunches();
+    setupAutostartOnce();
   });
 
   // Re-colour when any theme setting changes

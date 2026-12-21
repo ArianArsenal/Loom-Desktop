@@ -13,3 +13,4 @@ vite.config.ts.timestamp-*
 /tools/edgedriver
 /e2e/screens
 /e2e/.data
+/src-tauri/binaries

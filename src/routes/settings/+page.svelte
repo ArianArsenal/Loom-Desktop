@@ -7,6 +7,7 @@
   import Card from "$lib/ui/Card.svelte";
   import Dialog from "$lib/ui/Dialog.svelte";
   import { snackbar } from "$lib/ui/snackbar.svelte";
+  import { autostart } from "$lib/launch";
 
   let busy = $state(false);
   let confirmImport = $state(false);
@@ -53,6 +54,21 @@
   }
 
   const themes = ["System", "Light", "Dark"];
+
+  let startWithWindows = $state<boolean | null>(null);
+  let installed = $state(true);
+  autostart.available().then(async (ok) => {
+    installed = ok;
+    startWithWindows = ok ? await autostart.isEnabled().catch(() => false) : false;
+  });
+  async function toggleAutostart(on: boolean) {
+    try {
+      await (on ? autostart.enable() : autostart.disable());
+      startWithWindows = on;
+    } catch (e) {
+      snackbar.show(`Couldn't change it: ${e}`);
+    }
+  }
 </script>
 
 <div class="page">
@@ -86,6 +102,25 @@
           onclick={() => prefs.set("accent_color", "int", argb)}></button>
       {/each}
     </div>
+  </Card>
+
+  <Card title="Startup">
+    <label class="switch-row">
+      <span>
+        Start with Windows
+        <span class="muted small sub"
+          >{installed ? "Opens Loom minimised on the taskbar when you sign in" : "Available in the installed app"}</span>
+      </span>
+      <input
+        type="checkbox"
+        id="autostart"
+        disabled={startWithWindows === null || !installed}
+        checked={!!startWithWindows}
+        onchange={(e) => toggleAutostart(e.currentTarget.checked)} />
+    </label>
+    <p class="muted small">
+      Tip: type <code>loom</code> in any terminal to open Loom, or <code>loom help</code> to see what else it can do.
+    </p>
   </Card>
 
   <Card title="Backup">
@@ -150,6 +185,15 @@
     width: 20px;
     height: 20px;
     accent-color: var(--primary);
+  }
+  .sub {
+    display: block;
+  }
+  code {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--surface-container-highest);
+    font-family: Consolas, monospace;
   }
   .swatches {
     display: flex;

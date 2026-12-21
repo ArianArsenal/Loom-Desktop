@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = path.join(root, "e2e", ".data");
-const app = path.join(root, "src-tauri", "target", "debug", "loom.exe");
+const app = path.join(root, "src-tauri", "target", "debug", "loom-app.exe");
 const edgeDriver = path.join(root, "tools", "edgedriver", "msedgedriver.exe");
 const tauriDriver = path.join(os.homedir(), ".cargo", "bin", "tauri-driver.exe");
 
@@ -31,6 +31,9 @@ export const config: WebdriverIO.Config = {
     if (!process.env.SKIP_BUILD) {
       const r = spawnSync("npx", ["tauri", "build", "--debug", "--no-bundle"], { cwd: root, stdio: "inherit", shell: true });
       if (r.status !== 0) throw new Error("debug build failed");
+      // The `loom` command, next to the app it opens
+      const c = spawnSync("cargo", ["build", "--bin", "loom"], { cwd: path.join(root, "src-tauri"), stdio: "inherit", shell: true });
+      if (c.status !== 0) throw new Error("loom command build failed");
     }
     fs.rmSync(dataDir, { recursive: true, force: true });
     fs.mkdirSync(dataDir, { recursive: true });

@@ -184,7 +184,11 @@ fn rows(conn: &Connection, t: &Table, sql: &str, args: Vec<Sql>) -> Result<Vec<V
         let mut obj = Map::new();
         for (i, c) in cols.iter().enumerate() {
             if let Some(c) = c {
-                obj.insert(c.name.clone(), from_sql(c, r.get_ref(i).map_err(e)?));
+                // Empty optional fields are left out, as the phone's backups do
+                let v = from_sql(c, r.get_ref(i).map_err(e)?);
+                if !v.is_null() {
+                    obj.insert(c.name.clone(), v);
+                }
             }
         }
         out.push(Value::Object(obj));
