@@ -68,13 +68,30 @@ describe("Calendar", () => {
       await $('button[aria-label="Show month"]').click();
       await dayBtn(today()).click();
     });
-    it("closes the day to the month overview", async () => {
-      await $('button[aria-label="Close day"]').click();
-      const o = $('section[aria-label="Month overview"]');
-      await expect(o).toHaveText(expect.stringContaining("Click any date to view or edit daily details."));
+    it("shows the month overview and upcoming birthdays under the grid", async () => {
+      const o = $('div[aria-label="Month overview"]');
       await expect(o).toHaveText(expect.stringContaining("7.0h")); // only the 3-days-ago sleep this month
       await expect(o).toHaveText(expect.stringContaining("900 kcal"));
+      await expect($('div[aria-label="Upcoming birthdays"]')).toHaveText(expect.stringContaining("Add birthdays to see them here"));
+    });
+    it("fills the window: the calendar is wider and both cards are the same height", async () => {
+      const [cal, day] = await browser.execute(() =>
+        ['section[aria-label="Calendar"]', 'section[aria-label="Day details"]'].map((s) => {
+          const r = document.querySelector(s)!.getBoundingClientRect();
+          return { w: r.width, h: r.height, bottom: r.bottom };
+        }),
+      );
+      expect(cal.w).toBeGreaterThan(day.w * 1.5);
+      expect(Math.abs(cal.h - day.h)).toBeLessThan(2);
+      expect(cal.bottom).toBeGreaterThan((await browser.execute(() => innerHeight)) - 40);
+    });
+    it("closing the day gives the calendar the whole width", async () => {
+      const before = (await $('section[aria-label="Calendar"]').getSize()).width;
+      await $('button[aria-label="Close day"]').click();
+      await expect(dayCard()).not.toBeExisting();
+      await browser.waitUntil(async () => (await $('section[aria-label="Calendar"]').getSize()).width > before + 200);
       await dayBtn(today()).click();
+      await expect(dayCard()).toBeExisting();
     });
   });
 

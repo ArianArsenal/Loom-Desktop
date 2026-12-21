@@ -4,7 +4,7 @@
   import { page } from "$app/state";
   import BirthdaysPanel from "$lib/calendar/BirthdaysPanel.svelte";
   import DayCard from "$lib/calendar/DayCard.svelte";
-  import { occurrencesBetween, sortedBirthdays, type Birthday } from "$lib/data/birthdays";
+  import { daysLeftLabel, occurrencesBetween, sortedBirthdays, type Birthday } from "$lib/data/birthdays";
   import { activity, dayLabel, daysOf, monthOffsetOf, overview, visibleMonth } from "$lib/data/calendar";
   import { list, versions } from "$lib/data/live.svelte";
   import type { DailyRecord } from "$lib/data/records";
@@ -74,7 +74,8 @@
   const level = $derived(activity({ ...month, ...range }, records, health.exercises, tasks, journalDays));
   const stats = $derived(overview(month, records, health.exercises, tasks));
   const cakes = $derived(occurrencesBetween(birthdays, addDays(range.from, -7), addDays(range.to, 7)));
-  const birthdayToday = $derived(sortedBirthdays(birthdays, clock.today)[0]?.daysLeft === 0);
+  const upcoming = $derived(sortedBirthdays(birthdays, clock.today).slice(0, 4));
+  const birthdayToday = $derived(upcoming[0]?.daysLeft === 0);
   let birthdaysOpen = $state(false);
 
   // ---- Grid
@@ -104,7 +105,7 @@
   }
 </script>
 
-<div class="cal">
+<div class={["cal", { closed: !selected }]}>
   <section class="card month" aria-label="Calendar">
     <header class="nav">
       <button class="icon-btn cake" aria-label={birthdayToday ? "Birthdays, one is today" : "Birthdays"} title="Birthdays" onclick={() => (birthdaysOpen = true)}>
@@ -127,7 +128,7 @@
     <div class="grid head" aria-hidden="true">
       {#each weekdayNames as w}<span>{w}</span>{/each}
     </div>
-    <div class="grid days" aria-label={weekView ? "Week" : month.title}>
+    <div class={["grid", "days", { week: weekView }]} style:--rows={Math.ceil(cells.length / 7)} aria-label={weekView ? "Week" : month.title}>
       {#each cells as id, i (id ?? `lead-${i}`)}
         {#if id === null}
           <span></span>
@@ -140,44 +141,68 @@
             aria-label={dayAria(id)}
             aria-pressed={id === selected}
             onclick={() => pick(id)}>
-            <span>{dayLabel(id, jalali)}</span>
-            {#if cakes.has(id)}<span class="cakeMark" aria-hidden="true"><Icon name="cake" size={12} /></span>{/if}
+            <span class="num">{dayLabel(id, jalali)}</span>
+            {#if cakes.has(id)}<span class="cakeMark" aria-hidden="true"><Icon name="cake" size={14} /></span>{/if}
           </button>
         {/if}
       {/each}
     </div>
+
+    <footer>
+      <div class="boxes" aria-label="Month overview">
+        <div class="box"><span aria-hidden="true">🌙</span><span><b>{stats.averageSleep.toFixed(1)}h</b><span class="small muted block">Avg Sleep</span></span></div>
+        <div class="box"><span aria-hidden="true">🏃</span><span><b>{stats.workoutDays} Days</b><span class="small muted block">Workouts</span></span></div>
+        <div class="box"><span aria-hidden="true">🍽️</span><span><b>{stats.averageCalories} kcal</b><span class="small muted block">Avg Cals</span></span></div>
+        <div class="box"><span aria-hidden="true">✅</span><span><b>{stats.tasksCompleted}/{stats.totalTasks}</b><span class="small muted block">Tasks Done</span></span></div>
+      </div>
+      <div class="upcoming" aria-label="Upcoming birthdays">
+        {#each upcoming as u (u.birthday.id)}
+          <button class="bday" onclick={() => pick(u.date, true)}>
+            <span aria-hidden="true">{u.daysLeft === 0 ? "🎉" : "🎂"}</span>
+            <span dir="auto">{u.birthday.name}</span>
+            <span class={["small", u.daysLeft <= 7 ? "soon" : "muted"]}>{daysLeftLabel(u.daysLeft)}</span>
+          </button>
+        {:else}
+          <button class="bday muted" onclick={() => (birthdaysOpen = true)}><span aria-hidden="true">🎂</span>Add birthdays to see them here</button>
+        {/each}
+      </div>
+    </footer>
   </section>
 
-  <div class="side">
-    {#if selected}
+  {#if selected}
+    <div class="side">
       <DayCard dateId={selected} birthdays={cakes.get(selected) ?? []} {tasks} onclose={() => (selected = null)} />
-    {:else}
-      <section class="card overview" aria-label="Month overview">
-        <h2>{month.title} Overview</h2>
-        <div class="boxes">
-          <div class="box"><span aria-hidden="true">🌙</span><b>{stats.averageSleep.toFixed(1)}h</b><span class="small muted">Avg Sleep</span></div>
-          <div class="box"><span aria-hidden="true">🏃</span><b>{stats.workoutDays} Days</b><span class="small muted">Workouts</span></div>
-          <div class="box"><span aria-hidden="true">🍽️</span><b>{stats.averageCalories} kcal</b><span class="small muted">Avg Cals</span></div>
-          <div class="box"><span aria-hidden="true">✅</span><b>{stats.tasksCompleted}/{stats.totalTasks}</b><span class="small muted">Tasks Done</span></div>
-        </div>
-        <p class="small muted center">Click any date to view or edit daily details.</p>
-      </section>
-    {/if}
-  </div>
+    </div>
+  {/if}
 </div>
 
 <BirthdaysPanel bind:open={birthdaysOpen} {birthdays} />
 
 <style>
+  /* The calendar and the day card fill the window and share its height */
   .cal {
-    padding: 24px 32px 48px;
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 640px;
+    padding: 24px 32px;
     display: grid;
-    grid-template-columns: minmax(340px, 560px) minmax(340px, 1000px);
+    grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr);
     gap: 16px;
-    align-items: start;
+  }
+  .cal.closed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    min-height: 0;
+    display: flex;
+  }
+  .side > :global(section) {
+    flex: 1;
+    overflow-y: auto;
   }
   @media (max-width: 900px) {
     .cal {
+      height: auto;
       grid-template-columns: minmax(0, 1fr);
     }
   }
@@ -187,8 +212,9 @@
     padding: 16px 20px 20px;
   }
   .month {
-    position: sticky;
-    top: 16px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .nav {
     display: flex;
@@ -230,26 +256,38 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 4px;
+    gap: 6px;
   }
   .head {
-    margin: 16px 0 8px;
+    margin: 12px 0 6px;
     text-align: center;
     font-weight: 700;
     font-size: 0.875rem;
     color: var(--on-surface-variant);
   }
+  /* The month's rows share the height left over */
+  .days {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: repeat(var(--rows), minmax(48px, 1fr));
+  }
+  .days.week {
+    flex: none;
+    grid-template-rows: minmax(64px, 120px);
+  }
   .day {
     position: relative;
-    aspect-ratio: 1;
-    justify-self: center;
-    width: 100%;
-    max-width: 64px;
+    min-height: 48px;
     border: none;
-    border-radius: 50%;
-    background: transparent;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--on-surface) 3%, transparent);
     color: var(--on-surface);
-    font-size: 0.95rem;
+    font-size: 1rem;
+  }
+  .num {
+    position: absolute;
+    top: 8px;
+    left: 10px;
   }
   .day:hover {
     outline: 2px solid color-mix(in srgb, var(--primary) 40%, transparent);
@@ -267,33 +305,62 @@
   }
   .cakeMark {
     position: absolute;
-    left: 50%;
-    bottom: 3px;
-    transform: translateX(-50%);
+    right: 8px;
+    bottom: 6px;
     display: flex;
-    opacity: 0.35;
+    opacity: 0.45;
   }
-  .overview h2 {
-    font-size: 1.05rem;
-    color: var(--primary);
-    margin: 0 0 16px;
+  footer {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .boxes {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
   }
   .box {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 16px;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--surface-variant) 50%, transparent);
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
   }
-  .center {
-    text-align: center;
-    margin-top: 24px;
+  .box > span:first-child {
+    font-size: 1.3rem;
+  }
+  .block {
+    display: block;
+  }
+  .upcoming {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .bday {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+    color: var(--on-surface);
+  }
+  .bday:hover {
+    background: color-mix(in srgb, var(--on-surface) 10%, transparent);
+  }
+  .soon {
+    color: var(--primary);
+    font-weight: 700;
+  }
+  @media (max-width: 1100px) {
+    .boxes {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 </style>
