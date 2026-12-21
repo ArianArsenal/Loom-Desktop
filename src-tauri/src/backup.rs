@@ -1,0 +1,306 @@
+//! Backup ZIPs in the phone's format: `backup.json` (the phone's `LoomBackup`) plus `media/media_*`.
+//! A laptop export imports on the phone and the other way round.
+
+use crate::db::{self, e};
+use rusqlite::Connection;
+use serde_json::{json, Map, Value};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+};
+
+/// backup.json list key -> table, in the phone's field order
+const LISTS: &[(&str, &str)] = &[
+    ("dailyRecords", "daily_records"),
+    ("tasks", "tasks"),
+    ("taskSections", "task_sections"),
+    ("exercises", "exercises"),
+    ("workoutPresets", "workout_presets"),
+    ("exerciseTemplates", "exercise_templates"),
+    ("diaryNotes", "diary_notes"),
+    ("noteTags", "note_tags"),
+    ("skincareProducts", "skincare_products"),
+    ("skincareRoutines", "skincare_routines"),
+    ("foodItems", "food_items"),
+];
+/// Written after the spaces and settings, like the phone does
+const LATE_LISTS: &[(&str, &str)] = &[
+    ("habits", "habits"),
+    ("habitChecks", "habit_checks"),
+    ("fastingSessions", "fasting_sessions"),
+    ("birthdays", "birthdays"),
+];
+/// Old top-level settings (backups made before every setting was in `preferences`)
+const SCALARS: &[(&str, &str, &str, &str)] = &[
+    ("targetCalories", "target_calories", "int", "2800"),
+    ("targetProtein", "target_protein", "int", "140"),
+    ("targetCarbs", "target_carbs", "int", "350"),
+    ("targetFats", "target_fats", "int", "75"),
+    ("defaultWaterIncrement", "default_water_ml", "int", "250"),
+    ("appTheme", "app_theme", "string", "System"),
+    ("isBiometricEnabled", "biometric_enabled", "bool", "true"),
+    ("dayRolloverHour", "day_rollover_hour", "int", "2"),
+];
+/// backup.json key -> settings store
+const STORES: &[(&str, &str)] = &[("preferences", "prefs"), ("templatePrefs", "templates"), ("reminderPrefs", "reminders")];
+const SPACE_FIELDS: &[&str] = &["id", "title", "icon", "bannerUrl", "updatedAt", "isPinned", "tagsJson", "isPrivate", "isDeleted", "deletedAt"];
+const BACKUP_VERSION: i64 = 2;
+
+fn is_media_name(name: &str) -> bool {
+    name.starts_with("media_") && !name.contains(['/', '\\']) && !name.contains("..")
+}
+
+pub fn build_json(conn: &Connection) -> Result<Value, String> {
+    let mut out = Map::new();
+    out.insert("backupVersion".into(), json!(BACKUP_VERSION));
+    let all = db::Query::default();
+    for (key, table) in LISTS {
+        let rows = if *table == "food_items" {
+            // Built-in foods come with the app; only your own are backed up (as on the phone)
+            db::list(conn, table, &db::Query { eq: Map::from_iter([("isUserCreated".into(), json!(true))]), ..Default::default() })?
+        } else {
+            db::list(conn, table, &all)?
+        };
+        out.insert((*key).into(), Value::Array(rows));
+    }
+    let mut spaces = vec![];
+    for mut s in db::list(conn, "notion_spaces", &all)? {
+        let id = s["id"].as_str().unwrap_or_default().to_string();
+        s["blocks"] = db::space_blocks(conn, &id)?;
+        spaces.push(s);
+    }
+    out.insert("notionSpaces".into(), Value::Array(spaces));
+
+    let prefs = db::prefs(conn, "prefs")?;
+    let pref = |k: &str| prefs.iter().find(|p| p["key"] == k).and_then(|p| p["value"].as_str().map(String::from));
+    for (field, key, typ, default) in SCALARS {
+        let raw = pref(key).unwrap_or_else(|| default.to_string());
+        out.insert(
+            (*field).into(),
+            match *typ {
+                "int" => json!(raw.parse::<i64>().unwrap_or_default()),
+                "bool" => json!(raw == "true"),
+                _ => json!(raw),
+            },
+        );
+    }
+    for (field, store) in STORES {
+        out.insert((*field).into(), Value::Array(db::prefs(conn, store)?));
+    }
+    for (key, table) in LATE_LISTS {
+        out.insert((*key).into(), Value::Array(db::list(conn, table, &all)?));
+    }
+    Ok(Value::Object(out))
+}
+
+pub fn export_zip(conn: &Connection, media_dir: &Path, dest: &Path) -> Result<(), String> {
+    let json = build_json(conn)?;
+    let tmp = dest.with_extension("part");
+    {
+        let mut zip = zip::ZipWriter::new(fs::File::create(&tmp).map_err(e)?);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("backup.json", opts).map_err(e)?;
+        zip.write_all(serde_json::to_string(&json).map_err(e)?.as_bytes()).map_err(e)?;
+        if let Ok(dir) = fs::read_dir(media_dir) {
+            for f in dir.flatten() {
+                let name = f.file_name().to_string_lossy().into_owned();
+                if is_media_name(&name) && f.path().is_file() {
+                    zip.start_file(format!("media/{name}"), opts).map_err(e)?;
+                    zip.write_all(&fs::read(f.path()).map_err(e)?).map_err(e)?;
+                }
+            }
+        }
+        zip.finish().map_err(e)?;
+    }
+    fs::rename(&tmp, dest).map_err(e)
+}
+
+pub struct ImportResult {
+    pub rows: usize,
+    pub media: usize,
+}
+
+/// Replaces everything with the backup (a ZIP, or a bare backup.json from older phone versions).
+pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<ImportResult, String> {
+    let bytes = fs::read(src).map_err(e)?;
+    let mut media: Vec<(String, Vec<u8>)> = vec![];
+    let text = if bytes.starts_with(b"PK") {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).map_err(e)?;
+        let mut text = None;
+        for i in 0..zip.len() {
+            let mut f = zip.by_index(i).map_err(e)?;
+            let name = f.name().map_err(e)?.to_string();
+            if name == "backup.json" {
+                let mut s = String::new();
+                f.read_to_string(&mut s).map_err(e)?;
+                text = Some(s);
+            } else if let Some(file) = name.strip_prefix("media/").filter(|n| is_media_name(n)) {
+                let mut buf = vec![];
+                f.read_to_end(&mut buf).map_err(e)?;
+                media.push((file.to_string(), buf));
+            }
+        }
+        text.ok_or("This ZIP has no backup.json, so it isn't a Loom backup")?
+    } else {
+        String::from_utf8(bytes).map_err(|_| "This file isn't a Loom backup")?
+    };
+    let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|err| format!("The backup can't be read: {err}"))?;
+    let root = root.as_object().ok_or("The backup can't be read")?;
+    if !LISTS.iter().any(|(k, _)| root.contains_key(*k)) {
+        return Err("This file isn't a Loom backup".into());
+    }
+
+    let tx = conn.transaction().map_err(e)?;
+    // Old rows out (built-in foods stay)
+    for (_, table) in LISTS.iter().chain(LATE_LISTS) {
+        let sql = if *table == "food_items" { "DELETE FROM food_items WHERE isUserCreated = 1".into() } else { format!("DELETE FROM `{table}`") };
+        tx.execute(&sql, []).map_err(e)?;
+    }
+    tx.execute_batch("DELETE FROM notion_spaces; DELETE FROM space_blocks;").map_err(e)?;
+
+    let mut rows = 0;
+    for (key, table) in LISTS.iter().chain(LATE_LISTS) {
+        for item in root.get(*key).and_then(Value::as_array).into_iter().flatten() {
+            if let Some(obj) = item.as_object() {
+                let mut obj = obj.clone();
+                if *table == "food_items" {
+                    obj.insert("isUserCreated".into(), json!(true));
+                }
+                // The phone's ids are kept (tasks point at section ids, checks at habit ids…)
+                db::save(&tx, table, &obj)?;
+                rows += 1;
+            }
+        }
+    }
+    for s in root.get("notionSpaces").and_then(Value::as_array).into_iter().flatten() {
+        let Some(s) = s.as_object() else { continue };
+        let Some(id) = s.get("id").and_then(Value::as_str) else { continue };
+        let row: Map<String, Value> = SPACE_FIELDS.iter().filter_map(|k| s.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect();
+        db::save(&tx, "notion_spaces", &row)?;
+        let blocks = match s.get("blocks") {
+            Some(b @ Value::Array(_)) => b.clone(),
+            _ => s.get("blocksJson").and_then(Value::as_str).and_then(|t| serde_json::from_str(t).ok()).unwrap_or(json!([])),
+        };
+        db::set_space_blocks(&tx, id, &blocks)?;
+        rows += 1;
+    }
+    for (field, store) in STORES {
+        if let Some(list) = root.get(*field).and_then(Value::as_array) {
+            tx.execute("DELETE FROM prefs WHERE store = ?", [store]).map_err(e)?;
+            for p in list {
+                if let (Some(k), Some(t), Some(v)) = (p["key"].as_str(), p["type"].as_str(), p["value"].as_str()) {
+                    db::set_pref(&tx, store, k, t, Some(v))?;
+                }
+            }
+        }
+    }
+    if root.get("preferences").map_or(true, Value::is_null) {
+        for (field, key, typ, _) in SCALARS {
+            if let Some(v) = root.get(*field).filter(|v| !v.is_null()) {
+                let text = v.as_str().map(String::from).unwrap_or_else(|| v.to_string());
+                db::set_pref(&tx, "prefs", key, typ, Some(&text))?;
+            }
+        }
+    }
+    tx.commit().map_err(e)?;
+
+    fs::create_dir_all(media_dir).map_err(e)?;
+    for (name, data) in &media {
+        fs::write(media_dir.join(name), data).map_err(e)?;
+    }
+    Ok(ImportResult { rows, media: media.len() })
+}
+
+/// Keeps the newest safety copies (written before an import replaces everything).
+pub fn write_safety_copy(conn: &Connection, media_dir: &Path, dir: &Path, label: &str) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(e)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(e)?.as_millis();
+    export_zip(conn, media_dir, &dir.join(format!("{label}-{stamp}.zip")))?;
+    let mut copies: Vec<_> = fs::read_dir(dir).map_err(e)?.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "zip")).collect();
+    copies.sort();
+    while copies.len() > 5 {
+        let _ = fs::remove_file(copies.remove(0));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn backup_json() -> Value {
+        json!({
+            "backupVersion": 2,
+            "dailyRecords": [{"dateId": "2026-12-12", "waterIntakeMl": 750, "calories": 1200, "protein": 80, "carbs": 100, "fats": 30,
+                "completedSkincareRoutinesJson": "[\"Morning\"]", "completedSkincareStepsJson": "[]", "consumedFoodsJson": "[]",
+                "waterLogsJson": "[]", "diaryEntry": "", "weightLogKg": 66.5, "sleepHours": 7.5, "sleepRating": 0,
+                "measurementsJson": "{}", "completedSupplementsJson": "[]", "waterGoalMl": 3000}],
+            "tasks": [{"id": 2, "title": "Thesis Project", "description": "", "targetDate": "", "isCompleted": false, "status": "IN PROGRESS",
+                "priority": 5, "tagsJson": "[]", "sectionId": 7, "subtasksJson": "[]", "isRecurring": false, "recurringInterval": "NONE", "completionDateMillis": 0}],
+            "taskSections": [{"id": 7, "name": "Next Task", "orderIndex": 1}],
+            "workoutPresets": [{"id": 3, "presetName": "PPL – Push", "exercises": [{"name": "Bench Press", "sets": 4, "reps": 8, "weight": 0.0,
+                "weightListJson": "[]", "isTimeBased": false, "durationInSeconds": 0}]}],
+            "foodItems": [{"id": 9001, "name": "My shake", "servingUnit": "1 glass", "calories": 400.0, "protein": 40.0, "carbs": 30.0, "fats": 10.0, "isUserCreated": true}],
+            "notionSpaces": [{"id": "s1", "title": "Voice", "icon": "🎤", "bannerUrl": "", "updatedAt": 5, "isPinned": false, "tagsJson": "[]",
+                "isPrivate": false, "isDeleted": false, "deletedAt": 0, "blocks": [{"id": "b1", "type": "TEXT", "content": "سلام", "children": []}]}],
+            "preferences": [{"key": "target_calories", "type": "int", "value": "3122"}],
+            "reminderPrefs": [],
+            "habits": [{"id": 1, "name": "Gym", "emoji": "🏋️", "area": "Body", "timeOfDay": "Afternoon", "daysOfWeek": "SAT,MON",
+                "orderIndex": 0, "archived": false, "createdAt": 1}],
+            "habitChecks": [{"habitId": 1, "dateId": "2026-12-12"}]
+        })
+    }
+
+    #[test]
+    fn import_then_export_keeps_the_data() {
+        let dir = std::env::temp_dir().join(format!("loom-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db")).unwrap();
+        let builtin: i64 = conn.query_row("SELECT count(*) FROM food_items", [], |r| r.get(0)).unwrap();
+        assert!(builtin > 7000);
+
+        let src = dir.join("in.zip");
+        {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&src).unwrap());
+            let o = zip::write::SimpleFileOptions::default();
+            zip.start_file("backup.json", o).unwrap();
+            zip.write_all(backup_json().to_string().as_bytes()).unwrap();
+            zip.start_file("media/media_1.jpg", o).unwrap();
+            zip.write_all(b"jpg").unwrap();
+            zip.start_file("media/../evil", o).unwrap();
+            zip.write_all(b"x").unwrap();
+            zip.finish().unwrap();
+        }
+        let media = dir.join("media");
+        let r = import(&mut conn, &media, &src).unwrap();
+        assert_eq!(r.media, 1);
+        assert!(media.join("media_1.jpg").is_file());
+
+        let out = build_json(&conn).unwrap();
+        let input = backup_json();
+        for key in ["dailyRecords", "tasks", "taskSections", "workoutPresets", "habits", "habitChecks", "foodItems"] {
+            assert_eq!(out[key], input[key], "{key}");
+        }
+        assert_eq!(out["notionSpaces"][0]["blocks"], input["notionSpaces"][0]["blocks"]);
+        assert_eq!(out["targetCalories"], json!(3122));
+        assert_eq!(out["preferences"], input["preferences"]);
+
+        // Built-in foods stay, our food is searchable
+        let n: i64 = conn.query_row("SELECT count(*) FROM food_items", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, builtin + 1);
+        assert_eq!(db::search_foods(&conn, "my sha", 5).unwrap()[0]["name"], "My shake");
+
+        // Importing again replaces, never duplicates
+        import(&mut conn, &media, &src).unwrap();
+        assert_eq!(build_json(&conn).unwrap()["tasks"].as_array().unwrap().len(), 1);
+
+        // A laptop export round-trips
+        export_zip(&conn, &media, &dir.join("out.zip")).unwrap();
+        import(&mut conn, &media, &dir.join("out.zip")).unwrap();
+        assert_eq!(build_json(&conn).unwrap(), out);
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
