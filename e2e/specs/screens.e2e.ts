@@ -61,6 +61,9 @@ describe("Screenshots", () => {
         await browser.pause(150);
         await shot(`birthdays-${tag}`);
         await closeDialogs();
+        await go("/diary");
+        await $('section[aria-label="Entry"]').waitForExist();
+        await shot(`diary-${tag}`);
         await go("/habits");
         await shot(`habits-${tag}`);
         await $('nav a[href="/settings"]').click();

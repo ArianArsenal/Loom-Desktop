@@ -42,4 +42,6 @@ export const backupApi = {
   exportTo: (path: string) => invoke<void>("backup_export", { path }),
   importFrom: (path: string) => invoke<string>("backup_import", { path }),
   mediaPath: (url: string) => invoke<string | null>("media_path", { url }),
+  mediaAdd: (path: string) => invoke<string>("media_add", { path }),
+  mediaAddBytes: (data: number[], ext: string) => invoke<string>("media_add_bytes", { data, ext }),
 };

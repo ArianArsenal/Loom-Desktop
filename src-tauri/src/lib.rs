@@ -96,6 +96,39 @@ fn media_path(app: State<App>, url: String) -> Option<String> {
     (name.starts_with("media_") && p.is_file()).then(|| p.to_string_lossy().into_owned())
 }
 
+/// Image types a diary photo can be.
+const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp"];
+
+/// Stores image bytes as a new media file and returns its url in the phone's form
+/// (`file:///data/user/0/com.example.loom/files/media_…`), which the phone re-points at its own folder
+/// when it imports a backup.
+fn store_media(dir: &std::path::Path, bytes: &[u8], ext: &str) -> Res<String> {
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    if !IMAGE_EXTS.contains(&ext.as_str()) {
+        return Err("Pick a photo (jpg, png, gif, webp or bmp)".into());
+    }
+    std::fs::create_dir_all(dir).map_err(db::e)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(db::e)?.as_nanos();
+    let name = format!("media_{stamp}.{ext}");
+    std::fs::write(dir.join(&name), bytes).map_err(db::e)?;
+    Ok(format!("file:///data/user/0/com.example.loom/files/{name}"))
+}
+
+/// Copies a picked image file into Loom's media folder.
+#[tauri::command]
+fn media_add(app: State<App>, path: String) -> Res<String> {
+    let src = PathBuf::from(&path);
+    let ext = src.extension().and_then(|x| x.to_str()).unwrap_or_default().to_string();
+    let bytes = std::fs::read(&src).map_err(db::e)?;
+    store_media(&app.media_dir, &bytes, &ext)
+}
+
+/// Stores a pasted image.
+#[tauri::command]
+fn media_add_bytes(app: State<App>, data: Vec<u8>, ext: String) -> Res<String> {
+    store_media(&app.media_dir, &data, &ext)
+}
+
 /// True when the app runs under the end-to-end tests (they set LOOM_DATA_DIR to a temp folder).
 #[tauri::command]
 fn test_mode() -> bool {
@@ -157,7 +190,11 @@ pub fn run() {
             let dir = paths::data_dir();
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db"))?;
-            app.manage(App { db: Mutex::new(conn), media_dir: dir.join("media"), backups_dir: dir.join("backups") });
+            let media_dir = dir.join("media");
+            std::fs::create_dir_all(&media_dir)?;
+            // Photos are shown straight from the media folder (wherever the data folder is)
+            app.asset_protocol_scope().allow_directory(&media_dir, false)?;
+            app.manage(App { db: Mutex::new(conn), media_dir, backups_dir: dir.join("backups") });
             if std::env::args().any(|a| a == "--fullscreen") {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.set_fullscreen(true);
@@ -184,6 +221,8 @@ pub fn run() {
             backup_export,
             backup_import,
             media_path,
+            media_add,
+            media_add_bytes,
             startup_page,
             is_installed,
             test_mode,
@@ -191,4 +230,20 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Loom");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::store_media;
+
+    #[test]
+    fn photos_are_stored_with_a_phone_style_url() {
+        let dir = std::env::temp_dir().join(format!("loom-media-{}", std::process::id()));
+        let url = store_media(&dir, b"png-bytes", "PNG").unwrap();
+        assert!(url.starts_with("file:///data/user/0/com.example.loom/files/media_") && url.ends_with(".png"));
+        let name = url.rsplit('/').next().unwrap();
+        assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"png-bytes");
+        assert!(store_media(&dir, b"x", "exe").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
