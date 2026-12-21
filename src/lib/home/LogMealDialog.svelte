@@ -5,7 +5,7 @@
   import Dialog from "../ui/Dialog.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
 
-  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let { open = $bindable(false), dateId = undefined, title = "Log Meal" }: { open?: boolean; dateId?: string; title?: string } = $props();
 
   let tab = $state<"search" | "manual">("search");
   let query = $state("");
@@ -65,11 +65,11 @@
   async function confirm() {
     if (tab === "search") {
       if (!picked || !(servings > 0)) return;
-      await logFood(picked, servings);
+      await logFood(picked, servings, dateId);
       snackbar.show(`Logged ${picked.name}`);
     } else {
       if (!manualOk) return;
-      await logManual(manual.name, Math.round(m.calories), Math.round(m.protein), Math.round(m.carbs), Math.round(m.fats));
+      await logManual(manual.name, Math.round(m.calories), Math.round(m.protein), Math.round(m.carbs), Math.round(m.fats), dateId);
       snackbar.show("Meal logged");
     }
     open = false;
@@ -90,7 +90,7 @@
 
 <Dialog
   bind:open
-  title="Log Meal"
+  {title}
   width={560}
   confirmText={tab === "search" ? "Log Food" : "Add Macros"}
   confirmEnabled={tab === "search" ? !!picked && servings > 0 : manualOk}

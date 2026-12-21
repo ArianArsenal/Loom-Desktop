@@ -21,6 +21,18 @@ export const addDays = (id: string, n: number) => {
 /** Epoch millis at which the logical day `id` begins. */
 export const dayStartMillis = (id: string) => parseDateId(id).getTime() + rolloverHour() * 3_600_000;
 
+/** When something logged on `id` happened: now for today, the current time of day on that date otherwise. */
+export function stamp(id: string): number {
+  if (id === logicalDateId(Date.now())) return Date.now();
+  const d = parseDateId(id);
+  const n = new Date();
+  d.setHours(n.getHours(), n.getMinutes(), n.getSeconds());
+  return d.getTime();
+}
+
+/** First day of the week from the "week starts on" setting (0 = Sunday). */
+export const weekStartDay = () => ({ SUNDAY: 0, MONDAY: 1, SATURDAY: 6 } as Record<string, number>)[prefs.str("week_start", "MONDAY")] ?? 1;
+
 /** A clock that ticks once a minute, and only while the window is visible (no work when hidden). */
 class Clock {
   now = $state(Date.now());
@@ -82,7 +94,7 @@ export const formatClock = (millis: number) =>
 
 /** Week days (as dateIds) of the week holding `id`, starting on the "week starts on" setting. */
 export function weekOf(id: string): string[] {
-  const start = ({ SUNDAY: 0, MONDAY: 1, SATURDAY: 6 } as Record<string, number>)[prefs.str("week_start", "MONDAY")] ?? 1;
+  const start = weekStartDay();
   const d = parseDateId(id);
   const back = (d.getDay() - start + 7) % 7;
   const first = addDays(id, -back);

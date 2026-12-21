@@ -5,7 +5,7 @@
 import { clock } from "../dates.svelte";
 import { prefs } from "../prefs.svelte";
 import { decodeList, list, remove, save } from "./live.svelte";
-import type { DailyRecord } from "./records";
+import { getRecord, type DailyRecord } from "./records";
 import { productNames, roster, stepId, supplementScheduled, type SkincareRoutine, type SupplementItem } from "./routines";
 
 export type LinkKind = "water" | "skincare" | "supplements";
@@ -59,4 +59,14 @@ export async function syncLinks(rec: DailyRecord, kinds: LinkKind[], dateId = cl
       // The linked habit was deleted: nothing to tick
     }
   }
+}
+
+/** Links (or unlinks, with null) a habit, and ticks it now if today's source is already done. */
+export async function setLink(habitId: number, kind: LinkKind | null) {
+  const links = { ...habitLinks() };
+  if (links[String(habitId)] === (kind ?? undefined)) return;
+  if (kind) links[String(habitId)] = kind;
+  else delete links[String(habitId)];
+  await prefs.setJson("habit_links", links);
+  if (kind) await syncLinks(await getRecord(clock.today), [kind]);
 }

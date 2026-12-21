@@ -3,6 +3,7 @@
   import { clock, formatClock, shortDateLabel } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { habitsToday } from "../data/habits";
+  import { birthdayLine, occurrencesBetween } from "../data/birthdays";
   import { LINK_LABELS, linkOf } from "../data/links";
   import { decodeList, save, remove } from "../data/live.svelte";
   import { productNames, roster, routineSlot, setRoutineDone, stepId, supplementScheduled, toggleSupplement } from "../data/routines";
@@ -85,6 +86,8 @@
   });
 
   const done = $derived(items.filter((i) => i.done).length);
+  // Today's birthdays, shown above the list (nothing to tick)
+  const birthdays = $derived(occurrencesBetween(home.birthdays, clock.today, clock.today).get(clock.today) ?? []);
   // The part of the day we're in is highlighted; finished parts fold up
   const currentSlot = $derived<Slot>(clock.hour >= 5 && clock.hour < 12 ? "Morning" : clock.hour >= 12 && clock.hour < 18 ? "Afternoon" : "Evening");
   let opened = $state<Record<string, boolean>>({});
@@ -94,6 +97,7 @@
   {#snippet action()}
     <span class="muted small">{done} of {items.length} done</span>
   {/snippet}
+  {#if birthdays.length}<p class="bday">{birthdayLine(birthdays, clock.today)}</p>{/if}
   {#if items.length === 0}
     <p class="muted">Nothing scheduled for today. Add habits, supplements or skincare routines and they show up here.</p>
   {:else}
@@ -130,6 +134,11 @@
 <style>
   .progress {
     margin-bottom: 8px;
+  }
+  .bday {
+    margin: 0 0 10px;
+    color: var(--primary);
+    font-weight: 600;
   }
   .slot {
     display: flex;

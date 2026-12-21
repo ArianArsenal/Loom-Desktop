@@ -1,48 +1,18 @@
 <script lang="ts">
   // Body measurements: newest value per field with its change, today's log, and a history per field.
   import { clock, shortDateLabel } from "../dates.svelte";
-  import { editRecord } from "../data/records";
-  import { FIELDS, historyOf, latestMeasurements, measurementSeries, unitOf } from "../data/trends";
-  import { amount, fmtWeight } from "../data/workouts";
+  import { historyOf, latestMeasurements, measurementSeries, unitOf } from "../data/trends";
+  import { fmtWeight } from "../data/workouts";
   import Card from "../ui/Card.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import { health } from "./healthData.svelte";
+  import MeasurementsDialog from "./MeasurementsDialog.svelte";
 
   const history = $derived(historyOf(health.history));
   const latest = $derived(latestMeasurements(history));
   const changeText = (c: number, unit: string) => `${c > 0 ? "+" : c < 0 ? "−" : "±"}${fmtWeight(Math.abs(c))} ${unit}`;
 
-  // ---- Log dialog: fill what you measured, leave the rest empty
   let logOpen = $state(false);
-  let texts = $state<Record<string, string>>({});
-  function openLog() {
-    const today = history.find(([d]) => d === clock.today)?.[1] ?? {};
-    texts = Object.fromEntries(FIELDS.map((f) => [f, today[f] ? fmtWeight(today[f]) : ""]));
-    logOpen = true;
-  }
-  const valid = (f: string, t: string) => {
-    if (!t.trim()) return true;
-    const v = amount(t);
-    return v !== null && v > 0 && v <= (f === "Body fat" ? 70 : 300);
-  };
-  const allValid = $derived(FIELDS.every((f) => valid(f, texts[f] ?? "")));
-  async function save() {
-    await editRecord(clock.today, (r) => {
-      let cur: Record<string, number> = {};
-      try {
-        cur = JSON.parse(r.measurementsJson || "{}");
-      } catch {
-        /* start fresh */
-      }
-      for (const f of FIELDS) {
-        const t = (texts[f] ?? "").trim();
-        if (t) cur[f] = amount(t)!;
-        else delete cur[f];
-      }
-      return { ...r, measurementsJson: JSON.stringify(cur) };
-    });
-    logOpen = false;
-  }
 
   // ---- History dialog
   let histOpen = $state(false);
@@ -59,7 +29,7 @@
 
 <Card title="Measurements">
   {#snippet action()}
-    <button class="btn" onclick={openLog}>+ Log</button>
+    <button class="btn" onclick={() => (logOpen = true)}>+ Log</button>
   {/snippet}
   {#if !latest.length}
     <p class="muted">Log your waist, chest and more to see how they change over time.</p>
@@ -84,19 +54,7 @@
   {/if}
 </Card>
 
-<Dialog bind:open={logOpen} title="Today's measurements" confirmEnabled={allValid} onconfirm={save}>
-  <p class="small muted">Fill in what you measured. Leave the rest empty.</p>
-  <div class="form">
-    {#each FIELDS as f}
-      {@const last = latest.find((l) => l.field === f)}
-      <div>
-        <label class="field-label" for="m-{f.replace(' ', '-')}">{f} ({unitOf(f)})</label>
-        <input id="m-{f.replace(' ', '-')}" class="field" inputmode="decimal" placeholder={last ? `Last: ${fmtWeight(last.value)}` : ""} bind:value={texts[f]} />
-        {#if !valid(f, texts[f] ?? "")}<p class="error-text">{f === "Body fat" ? "Up to 70 %" : "Up to 300 cm"}</p>{/if}
-      </div>
-    {/each}
-  </div>
-</Dialog>
+<MeasurementsDialog bind:open={logOpen} dateId={clock.today} />
 
 <Dialog bind:open={histOpen} title="Measurement history" confirmText={null} dismissText="Close" width={480}>
   <div class="chips">
@@ -133,11 +91,6 @@
   }
   .pad0 {
     padding-left: 0;
-  }
-  .form {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
   }
   .chips {
     display: flex;

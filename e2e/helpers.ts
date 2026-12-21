@@ -188,7 +188,10 @@ export async function resize(width: number, height: number) {
 }
 
 export async function go(href: string) {
-  await $(`nav a[href="${href}"]`).click();
+  const link = $(`nav a[href="${href}"]`);
+  if (await link.isExisting()) await link.click();
+  // Pages without a sidebar link (Habits, a Calendar day): the app's own navigation
+  else await browser.executeAsync((h: string, done: () => void) => (window as any).__loom.goto(h).then(done), href);
 }
 
 /** The Home card whose title is `title`. */

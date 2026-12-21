@@ -81,4 +81,28 @@ describe("Speed", () => {
     console.log("trophy room ms", Math.round(tr));
     expect(tr).toBeLessThan(150);
   });
+
+  it("shows Calendar within 300 ms, switches days in under 100 ms, and pages months fast", async () => {
+    const t = await timeClick('nav a[href="/calendar"]', "!!document.querySelector('section[aria-label=\"Day details\"] .fuel')");
+    console.log("calendar ms", Math.round(t));
+    expect(t).toBeLessThan(300);
+    const times: number[] = [];
+    for (const n of [3, 4, 5, 6, 7]) {
+      const id = await browser.execute((k) => (document.querySelectorAll("div.grid.days button.day")[k] as HTMLElement).dataset.day!, n);
+      times.push(await timeClick(`button[data-day="${id}"]`, `document.querySelector('section[aria-label="Day details"]')?.dataset.loaded === '${id}'`));
+    }
+    console.log("day switch ms", times.map(Math.round));
+    expect(median(times)).toBeLessThan(100);
+    const title = await $("main h1").getText();
+    const m = await timeClick('button[aria-label="Next month"]', `document.querySelector('main h1').textContent !== ${JSON.stringify(title)} && document.querySelectorAll('div.grid.days button.day').length >= 28`);
+    console.log("month page ms", Math.round(m));
+    expect(m).toBeLessThan(100);
+  });
+
+  it("shows Habits within 300 ms", async () => {
+    await browser.executeAsync((done: () => void) => (window as any).__loom.goto("/").then(done));
+    const t = await timeClick('//section[.//h2[normalize-space()="Habits"]]//a[normalize-space()="Manage"]', "document.querySelectorAll('div.grid section.card .heat').length >= 3");
+    console.log("habits ms", Math.round(t));
+    expect(t).toBeLessThan(300);
+  });
 });

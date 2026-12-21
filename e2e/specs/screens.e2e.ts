@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { $, browser, call, card, dialog, healthFixture, loadFixture, reload, resize } from "../helpers";
+import { $, browser, call, card, dialog, go, healthFixture, loadFixture, reload, resize } from "../helpers";
 
 const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "screens");
 const shot = (name: string) => browser.saveScreenshot(path.join(out, `${name}.png`));
@@ -52,6 +52,17 @@ describe("Screenshots", () => {
         await card("Body & Goals").$("button=Edit").click();
         await shot(`dialog-body-${tag}`);
         await closeDialogs();
+        await $('nav a[href="/calendar"]').click();
+        await $('section[aria-label="Day details"]').waitForExist();
+        await shot(`calendar-${tag}`);
+        await $('button[aria-label="Close day"]').click();
+        await shot(`calendar-overview-${tag}`);
+        await $('button[aria-label^="Birthdays"]').click();
+        await browser.pause(150);
+        await shot(`birthdays-${tag}`);
+        await closeDialogs();
+        await go("/habits");
+        await shot(`habits-${tag}`);
         await $('nav a[href="/settings"]').click();
         await shot(`settings-${tag}`);
         await $('nav a[href="/"]').click();

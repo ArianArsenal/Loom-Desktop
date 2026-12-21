@@ -1,5 +1,8 @@
 // Habits (port of HabitEntities.kt, HabitMath.kt and StreakCalculator)
+import { db } from "../api";
 import { addDays, logicalDateId, parseDateId } from "../dates.svelte";
+import { prefs } from "../prefs.svelte";
+import { remove, save, versions } from "./live.svelte";
 
 export interface Habit {
   id: number;
@@ -93,3 +96,63 @@ export function dayProgress(habits: Habit[], checks: Map<number, Set<string>>, i
   return { done: counted.filter(Boolean).length, total: counted.length };
 }
 
+
+// ---- The Habits page (port of HabitMath.stats and HabitsViewModel's actions)
+
+export const HISTORY_DAYS = 84; // 12 weeks
+
+export interface HabitStats {
+  habit: Habit;
+  streak: Streak;
+  /** The last 84 days, oldest first: true done, false missed, null not scheduled */
+  history: (boolean | null)[];
+  doneThisWeek: number;
+  scheduledThisWeek: number;
+}
+
+/** `weekStart`: 0 = Sunday … 6 = Saturday (the "week starts on" setting). */
+export function habitStats(h: Habit, checked: Set<string>, today: string, weekStart: number): HabitStats {
+  const history = Array.from({ length: HISTORY_DAYS }, (_, i) => status(h, addDays(today, i - (HISTORY_DAYS - 1)), checked));
+  const back = (parseDateId(today).getDay() - weekStart + 7) % 7;
+  const week = Array.from({ length: back + 1 }, (_, i) => status(h, addDays(today, i - back), checked));
+  return {
+    habit: h,
+    streak: habitStreak(h, checked, today),
+    history,
+    doneThisWeek: week.filter((s) => s === true).length,
+    scheduledThisWeek: week.filter((s) => s !== null).length,
+  };
+}
+
+/** "Every day", or the chosen days as "Mon Wed Fri". */
+export const daysText = (h: Habit) =>
+  h.daysOfWeek.trim() ? h.daysOfWeek.split(",").map((d) => d.trim()).filter(Boolean).map((d) => d[0] + d.slice(1).toLowerCase()).join(" ") : "Every day";
+
+/** The order a habit moved up (-1) or down (+1) among the active ones; null when it can't move. */
+export function moved(habits: Habit[], id: number, by: number): Habit[] | null {
+  const active = habits.filter((h) => !h.archived).sort((a, b) => a.orderIndex - b.orderIndex);
+  const i = active.findIndex((h) => h.id === id);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= active.length) return null;
+  [active[i], active[j]] = [active[j], active[i]];
+  return active.map((h, k) => ({ ...h, orderIndex: k }));
+}
+
+export async function saveHabit(h: Habit, all: Habit[]): Promise<Habit> {
+  const row = h.id === 0 ? { ...h, orderIndex: Math.max(-1, ...all.map((x) => x.orderIndex)) + 1, createdAt: Date.now() } : h;
+  return save<Habit>("habits", { ...row, name: row.name.trim(), emoji: row.emoji.trim() || "✅" });
+}
+export async function reorderHabits(rows: Habit[]) {
+  await db.upsertMany("habits", rows);
+  versions.bump("habits");
+}
+/** Deletes the habit, its whole history and its link. */
+export async function deleteHabit(h: Habit) {
+  await remove("habit_checks", { habitId: h.id });
+  await remove("habits", { id: h.id });
+  const links = prefs.json<Record<string, string>>("habit_links", {});
+  if (links[String(h.id)]) {
+    delete links[String(h.id)];
+    await prefs.setJson("habit_links", links);
+  }
+}

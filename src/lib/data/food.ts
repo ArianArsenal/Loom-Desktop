@@ -1,6 +1,6 @@
 // Logging meals (port of data/food/FoodLogger.kt and FoodShortcuts.quickFoods)
 import { foods } from "../api";
-import { addDays, clock } from "../dates.svelte";
+import { addDays, clock, stamp } from "../dates.svelte";
 import { prefs } from "../prefs.svelte";
 import { decodeList, list, save, uuid } from "./live.svelte";
 import { editRecord, type DailyRecord } from "./records";
@@ -51,7 +51,7 @@ const add = (r: DailyRecord, log: ConsumedFoodLog): DailyRecord => ({
 });
 
 export function logFood(food: FoodItem, servings: number, dateId = clock.today) {
-  const now = Date.now();
+  const now = stamp(dateId);
   const r = (v: number) => Math.round(v * servings);
   const log: ConsumedFoodLog = {
     id: uuid(), foodName: food.name, emoji: mealEmoji(now), servings, servingUnit: food.servingUnit,
@@ -63,7 +63,7 @@ export function logFood(food: FoodItem, servings: number, dateId = clock.today) 
 export function logManual(name: string, calories: number, protein: number, carbs: number, fats: number, dateId = clock.today) {
   const log: ConsumedFoodLog = {
     id: uuid(), foodName: name.trim() || MANUAL_ENTRY, emoji: "✍️", servings: 1, servingUnit: "serving",
-    calories, protein, carbs, fats, timestamp: Date.now(),
+    calories, protein, carbs, fats, timestamp: stamp(dateId),
   };
   return editRecord(dateId, (rec) => add(rec, log));
 }
@@ -158,6 +158,28 @@ async function addLogs(logs: ConsumedFoodLog[], dateId: string) {
   const now = Date.now();
   for (const l of logs.filter((x) => !isAdjustment(x))) await restoreMeal({ ...l, id: uuid(), timestamp: now }, dateId);
 }
+
+export interface Totals {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+}
+/** The meals plus one "Adjustment" entry so they add up to `target` (none when they already do). */
+export function withAdjustment(meals: ConsumedFoodLog[], target: Totals, timestamp: number): ConsumedFoodLog[] {
+  const real = meals.filter((l) => !isAdjustment(l));
+  const sum = (k: keyof Totals) => target[k] - real.reduce((a, l) => a + l[k], 0);
+  const diff = { calories: sum("calories"), protein: sum("protein"), carbs: sum("carbs"), fats: sum("fats") };
+  if (!diff.calories && !diff.protein && !diff.carbs && !diff.fats) return real;
+  const old = meals.find(isAdjustment);
+  return [...real, { id: ADJUSTMENT_ID, foodName: ADJUSTMENT, emoji: "✏️", servings: 1, servingUnit: "serving", ...diff, timestamp: old?.timestamp ?? timestamp }];
+}
+/** Hand-edited day totals (Calendar); the meal list gets an "Adjustment" entry so it still adds up. */
+export const setTotals = (target: Totals, dateId: string) =>
+  editRecord(dateId, (r) => ({
+    ...r, ...target,
+    consumedFoodsJson: JSON.stringify(withAdjustment(decodeList<ConsumedFoodLog>(r.consumedFoodsJson), target, stamp(dateId))),
+  }));
 
 /** Re-logs every meal of `fromDateId` today; returns how many were copied. */
 export async function copyMeals(fromDateId: string, toDateId = clock.today): Promise<number> {

@@ -28,12 +28,22 @@ so a manual tick/untick of the habit sticks until the source changes again.
 **UI:** habit editor gets "Ticks itself when…" (None / Water goal reached / All skincare routines done /
 All of today's supplements taken); linked habits show "🔗 auto" in Home's Habits card and Today.
 
-## 2. Your data (2026-12-21)
+**Habit editor:** the laptop's editor shows "Ticks itself when…" with Never / Water goal reached /
+Skincare routines done / Supplements taken. Deleting a habit also removes its `habit_links` entry.
+
+## 2. Calendar and Home (laptop additions)
+
+- **Today's birthdays on Home:** the Today card shows "🎂 Sara turns 27" on someone's birthday (the
+  phone only shows birthdays in Calendar).
+- **Today's ring in Calendar:** today's day has a thin ring even when another day is open.
+
+## 3. Your data (2026-12-21)
 
 - `water_daily_goal` set to 3000 and `auto_water_goal` = false (the phone's automatic goal from body
   weight would otherwise set it back to 2310).
 
-## 3. Laptop-only settings
+## 4. Laptop-only settings
 
-The laptop keeps window/layout settings (sidebar folded, open skincare dropdowns, start with Windows) in
+The laptop keeps window/layout settings (sidebar folded, open skincare dropdowns, start with Windows,
+Calendar week view, Trends period) in
 its own `laptop` store. They're never written into backups, so the phone never sees them.

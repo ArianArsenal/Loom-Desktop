@@ -14,7 +14,8 @@ describe("App shell", () => {
   it("opens every page from the sidebar and marks it active", async () => {
     const pages = [
       ["/health", "Health"],
-      ["/calendar", "Calendar"],
+      // Calendar's heading is the month shown
+      ["/calendar", new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" })],
       ["/diary", "Diary"],
       ["/spaces", "Spaces"],
       ["/settings", "Settings"],

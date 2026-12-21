@@ -45,18 +45,18 @@ describe("Home", () => {
       await setClock(null);
       const label = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
       await expect($("main header p")).toHaveText(label);
-      const days = await $$("ol.week li");
+      const days = await $$("ol.week li a");
       expect(days.length).toBe(7);
       expect(await days[0].getAttribute("aria-label")).toContain("Saturday");
       expect(await $$("ol.week li.today").length).toBe(1);
     });
 
     it("rings count today's habits", async () => {
-      const todayLi = await $("ol.week li.today");
+      const todayLi = await $("ol.week li.today a");
       // Read + Gym scheduled today, none done yet
       expect(await todayLi.getAttribute("aria-label")).toContain("0 of 2 habits");
       await checkRow(card("Habits"), "Gym").click();
-      await expect($("ol.week li.today")).toHaveAttribute("aria-label", expect.stringContaining("1 of 2 habits"));
+      await expect($("ol.week li.today a")).toHaveAttribute("aria-label", expect.stringContaining("1 of 2 habits"));
     });
 
     it("shows the Persian date with the Jalali calendar", async () => {

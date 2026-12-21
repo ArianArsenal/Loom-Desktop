@@ -112,6 +112,9 @@ export async function logWeight(kg: number) {
   await prefs.set("bio_weight", "float", kg);
   await saveTargets({ ...bio(), weight: kg });
 }
+/** A weigh-in on any day; only today's also updates the profile and targets (as on the phone). */
+export const logWeightOn = (kg: number, dateId: string) => (dateId === clock.today ? logWeight(kg) : editRecord(dateId, (r) => ({ ...r, weightLogKg: kg })));
+export const removeWeight = (dateId: string) => editRecord(dateId, (r) => ({ ...r, weightLogKg: 0 }));
 export const removeTodayWeight = () => editRecord(clock.today, (r) => ({ ...r, weightLogKg: 0 }));
 export const restoreWeight = (kg: number, dateId: string) => editRecord(dateId, (r) => ({ ...r, weightLogKg: kg }));
 

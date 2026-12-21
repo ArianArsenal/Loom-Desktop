@@ -5,6 +5,7 @@ import { list, versions } from "../data/live.svelte";
 import { getRecord, emptyRecord, type DailyRecord } from "../data/records";
 import { pinnedRoutines, type SkincareRoutine } from "../data/routines";
 import type { Task, TaskSection } from "../data/tasks";
+import type { Birthday } from "../data/birthdays";
 
 export interface NoteTag {
   name: string;
@@ -19,9 +20,14 @@ class HomeData {
   sections = $state<TaskSection[]>([]);
   routines = $state<SkincareRoutine[]>([]);
   tags = $state<NoteTag[]>([]);
+  birthdays = $state<Birthday[]>([]);
 
   /** Starts the reloads; call once from a component (effects need a component to live in). */
   track() {
+    $effect(() => {
+      versions.of("birthdays");
+      list<Birthday>("birthdays").then((b) => (this.birthdays = b));
+    });
     $effect(() => {
       const today = clock.today;
       versions.of("daily_records");

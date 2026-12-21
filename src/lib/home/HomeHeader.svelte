@@ -44,7 +44,8 @@
   </div>
   <ol class="week" aria-label="This week">
     {#each week as d (d.id)}
-      <li class={{ today: d.isToday }} aria-label="{homeDateLabel(d.id)}{d.total ? `, ${d.done} of ${d.total} habits` : ''}">
+      <li class={{ today: d.isToday }}>
+        <a href="/calendar?date={d.id}" title="Open in Calendar" aria-label="{homeDateLabel(d.id)}{d.total ? `, ${d.done} of ${d.total} habits` : ''}">
         <span class="letter">{dayLetter(d.id)}</span>
         <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
           <circle cx="20" cy="20" r="17" class="track" />
@@ -53,6 +54,7 @@
           {/if}
           <text x="20" y="24.5" text-anchor="middle">{dayNumber(d.id)}</text>
         </svg>
+        </a>
       </li>
     {/each}
   </ol>
@@ -92,11 +94,18 @@
     max-width: 420px;
     justify-content: space-between;
   }
-  li {
+  li a {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
+    padding: 4px;
+    border-radius: 14px;
+    color: inherit;
+    text-decoration: none;
+  }
+  li a:hover {
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
   }
   .letter {
     font-size: 0.8rem;

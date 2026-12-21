@@ -18,7 +18,8 @@
     open = $bindable(false),
     tab = $bindable<"exercise" | "routine">("exercise"),
     routineName = null,
-  }: { open?: boolean; tab?: "exercise" | "routine"; routineName?: string | null } = $props();
+    dateId = undefined,
+  }: { open?: boolean; tab?: "exercise" | "routine"; routineName?: string | null; dateId?: string } = $props();
 
   // ---- Exercise tab
   const form = new ExerciseForm();
@@ -70,7 +71,7 @@
       showErrors = true;
       return;
     }
-    await addExercise(form.name, form.timed, form.toSets());
+    await addExercise(form.name, form.timed, form.toSets(), dateId);
     snackbar.show(`Logged ${form.name.trim()}`);
     open = false;
   }
@@ -110,7 +111,7 @@
     saved = true;
   }
   async function log() {
-    await logPreset(name.trim() || "Workout", entries);
+    await logPreset(name.trim() || "Workout", entries, dateId);
     snackbar.show(`Logged ${name.trim() || "workout"}`);
     open = false;
   }

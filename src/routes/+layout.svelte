@@ -1,6 +1,7 @@
 <script lang="ts">
   // Laptop shell: a left sidebar instead of the phone's bottom bar; each screen scrolls on its own.
   import "../app.css";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { invoke } from "@tauri-apps/api/core";
   import { versions } from "$lib/data/live.svelte";
@@ -25,7 +26,7 @@
   let ready = $state(false);
   // Under the end-to-end tests: hand the test runner the app's clock and stores
   invoke<boolean>("test_mode").then((on) => {
-    if (on) (window as any).__loom = { clock, prefs, versions };
+    if (on) (window as any).__loom = { clock, prefs, versions, goto };
   });
   Promise.all([prefs.load(), laptop.load()]).then(() => {
     clock.start();

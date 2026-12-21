@@ -29,4 +29,14 @@ const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "sc
     await $("button=Routines").click();
     await browser.saveScreenshot(path.join(out, "real-routines-1920.png"));
   });
+
+  it("shows the calendar and the habits page", async () => {
+    await browser.execute(() => document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close()));
+    await go("/calendar");
+    await $('section[aria-label="Day details"] .fuel').waitForExist();
+    await browser.saveScreenshot(path.join(out, "real-calendar-1920.png"));
+    await go("/habits");
+    await $("div.grid section.card .heat").waitForExist();
+    await browser.saveScreenshot(path.join(out, "real-habits-1920.png"));
+  });
 });

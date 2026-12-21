@@ -1,11 +1,11 @@
 // Detailed hydration (Health): containers with a hydration factor, the log list and the daily goal.
 // Port of HealthHydration.kt and TrackerRepository.editWaterLogs.
-import { clock } from "../dates.svelte";
+import { clock, stamp } from "../dates.svelte";
 import { db } from "../api";
 import { prefs } from "../prefs.svelte";
 import { syncLinks } from "./links";
 import { decodeList, list, uuid, versions } from "./live.svelte";
-import { editRecord, type DailyRecord } from "./records";
+import { editRecord, getRecord, type DailyRecord } from "./records";
 
 export interface WaterContainer {
   id: string;
@@ -71,12 +71,23 @@ export async function editWaterLogs(transform: (logs: WaterLog[]) => WaterLog[],
   return rec;
 }
 
-export const logContainer = (c: WaterContainer) =>
-  editWaterLogs((logs) => [
-    ...logs,
-    { id: uuid(), containerName: c.name, emoji: c.iconEmoji, amountMl: c.volumeMl, hydrationFactor: c.hydrationFactor, timestamp: Date.now() },
-  ]);
+export const logContainer = (c: WaterContainer, dateId = clock.today) =>
+  editWaterLogs(
+    (logs) => [
+      ...logs,
+      { id: uuid(), containerName: c.name, emoji: c.iconEmoji, amountMl: c.volumeMl, hydrationFactor: c.hydrationFactor, timestamp: stamp(dateId) },
+    ],
+    dateId,
+  );
 export const removeWaterLog = (id: string) => editWaterLogs((logs) => logs.filter((l) => l.id !== id));
+/** Removes a day's last drink; water added without a log entry goes down by one `step`. */
+export async function removeLastDrink(dateId: string, step: number) {
+  const r = await getRecord(dateId);
+  if (decodeList(r.waterLogsJson).length) return editWaterLogs((logs) => logs.slice(0, -1), dateId);
+  const rec = await editRecord(dateId, (x) => ({ ...x, waterIntakeMl: Math.max(0, x.waterIntakeMl - step) }));
+  await syncLinks(rec, ["water"], dateId);
+  return rec;
+}
 export const restoreWaterLog = (log: WaterLog, dateId: string) => editWaterLogs((logs) => [...logs, log], dateId);
 
 /** Profile weight × 35 ml, to the nearest 50 ml. */
