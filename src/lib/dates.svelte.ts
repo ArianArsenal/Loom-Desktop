@@ -1,0 +1,79 @@
+// Logical days (port of util/DateUtils.kt): before the "new day starts at" hour it is still the
+// day before. Dates are stored as ISO yyyy-MM-dd.
+import { prefs } from "./prefs.svelte";
+import { fromGregorian, monthNames, persianDigits, iso } from "./jalali";
+
+export const rolloverHour = () => prefs.int("day_rollover_hour", 2);
+export const isJalali = () => prefs.str("calendar_system", "Gregorian") === "Jalali";
+
+export const dateIdOf = (d: Date) => iso(d.getFullYear(), d.getMonth() + 1, d.getDate());
+/** The logical day a moment belongs to. */
+export const logicalDateId = (millis: number) => dateIdOf(new Date(millis - rolloverHour() * 3_600_000));
+export const parseDateId = (id: string) => {
+  const [y, m, d] = id.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+export const addDays = (id: string, n: number) => {
+  const d = parseDateId(id);
+  d.setDate(d.getDate() + n);
+  return dateIdOf(d);
+};
+/** Epoch millis at which the logical day `id` begins. */
+export const dayStartMillis = (id: string) => parseDateId(id).getTime() + rolloverHour() * 3_600_000;
+
+/** A clock that ticks once a minute, and only while the window is visible (no work when hidden). */
+class Clock {
+  now = $state(Date.now());
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  start() {
+    const tick = () => {
+      this.now = Date.now();
+      clearTimeout(this.#timer);
+      if (document.visibilityState === "visible") this.#timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    };
+    document.addEventListener("visibilitychange", tick);
+    tick();
+  }
+  get today() {
+    return logicalDateId(this.now);
+  }
+  get hour() {
+    return new Date(this.now).getHours();
+  }
+}
+export const clock = new Clock();
+
+const persianWeekdays = ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"];
+export const persianWeekdayLetters = ["ی", "د", "س", "چ", "پ", "ج", "ش"];
+
+/** "Monday, 21 December" or, with the Persian calendar, "دوشنبه ۳۰ آذر ۱۴۰۵". */
+export function homeDateLabel(id: string, jalali = isJalali()): string {
+  const d = parseDateId(id);
+  if (!jalali) return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  const j = fromGregorian(id);
+  return persianDigits(`${persianWeekdays[d.getDay()]} ${j.day} ${monthNames[j.month - 1]} ${j.year}`);
+}
+
+/** "Dec 5" (with the year when not this year), or "۱۴ آذر" in an RTL isolate. */
+export function shortDateLabel(id: string, jalali = isJalali()): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) return id;
+  const d = parseDateId(id);
+  const thisYear = d.getFullYear() === new Date().getFullYear();
+  if (!jalali)
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }) });
+  const j = fromGregorian(id);
+  return "⁧" + persianDigits(`${j.day} ${monthNames[j.month - 1]}` + (thisYear ? "" : ` ${j.year}`)) + "⁩";
+}
+
+export const formatClock = (millis: number) =>
+  new Date(millis).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** Week days (as dateIds) of the week holding `id`, starting on the "week starts on" setting. */
+export function weekOf(id: string): string[] {
+  const start = ({ SUNDAY: 0, MONDAY: 1, SATURDAY: 6 } as Record<string, number>)[prefs.str("week_start", "MONDAY")] ?? 1;
+  const d = parseDateId(id);
+  const back = (d.getDay() - start + 7) % 7;
+  const first = addDays(id, -back);
+  return Array.from({ length: 7 }, (_, i) => addDays(first, i));
+}
