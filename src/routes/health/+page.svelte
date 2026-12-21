@@ -16,12 +16,15 @@
   import CustomizeCards from "$lib/ui/CustomizeCards.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Masonry from "$lib/ui/Masonry.svelte";
+  import PinnedCard from "$lib/spaces/PinnedCard.svelte";
+  import { pinned } from "$lib/spaces/pinned.svelte";
 
   health.track();
+  pinned.track();
 
   let customizing = $state(false);
   const hidden = $derived(new Set(migrateHidden(prefs.json<string[]>("hidden_health_cards", []))));
-  const cards = $derived(healthOrder().filter((id) => !hidden.has(id) && !id.startsWith("space_")));
+  const cards = $derived(healthOrder(pinned.healthIds()).filter((id) => !hidden.has(id)));
 </script>
 
 <div class="health">
@@ -44,6 +47,7 @@
       {:else if id === "trends"}<TrendsCard />
       {:else if id === "measurements"}<MeasurementsCard />
       {:else if id === "fasting"}<FastingCard />
+      {:else if pinned.byId(id)}<PinnedCard pin={pinned.byId(id)!} />
       {/if}
     {/snippet}
   </Masonry>
@@ -52,8 +56,8 @@
 <CustomizeCards
   bind:open={customizing}
   title="Customize Health"
-  resolveOrder={healthOrder}
-  cardTitle={healthCardTitle}
+  resolveOrder={() => healthOrder(pinned.healthIds())}
+  cardTitle={(id) => (id.startsWith("space_") ? `Space card: ${pinned.byId(id)?.card.content || "Untitled"}` : healthCardTitle(id))}
   orderKey="health_card_order"
   hiddenKey="hidden_health_cards"
   normalizeHidden={migrateHidden} />

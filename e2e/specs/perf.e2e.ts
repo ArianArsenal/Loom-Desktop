@@ -1,5 +1,5 @@
 // How fast the app answers: time from a click until the screen shows the result, measured inside the page.
-import { $, browser, expect, healthFixture, loadFixture, resize } from "../helpers";
+import { $, browser, call, expect, healthFixture, loadFixture, resize } from "../helpers";
 
 /** Clicks `selector` (CSS, or XPath starting with //) in the page and waits (per animation frame) until `doneJs` is true; returns ms. */
 function timeClick(selector: string, doneJs: string): Promise<number> {
@@ -104,5 +104,28 @@ describe("Speed", () => {
     const t = await timeClick('//section[.//h2[normalize-space()="Habits"]]//a[normalize-space()="Manage"]', "document.querySelectorAll('div.grid section.card .heat').length >= 3");
     console.log("habits ms", Math.round(t));
     expect(t).toBeLessThan(300);
+  });
+
+  it("shows Spaces within 300 ms, switches spaces and types in under 100 ms", async () => {
+    const block = (id: string, type: string, content: string) => ({ id, type, content, children: [] });
+    await call("db_upsert", { table: "notion_spaces", row: { id: "pa", title: "Perf A", icon: "dish|#D2791F", bannerUrl: "", updatedAt: Date.now(), isPinned: false, tagsJson: "[]", isPrivate: false, isDeleted: false, deletedAt: 0 } });
+    await call("db_upsert", { table: "notion_spaces", row: { id: "pb", title: "Perf B", icon: "📄", bannerUrl: "", updatedAt: Date.now() - 5, isPinned: false, tagsJson: "[]", isPrivate: false, isDeleted: false, deletedAt: 0 } });
+    await call("space_blocks_set", { spaceId: "pa", blocks: Array.from({ length: 60 }, (_, i) => block(`a${i}`, i % 3 ? "TODO" : "TEXT", `Line ${i}`)) });
+    await call("space_blocks_set", { spaceId: "pb", blocks: [block("b0", "TEXT", "Hello")] });
+    const t = await timeClick('nav a[href="/spaces"]', "!!document.querySelector('section[aria-label=\"Space\"] [data-block-text]')");
+    console.log("spaces ms", Math.round(t));
+    expect(t).toBeLessThan(300);
+    const sw = await timeClick('a[href="/spaces?id=pa"]', "!!document.querySelector('[data-block-text=\"a59\"]')");
+    console.log("space switch ms", Math.round(sw));
+    expect(sw).toBeLessThan(100);
+    const typing: number = await browser.executeAsync((done: (ms: number) => void) => {
+      const el = document.querySelector('[data-block-text="a1"]') as HTMLElement;
+      el.focus();
+      const t0 = performance.now();
+      document.execCommand("insertText", false, "x");
+      requestAnimationFrame(() => done(performance.now() - t0));
+    });
+    console.log("typing ms", Math.round(typing));
+    expect(typing).toBeLessThan(100);
   });
 });

@@ -39,4 +39,21 @@ const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "sc
     await $("div.grid section.card .heat").waitForExist();
     await browser.saveScreenshot(path.join(out, "real-habits-1920.png"));
   });
+
+  it("opens every space, and an export imports back with the blocks unchanged", async () => {
+    const spaces = (await rows("notion_spaces")).filter((s: any) => !s.isDeleted);
+    const before: Record<string, string> = {};
+    for (const s of spaces) before[s.id] = JSON.stringify(await call("space_blocks_get", { spaceId: s.id }));
+    for (const s of spaces) {
+      await browser.executeAsync((id: string, done: () => void) => (window as any).__loom.goto(`/spaces?id=${id}`).then(done), s.id);
+      await browser.waitUntil(async () => (await $('section[aria-label="Space"] input[aria-label="Title"]').getValue()) === s.title, { timeoutMsg: s.title });
+      await browser.saveScreenshot(path.join(out, `real-space-${s.title.replace(/[^a-z0-9]+/gi, "-")}.png`));
+    }
+    // Opening never changes a space
+    for (const s of spaces) expect(JSON.stringify(await call("space_blocks_get", { spaceId: s.id }))).toBe(before[s.id]);
+    const zip = path.join(out, "..", ".data-roundtrip.zip");
+    await call("backup_export", { path: zip });
+    await call("backup_import", { path: zip });
+    for (const s of spaces) expect(JSON.stringify(await call("space_blocks_get", { spaceId: s.id }))).toBe(before[s.id]);
+  });
 });

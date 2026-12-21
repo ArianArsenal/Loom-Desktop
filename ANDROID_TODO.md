@@ -47,3 +47,11 @@ Skincare routines done / Supplements taken. Deleting a habit also removes its `h
 The laptop keeps window/layout settings (sidebar folded, open skincare dropdowns, start with Windows,
 Calendar week view, Trends period, weekly backup folder and last run) in
 its own `laptop` store. They're never written into backups, so the phone never sees them.
+
+## 5. Spaces (laptop, round 1)
+
+- The laptop edits these block types: text, headings, bullet and numbered lists, to-dos, quotes, callouts,
+  toggles, cards (pin to Home/Health), galleries, progress, space links, tables and calendars. Other
+  blocks made on the phone show as "Opens on your phone for now" and are kept exactly as they are.
+- "Copy as Markdown" puts the page on the clipboard (the phone shares a file); the format is the same.
+- Text blocks are saved without the phone's leading zero-width space; the phone adds it back when editing.

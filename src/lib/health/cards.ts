@@ -19,9 +19,9 @@ export const migrateId = (id: string) => LEGACY[id] ?? (id.startsWith("space_car
 export const migrateHidden = (hidden: string[]) => [...new Set(hidden.map(migrateId))];
 
 /** The saved order without cards that no longer exist, plus new cards at the end. */
-export function healthOrder(): string[] {
+/** `pinned` = the "space_<blockId>" ids of Space cards pinned to Health now (they come first, as on the phone). */
+export function healthOrder(pinned: string[] = []): string[] {
   const saved = prefs.json<string[]>("health_card_order", []).map(migrateId);
-  const pinned = saved.filter((id) => id.startsWith("space_"));
   const all = [...pinned, ...HEALTH_CARDS];
   const kept = [...new Set(saved)].filter((id) => all.includes(id));
   return [...kept, ...all.filter((id) => !kept.includes(id))];

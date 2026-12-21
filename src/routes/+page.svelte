@@ -12,12 +12,15 @@
   import { homeOrder } from "$lib/home/cards";
   import { home } from "$lib/home/homeData.svelte";
   import Masonry from "$lib/ui/Masonry.svelte";
+  import PinnedCard from "$lib/spaces/PinnedCard.svelte";
+  import { pinned } from "$lib/spaces/pinned.svelte";
 
   home.track();
+  pinned.track();
 
   let customizing = $state(false);
   const hidden = $derived(new Set(prefs.json<string[]>("hidden_home_cards", [])));
-  const cards = $derived(homeOrder().filter((id) => !hidden.has(id) && !id.startsWith("pinned_")));
+  const cards = $derived(homeOrder(pinned.homeIds()).filter((id) => !hidden.has(id)));
 </script>
 
 <div class="home">
@@ -33,6 +36,7 @@
       {:else if id === "Hydration"}<HydrationCard />
       {:else if id === "Skincare"}<SkincareCard />
       {:else if id === "Tasks"}<TasksCard />
+      {:else if pinned.byId(id)}<PinnedCard pin={pinned.byId(id)!} />
       {/if}
     {/snippet}
   </Masonry>

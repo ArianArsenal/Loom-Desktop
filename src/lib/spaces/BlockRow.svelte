@@ -1,0 +1,280 @@
+<script lang="ts">
+  // One block with its hover gutter: a ⋮⋮ handle to drag it (or click for its menu: turn into,
+  // duplicate, move, indent, colour, delete with Undo), and the block itself.
+  import { TEXT_TYPES, toggleFormat, type Block } from "../data/spaces";
+  import { snackbar } from "../ui/snackbar.svelte";
+  import { CHOICES, LINE_TYPES, PHONE_ONLY } from "./blockTypes";
+  import { useEditor } from "./editorState.svelte";
+  import CalendarBlock from "./blocks/CalendarBlock.svelte";
+  import CardBlock from "./blocks/CardBlock.svelte";
+  import GalleryBlock from "./blocks/GalleryBlock.svelte";
+  import PhoneOnlyBlock from "./blocks/PhoneOnlyBlock.svelte";
+  import ProgressBlock from "./blocks/ProgressBlock.svelte";
+  import SpaceLinkBlock from "./blocks/SpaceLinkBlock.svelte";
+  import TableBlock from "./blocks/TableBlock.svelte";
+  import TextBlock from "./blocks/TextBlock.svelte";
+  import ToggleBlock from "./blocks/ToggleBlock.svelte";
+
+  let { block, depth = 0, number = 0 }: { block: Block; depth?: number; number?: number } = $props();
+  const ed = useEditor();
+
+  // ---- The menu
+  let menuOpen = $state(false);
+  let menuPos = $state({ top: 0, left: 0 });
+  let handle: HTMLButtonElement | undefined = $state();
+  function openMenu() {
+    const r = handle!.getBoundingClientRect();
+    menuPos = { top: Math.min(r.bottom + 4, innerHeight - 420), left: Math.max(8, Math.min(r.left, innerWidth - 250)) };
+    menuOpen = true;
+  }
+  $effect(() => {
+    if (!menuOpen) return;
+    const close = (e: Event) => {
+      if (!(e.target as Element)?.closest?.(".row-menu")) menuOpen = false;
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (menuOpen = false);
+    setTimeout(() => addEventListener("pointerdown", close), 0);
+    addEventListener("keydown", esc);
+    return () => {
+      removeEventListener("pointerdown", close);
+      removeEventListener("keydown", esc);
+    };
+  });
+  const act = (f: () => void) => () => {
+    menuOpen = false;
+    f();
+  };
+  function del() {
+    // Cards ask first: everything inside goes with them
+    if (block.type === "CARD" && block.children.length) {
+      ed.cardToDelete = block.id;
+      return;
+    }
+    const label = CHOICES.find((c) => c.type === block.type)?.label ?? PHONE_ONLY[block.type] ?? "Block";
+    snackbar.undo(`${label} deleted`, ed.removeWithUndo(block.id));
+  }
+  /** Lines change kind in place; anything else keeps its contents (a card's lines stay inside it). */
+  function turnInto(type: string) {
+    ed.update(block.id, (b) => ({ ...b, type, isExpanded: type === "TOGGLE" ? true : b.isExpanded }));
+    if (LINE_TYPES.includes(type)) ed.focus(block.id);
+  }
+  const COLORS: [string, string][] = [["Default", ""], ["Red", "#E53935"], ["Orange", "#FB8C00"], ["Green", "#43A047"], ["Blue", "#1E88E5"], ["Purple", "#8E24AA"], ["Grey", "#757575"]];
+  const HIGHLIGHTS: [string, string][] = [["None", ""], ["Yellow", "#FFF17680"], ["Green", "#A5D6A780"], ["Blue", "#90CAF980"], ["Pink", "#F48FB180"]];
+  function colour(type: "COLOR" | "HIGHLIGHT", value: string) {
+    const len = block.content.length;
+    const without = block.textFormats.filter((f) => f.type !== type);
+    ed.update(block.id, { textFormats: value ? toggleFormat(without, 0, len, type, value) : without });
+  }
+
+  // ---- Dragging by the handle: a line shows where it will land
+  let dragging = $state(false);
+  let startY = 0;
+  function down(e: PointerEvent) {
+    if (ed.readOnly) return;
+    startY = e.clientY;
+    handle!.setPointerCapture(e.pointerId);
+  }
+  function moveDrag(e: PointerEvent) {
+    if (!handle?.hasPointerCapture(e.pointerId)) return;
+    if (!dragging && Math.abs(e.clientY - startY) < 5) return;
+    dragging = true;
+    const row = document.elementFromPoint(e.clientX + 60, e.clientY)?.closest<HTMLElement>("[data-row-id]");
+    const id = row?.dataset.rowId;
+    if (!row || !id || id === block.id || row.closest(`[data-row-id="${block.id}"]`)) return void (ed.dropAt = null);
+    const r = row.getBoundingClientRect();
+    ed.dropAt = { id, after: e.clientY > r.top + r.height / 2 };
+  }
+  function up(e: PointerEvent) {
+    handle?.releasePointerCapture(e.pointerId);
+    if (!dragging) return openMenu();
+    dragging = false;
+    const drop = ed.dropAt;
+    ed.dropAt = null;
+    if (drop) ed.moveTo(block.id, drop.id, drop.after);
+  }
+  const isText = $derived(TEXT_TYPES.includes(block.type) && block.type !== "TOGGLE");
+</script>
+
+<div
+  class={["row", { dragging, "drop-before": ed.dropAt?.id === block.id && !ed.dropAt.after, "drop-after": ed.dropAt?.id === block.id && ed.dropAt.after }]}
+  data-row-id={block.id}>
+  {#if !ed.readOnly}
+    <button
+      bind:this={handle}
+      type="button"
+      class="handle"
+      aria-label="Drag to move, or click for options"
+      title="Drag to move · click for options"
+      onpointerdown={down}
+      onpointermove={moveDrag}
+      onpointerup={up}
+      onkeydown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openMenu();
+        }
+      }}>⋮⋮</button>
+  {/if}
+  <div class="body">
+    {#if isText}
+      <TextBlock {block} {number} />
+    {:else if block.type === "TOGGLE"}
+      <ToggleBlock {block} {depth} />
+    {:else if block.type === "CARD"}
+      <CardBlock {block} {depth} />
+    {:else if block.type === "PROGRESS"}
+      <ProgressBlock {block} />
+    {:else if block.type === "GALLERY"}
+      <GalleryBlock {block} />
+    {:else if block.type === "SPACE"}
+      <SpaceLinkBlock {block} />
+    {:else if block.type === "TABLE"}
+      <TableBlock {block} />
+    {:else if block.type === "CALENDAR"}
+      <CalendarBlock {block} />
+    {:else}
+      <PhoneOnlyBlock {block} name={PHONE_ONLY[block.type] ?? block.type} />
+    {/if}
+  </div>
+</div>
+
+{#if menuOpen}
+  <div class="row-menu" role="menu" style:top="{menuPos.top}px" style:left="{menuPos.left}px">
+    <p class="small muted head">Turn into</p>
+    <div class="turn">
+      {#each CHOICES as c (c.type)}
+        <button type="button" role="menuitem" title={c.label} aria-label="Turn into {c.label}" class={{ on: c.type === block.type }} onclick={act(() => turnInto(c.type))}>{c.icon}</button>
+      {/each}
+    </div>
+    <button type="button" role="menuitem" onclick={act(() => ed.duplicate(block.id))}>Duplicate</button>
+    <button type="button" role="menuitem" onclick={act(() => ed.move(block.id, -1))}>Move up</button>
+    <button type="button" role="menuitem" onclick={act(() => ed.move(block.id, 1))}>Move down</button>
+    <button type="button" role="menuitem" onclick={act(() => ed.indent(block.id))}>Indent (into the toggle or card above)</button>
+    <button type="button" role="menuitem" onclick={act(() => ed.outdent(block.id))}>Outdent</button>
+    {#if TEXT_TYPES.includes(block.type)}
+      <p class="small muted head">Colour</p>
+      <div class="swatches">
+        {#each COLORS as [name, hex]}
+          <button type="button" role="menuitem" aria-label="Text colour {name}" title={name} style:color={hex || "var(--on-surface)"} onclick={act(() => colour("COLOR", hex))}>A</button>
+        {/each}
+      </div>
+      <div class="swatches">
+        {#each HIGHLIGHTS as [name, hex]}
+          <button type="button" role="menuitem" aria-label="Highlight {name}" title="Highlight {name}" class="hl" style:background={hex || "transparent"} onclick={act(() => colour("HIGHLIGHT", hex))}>{hex ? "" : "⊘"}</button>
+        {/each}
+      </div>
+    {/if}
+    <button type="button" role="menuitem" class="danger" onclick={act(del)}>Delete</button>
+  </div>
+{/if}
+
+<style>
+  .row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    margin-left: -26px;
+  }
+  .handle {
+    width: 24px;
+    height: 28px;
+    flex: none;
+    margin-top: 2px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--on-surface-variant);
+    font-size: 0.7rem;
+    letter-spacing: -2px;
+    cursor: grab;
+    opacity: 0;
+    touch-action: none;
+  }
+  .row:hover > .handle,
+  .row:focus-within > .handle,
+  .handle:focus-visible {
+    opacity: 0.7;
+  }
+  .handle:hover {
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+    opacity: 1;
+  }
+  .body {
+    flex: 1;
+    min-width: 0;
+  }
+  .dragging {
+    opacity: 0.45;
+  }
+  .drop-before::before,
+  .drop-after::after {
+    content: "";
+    position: absolute;
+    left: 26px;
+    right: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--primary);
+  }
+  .drop-before::before {
+    top: -2px;
+  }
+  .drop-after::after {
+    bottom: -2px;
+  }
+  .row-menu {
+    position: fixed;
+    z-index: 60;
+    width: 240px;
+    max-height: 420px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--surface-container-highest);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+    display: flex;
+    flex-direction: column;
+  }
+  .row-menu > button {
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    text-align: start;
+    color: var(--on-surface);
+  }
+  .row-menu > button:hover {
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  }
+  .row-menu .danger {
+    color: var(--error);
+  }
+  .head {
+    margin: 4px 8px;
+  }
+  .turn,
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 4px 6px;
+  }
+  .turn button,
+  .swatches button {
+    width: 30px;
+    height: 30px;
+    border: 1px solid color-mix(in srgb, var(--on-surface) 12%, transparent);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--on-surface);
+    font-weight: 700;
+  }
+  .turn button.on {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+  .swatches .hl {
+    color: var(--on-surface-variant);
+  }
+</style>

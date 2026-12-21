@@ -1,0 +1,361 @@
+// Spaces (port of data/models/SandboxModels.kt, ui/sandbox/SandboxViewModel.kt and the hub's search
+// and sorting). A space is a row in notion_spaces; its blocks are one nested JSON tree in space_blocks,
+// exactly as backups carry it. Blocks keep every field the phone has, even ones this app doesn't edit.
+import { spacesApi } from "../api";
+import { list, remove, save, uuid, versions } from "./live.svelte";
+import { normalize } from "./journal";
+
+export interface TextFormatSpan {
+  start: number;
+  end: number;
+  type: string; // BOLD | ITALIC | UNDERLINE | STRIKE | HIGHLIGHT | COLOR
+  value?: string;
+}
+export interface GalleryItem {
+  id: string;
+  url: string; // a media url, or "#RRGGBB" for a solid colour
+  title: string;
+  comment: string;
+  timestamp: number;
+}
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  isChecked: boolean;
+}
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  type: string; // Task | Checklist | Image
+  details: string;
+  checklist: ChecklistItem[];
+  imageUrl: string;
+  frequency: string;
+}
+export interface Block {
+  id: string;
+  type: string;
+  content: string;
+  textFormats: TextFormatSpan[];
+  secondaryContent: string;
+  icon: string;
+  url: string;
+  isChecked: boolean;
+  isExpanded: boolean;
+  progress: number;
+  tableData: string[][];
+  colWidths: number[];
+  rowHeights: number[];
+  calendarEvents: Record<string, CalendarEvent[]>;
+  kanbanColumns: unknown[];
+  sketchStrokes: unknown[];
+  children: Block[];
+  galleryItems: GalleryItem[];
+  pinnedTab: string;
+  isLocked: boolean;
+  [other: string]: unknown;
+}
+export interface Space {
+  id: string;
+  title: string;
+  icon: string; // an emoji, or "iconName|#RRGGBB"
+  bannerUrl: string; // "#RRGGBB", a media url, or ""
+  updatedAt: number;
+  isPinned: boolean;
+  tagsJson: string;
+  isPrivate: boolean;
+  isDeleted: boolean;
+  deletedAt: number;
+}
+
+/** The block types this app can show and edit (more come in later rounds). */
+export const EDITABLE = ["TEXT", "HEADING", "BULLET", "TODO", "TOGGLE", "CARD", "GALLERY", "PROGRESS", "SPACE", "TABLE", "CALENDAR"] as const;
+/** Blocks whose text is typed straight into the line. */
+export const TEXT_TYPES = ["TEXT", "HEADING", "HEADING_2", "HEADING_3", "HEADING_4", "BULLET", "NUMBER", "TODO", "QUOTE", "CALLOUT", "TOGGLE"];
+/** Blocks that hold other blocks. */
+export const CONTAINERS = ["TOGGLE", "CARD"];
+export const TRASH_DAYS = 30;
+
+const ZWSP = String.fromCharCode(0x200b);
+
+export function newBlock(type = "TEXT", p: Partial<Block> = {}): Block {
+  return {
+    id: uuid(), type, content: "", textFormats: [], secondaryContent: "", icon: "💡", url: "", isChecked: false,
+    isExpanded: type === "TOGGLE", progress: 0, tableData: type === "TABLE" ? [["", "", ""], ["", "", ""], ["", "", ""]] : [],
+    colWidths: [], rowHeights: [], calendarEvents: {}, kanbanColumns: [], sketchStrokes: [], children: [], galleryItems: [],
+    pinnedTab: "", isLocked: false, ...p,
+  };
+}
+
+/**
+ * A block as read from storage, with every field present. The phone keeps a zero-width space at the
+ * start of typed text; here it's dropped (and the formatting moved back by one) so offsets match.
+ */
+export function normalizeBlock(raw: Partial<Block>): Block {
+  const b = { ...newBlock(raw.type ?? "TEXT"), ...raw } as Block;
+  b.children = (raw.children ?? []).map(normalizeBlock);
+  if (typeof b.content === "string" && b.content.startsWith(ZWSP)) {
+    b.content = b.content.slice(1);
+    b.textFormats = (b.textFormats ?? []).map((f) => ({ ...f, start: Math.max(0, f.start - 1), end: Math.max(0, f.end - 1) })).filter((f) => f.end > f.start);
+  }
+  b.content = (b.content ?? "").replaceAll(ZWSP, "");
+  return b;
+}
+
+// ---- Tree helpers (all return new trees)
+
+export type Path = number[];
+
+/** Every block with its path, depth-first in reading order. */
+export function flatten(blocks: Block[], path: Path = []): { block: Block; path: Path }[] {
+  return blocks.flatMap((b, i) => [{ block: b, path: [...path, i] }, ...flatten(b.children, [...path, i])]);
+}
+export function find(blocks: Block[], id: string): { block: Block; path: Path } | null {
+  return flatten(blocks).find((x) => x.block.id === id) ?? null;
+}
+/** The list holding the block at `path`, and its index there. */
+function locate(blocks: Block[], path: Path): [Block[], number] {
+  let listRef = blocks;
+  for (const i of path.slice(0, -1)) listRef = listRef[i].children;
+  return [listRef, path[path.length - 1]];
+}
+const cloneTree = (blocks: Block[]): Block[] => blocks.map((b) => ({ ...b, children: cloneTree(b.children) }));
+
+export function update(blocks: Block[], id: string, patch: Partial<Block> | ((b: Block) => Block)): Block[] {
+  return blocks.map((b) => {
+    if (b.id === id) return typeof patch === "function" ? patch(b) : { ...b, ...patch };
+    return b.children.length ? { ...b, children: update(b.children, id, patch) } : b;
+  });
+}
+export function removeBlock(blocks: Block[], id: string): Block[] {
+  return blocks.filter((b) => b.id !== id).map((b) => (b.children.length ? { ...b, children: removeBlock(b.children, id) } : b));
+}
+/** Puts `nb` right after the block `afterId` (in the same list), or at the end. */
+export function insertAfter(blocks: Block[], afterId: string | null, nb: Block): Block[] {
+  const tree = cloneTree(blocks);
+  const at = afterId ? find(tree, afterId) : null;
+  if (!at) return [...tree, nb];
+  const [listRef, i] = locate(tree, at.path);
+  listRef.splice(i + 1, 0, nb);
+  return tree;
+}
+/** Puts `nb` as the first child of a toggle or card. */
+export function insertChild(blocks: Block[], parentId: string, nb: Block): Block[] {
+  return update(blocks, parentId, (p) => ({ ...p, children: [nb, ...p.children], isExpanded: true }));
+}
+/** Moves a block one place up or down within its list. */
+export function move(blocks: Block[], id: string, by: number): Block[] {
+  const tree = cloneTree(blocks);
+  const at = find(tree, id);
+  if (!at) return blocks;
+  const [listRef, i] = locate(tree, at.path);
+  const j = i + by;
+  if (j < 0 || j >= listRef.length) return blocks;
+  [listRef[i], listRef[j]] = [listRef[j], listRef[i]];
+  return tree;
+}
+/** Moves a block to sit before `beforeId` (null = end of the top list). */
+export function moveBefore(blocks: Block[], id: string, beforeId: string | null): Block[] {
+  const at = find(blocks, id);
+  if (!at || id === beforeId) return blocks;
+  if (beforeId && find(at.block.children, beforeId)) return blocks; // not into itself
+  let tree = removeBlock(blocks, id);
+  if (!beforeId) return [...tree, at.block];
+  const target = find(tree, beforeId);
+  if (!target) return blocks;
+  tree = cloneTree(tree);
+  const [listRef, i] = locate(tree, target.path);
+  listRef.splice(i, 0, at.block);
+  return tree;
+}
+/** Into the toggle or card just above it (as its last child). */
+export function indent(blocks: Block[], id: string): Block[] {
+  const at = find(blocks, id);
+  if (!at) return blocks;
+  const [listRef, i] = locate(blocks, at.path);
+  const prev = listRef[i - 1];
+  if (!prev || !CONTAINERS.includes(prev.type)) return blocks;
+  return update(removeBlock(blocks, id), prev.id, (p) => ({ ...p, children: [...p.children, at.block], isExpanded: true }));
+}
+/** Out of its toggle or card, to just after it. */
+export function outdent(blocks: Block[], id: string): Block[] {
+  const at = find(blocks, id);
+  if (!at || at.path.length < 2) return blocks;
+  let parent = blocks[at.path[0]];
+  for (const i of at.path.slice(1, -1)) parent = parent.children[i];
+  return insertAfter(removeBlock(blocks, id), parent.id, at.block);
+}
+/** A copy with new ids everywhere (duplicating a block or a whole space). */
+export const reId = (b: Block): Block => ({ ...b, id: uuid(), children: b.children.map(reId) });
+
+// ---- Text formatting spans
+
+/** Spans after text changed from `before` to `after` (the phone's adjustFormats). */
+export function adjustFormats(before: string, after: string, spans: TextFormatSpan[], caret: number): TextFormatSpan[] {
+  const diff = after.length - before.length;
+  if (!diff) return spans;
+  const at = diff > 0 ? caret - diff : caret;
+  return spans
+    .map((f) => {
+      if (f.end <= at) return f;
+      if (at < f.start) return { ...f, start: f.start + diff, end: f.end + diff };
+      return { ...f, end: f.end + diff };
+    })
+    .filter((f) => f.start >= 0 && f.start < f.end);
+}
+/** The spans of text split at `at`: what stays and what moves to the new line. */
+export function splitFormats(spans: TextFormatSpan[], at: number): [TextFormatSpan[], TextFormatSpan[]] {
+  const left = spans.filter((f) => f.start < at).map((f) => ({ ...f, end: Math.min(f.end, at) }));
+  const right = spans.filter((f) => f.end > at).map((f) => ({ ...f, start: Math.max(0, f.start - at), end: f.end - at }));
+  return [left, right];
+}
+/** Adds or removes a style over [start, end). Removing when the whole range already has it. */
+export function toggleFormat(spans: TextFormatSpan[], start: number, end: number, type: string, value?: string): TextFormatSpan[] {
+  if (start >= end) return spans;
+  const same = (f: TextFormatSpan) => f.type === type && (value === undefined || f.value === value);
+  const covered = spans.some((f) => same(f) && f.start <= start && f.end >= end);
+  // Cut the range out of every span of this type (colours replace each other)
+  const cut = spans.flatMap((f) => {
+    if (f.type !== type || f.end <= start || f.start >= end) return [f];
+    return [f.start < start ? { ...f, end: start } : null, f.end > end ? { ...f, start: end } : null].filter(Boolean) as TextFormatSpan[];
+  });
+  return covered ? cut : [...cut, { start, end, type, value: value ?? "" }];
+}
+
+// ---- Spaces
+
+export const tagsOf = (s: Space): string[] => {
+  try {
+    return JSON.parse(s.tagsJson || "[]");
+  } catch {
+    return [];
+  }
+};
+const searchText = (b: Block): string =>
+  [
+    b.content,
+    ...b.tableData.flat().map((c) => parseCell(c).text),
+    ...b.galleryItems.flatMap((g) => [g.title, g.comment]),
+    ...Object.values(b.calendarEvents).flat().flatMap((e) => [e.title, e.details]),
+    ...b.children.map(searchText),
+  ].join(" ");
+/** Titles, and the text inside spaces (never a private space's text); Persian letters match both ways. */
+export function filterSpaces(spaces: Space[], blocksOf: Map<string, Block[]>, query: string, tag: string | null, sort: "LATEST" | "OLDEST" | "TITLE" = "LATEST"): Space[] {
+  const q = normalize(query.trim());
+  const sortFn: Record<string, (a: Space, b: Space) => number> = {
+    LATEST: (a, b) => b.updatedAt - a.updatedAt,
+    OLDEST: (a, b) => a.updatedAt - b.updatedAt,
+    TITLE: (a, b) => (a.title || "Untitled Space").localeCompare(b.title || "Untitled Space", undefined, { sensitivity: "base" }),
+  };
+  return spaces
+    .filter((s) => !tag || tagsOf(s).includes(tag))
+    .filter((s) => !q || normalize(s.title + " " + (s.isPrivate ? "" : (blocksOf.get(s.id) ?? []).map(searchText).join(" "))).includes(q))
+    .sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || sortFn[sort](a, b));
+}
+/** Space ids linked from inside another live space (they're listed under it). */
+export function linkedChildren(spaces: Space[], blocksOf: Map<string, Block[]>): Map<string, string[]> {
+  const live = new Set(spaces.filter((s) => !s.isDeleted).map((s) => s.id));
+  const out = new Map<string, string[]>();
+  for (const s of spaces) {
+    if (s.isDeleted) continue;
+    const kids = flatten(blocksOf.get(s.id) ?? []).filter((x) => x.block.type === "SPACE" && live.has(x.block.url) && x.block.url !== s.id).map((x) => x.block.url);
+    if (kids.length) out.set(s.id, [...new Set(kids)]);
+  }
+  return out;
+}
+export const expired = (s: Space, now = Date.now()) => s.isDeleted && s.deletedAt > 0 && now - s.deletedAt > TRASH_DAYS * 86_400_000;
+
+export const loadSpaces = () => list<Space>("notion_spaces");
+export async function loadBlocks(id: string): Promise<Block[]> {
+  return ((await spacesApi.blocks(id)) as Partial<Block>[]).map(normalizeBlock);
+}
+export async function saveBlocks(id: string, blocks: Block[]) {
+  await spacesApi.setBlocks(id, blocks);
+  versions.bump("space_blocks");
+}
+export const saveSpace = (s: Space) => save<Space>("notion_spaces", { ...s });
+export const touch = (s: Space) => saveSpace({ ...s, updatedAt: Date.now() });
+
+export async function createSpace(p: Partial<Space> = {}, blocks: Block[] = [newBlock()]): Promise<Space> {
+  const s: Space = {
+    id: uuid(), title: "", icon: "📄", bannerUrl: "", updatedAt: Date.now(), isPinned: false, tagsJson: "[]",
+    isPrivate: false, isDeleted: false, deletedAt: 0, ...p,
+  };
+  await saveSpace(s);
+  await saveBlocks(s.id, blocks.length ? blocks : [newBlock()]);
+  return s;
+}
+export async function duplicateSpace(s: Space, blocks: Block[]): Promise<Space> {
+  return createSpace({ title: (s.title.trim() || "Untitled") + " (copy)", icon: s.icon, bannerUrl: s.bannerUrl, tagsJson: s.tagsJson, isPrivate: s.isPrivate }, blocks.map(reId));
+}
+export const trashSpace = (s: Space) => saveSpace({ ...s, isDeleted: true, deletedAt: Date.now() });
+export const restoreSpace = (s: Space) => saveSpace({ ...s, isDeleted: false, deletedAt: 0 });
+export async function deleteForever(s: Space) {
+  await spacesApi.setBlocks(s.id, []);
+  await remove("notion_spaces", { id: s.id });
+}
+/** Removes trash older than 30 days (on opening Spaces, like the phone). */
+export async function cleanTrash(spaces: Space[]) {
+  for (const s of spaces.filter((x) => expired(x))) await deleteForever(s);
+}
+
+// ---- Table cells: stored as JSON ({"text":…,"colorHex":…}), or plain text in older spaces
+
+export interface TableCell {
+  text: string;
+  colorHex?: string | null;
+  isDeleted?: boolean;
+  formats?: TextFormatSpan[];
+}
+export function parseCell(raw: string): TableCell {
+  if (!raw || !raw.trim()) return { text: "" };
+  try {
+    const c = JSON.parse(raw);
+    return typeof c === "object" && c ? { text: c.text ?? "", colorHex: c.colorHex ?? null, isDeleted: !!c.isDeleted, formats: c.formats ?? [] } : { text: raw };
+  } catch {
+    return { text: raw };
+  }
+}
+export const encodeCell = (c: TableCell) =>
+  JSON.stringify({ text: c.text, ...(c.colorHex ? { colorHex: c.colorHex } : {}), ...(c.isDeleted ? { isDeleted: true } : {}), ...(c.formats?.length ? { formats: c.formats } : {}) });
+
+// ---- Progress: {"current":3,"max":43,"unit":"Reals"} (older ones only have progress 0–1)
+
+export interface ProgressMeta {
+  current: number;
+  max: number;
+  unit: string;
+}
+export function progressMeta(b: Block): ProgressMeta {
+  try {
+    if (b.secondaryContent.trim()) {
+      const m = JSON.parse(b.secondaryContent);
+      return { current: Number(m.current ?? 0), max: Number(m.max ?? 100) || 100, unit: m.unit ?? "%" };
+    }
+  } catch {
+    /* fall back */
+  }
+  return { current: b.progress * 100, max: 100, unit: "%" };
+}
+export const withProgress = (b: Block, m: ProgressMeta): Block => ({
+  ...b,
+  progress: m.max > 0 ? Math.min(1, Math.max(0, m.current / m.max)) : 0,
+  secondaryContent: JSON.stringify({ current: m.current, max: m.max, unit: m.unit }),
+});
+
+// ---- Gallery settings
+
+export interface GallerySettings {
+  showDate: boolean;
+  showTitle: boolean;
+  showComment: boolean;
+  showNumbers: boolean;
+}
+export function gallerySettings(b: Block): GallerySettings {
+  const d = { showDate: true, showTitle: true, showComment: true, showNumbers: b.isChecked };
+  try {
+    return b.secondaryContent.trim() ? { ...d, showNumbers: false, ...JSON.parse(b.secondaryContent) } : d;
+  } catch {
+    return d;
+  }
+}

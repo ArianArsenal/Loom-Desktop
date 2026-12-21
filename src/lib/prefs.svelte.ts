@@ -49,3 +49,5 @@ class Prefs {
 
 export const prefs = new Prefs("prefs");
 export const laptop = new Prefs("laptop");
+/** The phone's layout (space template) store: custom layouts and which built-in ones are hidden. */
+export const templates = new Prefs("templates");
