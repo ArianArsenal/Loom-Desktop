@@ -213,6 +213,27 @@ pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<Imp
 }
 
 /// Keeps the newest safety copies (written before an import replaces everything).
+/// Deletes every log, task, entry, space and setting (built-in foods and the laptop's own window
+/// settings stay) and the copied photos. The caller writes a safety copy first.
+pub fn erase_all(conn: &mut Connection, media_dir: &Path) -> Result<(), String> {
+    let tx = conn.transaction().map_err(e)?;
+    for (_, table) in LISTS.iter().chain(LATE_LISTS) {
+        let sql = if *table == "food_items" { "DELETE FROM food_items WHERE isUserCreated = 1".into() } else { format!("DELETE FROM `{table}`") };
+        tx.execute(&sql, []).map_err(e)?;
+    }
+    tx.execute_batch("DELETE FROM notion_spaces; DELETE FROM space_blocks; DELETE FROM prefs WHERE store IN ('prefs', 'templates', 'reminders');")
+        .map_err(e)?;
+    tx.commit().map_err(e)?;
+    if let Ok(dir) = fs::read_dir(media_dir) {
+        for f in dir.flatten() {
+            if is_media_name(&f.file_name().to_string_lossy()) {
+                let _ = fs::remove_file(f.path());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn write_safety_copy(conn: &Connection, media_dir: &Path, dir: &Path, label: &str) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(e)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(e)?.as_millis();
@@ -250,6 +271,39 @@ mod tests {
                 "orderIndex": 0, "archived": false, "createdAt": 1}],
             "habitChecks": [{"habitId": 1, "dateId": "2026-12-12"}]
         })
+    }
+
+    #[test]
+    fn erase_removes_everything_but_built_in_foods_and_window_settings() {
+        let dir = std::env::temp_dir().join(format!("loom-erase-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db")).unwrap();
+        let src = dir.join("in.zip");
+        {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&src).unwrap());
+            let o = zip::write::SimpleFileOptions::default();
+            zip.start_file("backup.json", o).unwrap();
+            zip.write_all(backup_json().to_string().as_bytes()).unwrap();
+            zip.start_file("media/media_1.jpg", o).unwrap();
+            zip.write_all(b"jpg").unwrap();
+            zip.finish().unwrap();
+        }
+        let media = dir.join("media");
+        import(&mut conn, &media, &src).unwrap();
+        db::set_pref(&conn, "laptop", "sidebar_collapsed", "bool", Some("true")).unwrap();
+        erase_all(&mut conn, &media).unwrap();
+        let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        for t in ["daily_records", "tasks", "habits", "habit_checks", "workout_presets", "notion_spaces"] {
+            assert_eq!(count(&format!("SELECT count(*) FROM {t}")), 0, "{t}");
+        }
+        assert_eq!(count("SELECT count(*) FROM food_items WHERE isUserCreated = 1"), 0);
+        assert!(count("SELECT count(*) FROM food_items") > 7000);
+        assert_eq!(count("SELECT count(*) FROM prefs WHERE store = 'prefs'"), 0);
+        assert_eq!(count("SELECT count(*) FROM prefs WHERE store = 'laptop'"), 1);
+        assert!(!media.join("media_1.jpg").exists());
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

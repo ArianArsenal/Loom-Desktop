@@ -45,5 +45,5 @@ Skincare routines done / Supplements taken. Deleting a habit also removes its `h
 ## 4. Laptop-only settings
 
 The laptop keeps window/layout settings (sidebar folded, open skincare dropdowns, start with Windows,
-Calendar week view, Trends period) in
+Calendar week view, Trends period, weekly backup folder and last run) in
 its own `laptop` store. They're never written into backups, so the phone never sees them.

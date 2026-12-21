@@ -1,3 +1,4 @@
+pub mod autobackup;
 pub mod backup;
 pub mod cli;
 pub mod db;
@@ -86,6 +87,29 @@ fn backup_import(app: State<App>, path: String) -> Res<String> {
         .map_err(|err| format!("Couldn't save a safety copy, nothing was changed: {err}"))?;
     let r = backup::import(&mut conn, &app.media_dir, &PathBuf::from(path))?;
     Ok(format!("Imported {} items and {} media files", r.rows, r.media))
+}
+
+/// Weekly backup, right now (also used when it's switched on). Returns where the ZIP went.
+#[tauri::command]
+fn auto_backup_now(app: State<App>) -> Res<String> {
+    let conn = lock(&app);
+    autobackup::run(&conn, &app.media_dir).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Erases everything after saving a safety copy (nothing is erased if that fails).
+#[tauri::command]
+fn erase_all(app: State<App>) -> Res<String> {
+    let mut conn = lock(&app);
+    backup::write_safety_copy(&conn, &app.media_dir, &app.backups_dir, "pre-erase")
+        .map_err(|err| format!("Couldn't save a safety copy, nothing was erased: {err}"))?;
+    backup::erase_all(&mut conn, &app.media_dir)?;
+    Ok(app.backups_dir.to_string_lossy().into_owned())
+}
+
+/// Where Loom keeps its data on this computer (Settings ▸ About).
+#[tauri::command]
+fn data_folder() -> String {
+    paths::data_dir().to_string_lossy().into_owned()
 }
 
 /// Where a phone media url (file:///…/files/media_x) lives on this computer, or None.
@@ -195,6 +219,20 @@ pub fn run() {
             // Photos are shown straight from the media folder (wherever the data folder is)
             app.asset_protocol_scope().allow_directory(&media_dir, false)?;
             app.manage(App { db: Mutex::new(conn), media_dir, backups_dir: dir.join("backups") });
+            // Weekly automatic backup: checked a minute after start, then every six hours
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                let state = handle.state::<App>();
+                let ran = {
+                    let conn = lock(&state);
+                    autobackup::due(&conn).then(|| autobackup::run(&conn, &state.media_dir).is_ok())
+                };
+                if let Some(ok) = ran {
+                    let _ = handle.emit("loom://autobackup", ok);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+            });
             if std::env::args().any(|a| a == "--fullscreen") {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.set_fullscreen(true);
@@ -222,6 +260,9 @@ pub fn run() {
             backup_import,
             media_path,
             media_add,
+            auto_backup_now,
+            erase_all,
+            data_folder,
             media_add_bytes,
             startup_page,
             is_installed,
