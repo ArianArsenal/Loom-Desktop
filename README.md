@@ -9,6 +9,7 @@ in a light window that shares its data with the Loom Android app.
 ![Version](https://img.shields.io/badge/version-0.1.0-6B8E76)
 ![Offline](https://img.shields.io/badge/works-offline-555)
 ![Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20Svelte-24C8DB?logo=tauri&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
 </div>
 
@@ -145,3 +146,12 @@ npm run tauri build    # installer in src-tauri/target/release/bundle/nsis
 
 The README pictures come from made-up demo data:
 `npx wdio run e2e/wdio.conf.ts --spec e2e/readme/readme.e2e.ts` saves them to `docs/screenshots/`.
+
+## Credits and licence
+
+Loom is released under the [MIT licence](LICENSE), including its ambient sounds and the Persian food
+database, which were made for Loom.
+
+The hand-drawn space icons come from [Doodle icons](https://khushmeen.gumroad.com/l/doodleicons) by
+Khushmeen, which is free for personal and commercial use with no attribution required. Thank you! They
+keep their own terms and aren't covered by Loom's MIT licence.
