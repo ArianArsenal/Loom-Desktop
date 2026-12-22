@@ -59,7 +59,15 @@ class Updates {
       this.available = u ? { version: u.version, notes: u.body ?? "", date: u.date ?? "" } : null;
       await laptop.set(LAST, "long", Date.now());
     } catch (e) {
-      this.error = /fetch|network|connect|dns|timed? ?out/i.test(String(e)) ? "Couldn't reach GitHub. Check your internet connection." : `Couldn't check for updates: ${e}`;
+      const msg = String(e);
+      if (/valid release JSON|platform .* was not found|fallback platforms/i.test(msg)) {
+        // GitHub answered, but its latest release has no update for this computer: nothing newer to install
+        this.#update = null;
+        this.available = null;
+        await laptop.set(LAST, "long", Date.now());
+      } else {
+        this.error = /error sending request|dns|connect|timed? ?out|network/i.test(msg) ? "Couldn't reach GitHub. Check your internet connection." : `Couldn't check for updates: ${msg}`;
+      }
     } finally {
       this.checking = false;
     }
