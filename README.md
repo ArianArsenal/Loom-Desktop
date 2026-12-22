@@ -1,12 +1,13 @@
 <div align="center">
 
-# Loom for Windows
+# Loom for Windows and Mac
 
 **Your day, on your computer.** Tasks, habits, health, a diary and pages for everything else,<br>
 in a light window that shares its data with the Loom Android app.
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.1.0-6B8E76)
+![macOS](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
+![Version](https://img.shields.io/badge/version-0.2.0-6B8E76)
 ![Offline](https://img.shields.io/badge/works-offline-555)
 ![Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20Svelte-24C8DB?logo=tauri&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -26,6 +27,7 @@ in a light window that shares its data with the Loom Android app.
 - **Light.** About 130 MB of memory with a page open and close to 0% CPU when idle; it gives memory back
   while minimized. Pages open in under 130 ms.
 - **The `loom` command.** Add a task or log water from any terminal without opening the window.
+- **Windows and Mac.** One universal Mac app runs on Apple Silicon and Intel.
 
 *The screenshots use made-up demo data.*
 
@@ -100,13 +102,33 @@ and erasing everything.
 
 ## Install
 
-1. Download `Loom_0.1.0_x64-setup.exe` from the [latest release](../../releases/latest).
-2. Run it. It installs for your user only (no admin) and adds Start-menu and desktop shortcuts and the
-   `loom` command.
-3. To bring your phone's data over: on the phone, **Settings ▸ Export data**; on the computer,
-   **Settings ▸ Backup & restore ▸ Import data** and pick the ZIP.
+Download from the [latest release](../../releases/latest).
 
-To update, run a newer setup over the old one. Uninstalling keeps your data.
+### Windows 10 or 11
+1. Download `Loom_<version>_x64-setup.exe` and run it.
+2. Windows may say **"Windows protected your PC"**, because the app isn't signed with a paid certificate.
+   Click **More info ▸ Run anyway**.
+3. It installs for your user only (no admin) and adds Start-menu and desktop shortcuts and the `loom`
+   command. Loom then starts with Windows, minimized; turn that off in **Settings ▸ Startup**.
+
+To update, run a newer setup over the old one. To uninstall: **Settings ▸ Apps ▸ Installed apps ▸ Loom**.
+
+### Mac (macOS 13 Ventura or newer, Apple Silicon or Intel)
+1. Download `Loom_<version>_universal.dmg`, open it and drag **Loom** into **Applications**.
+2. Loom isn't signed with a paid Apple Developer account, so macOS blocks it the first time (often saying
+   it's "damaged"; it isn't). Open **Terminal** and run once:
+   ```
+   xattr -dr com.apple.quarantine /Applications/Loom.app
+   ```
+   Then open Loom from Applications as usual. (On some Macs, **System Settings ▸ Privacy & Security ▸
+   Open Anyway** works too, right after the first blocked attempt.)
+3. For the `loom` command: **Settings ▸ Terminal ▸ Install** (asks for your Mac password once).
+
+To update, drag a newer Loom into Applications and replace the old one. To uninstall, move Loom to the Bin.
+
+### Bring your phone's data over
+On the phone, **Settings ▸ Export data**; on the computer, **Settings ▸ Backup & restore ▸ Import data**
+and pick the ZIP. Uninstalling Loom keeps your data.
 
 ## The `loom` command
 
@@ -127,7 +149,7 @@ To update, run a newer setup over the old one. Uninstalling keeps your data.
 
 | | |
 |---|---|
-| Folder | `%APPDATA%\com.arian.loom`: `loom.db`, `media\` (photos and files), `backups\` (safety copies) |
+| Folder | Windows: `%APPDATA%\com.arian.loom` · Mac: `~/Library/Application Support/com.arian.loom`. It holds `loom.db`, `media` (photos and files) and `backups` (safety copies). |
 | Backups | The phone's own format: a ZIP with `backup.json` and `media/`. Before an import or an erase, Loom saves a safety copy and keeps the last five. |
 | Schema | Generated from the Android app's Room schema (v40): `python tools/gen_schema.py <Loom>/app/schemas/com.example.loom.data.local.AppDatabase/40.json` |
 
@@ -141,8 +163,13 @@ npm install
 npm run tauri dev      # app with hot reload
 cd src-tauri && cargo test
 npm test               # unit, Rust and end-to-end tests (real app, throwaway data folder)
-npm run tauri build    # installer in src-tauri/target/release/bundle/nsis
+npm run tauri build    # Windows installer in src-tauri/target/release/bundle/nsis
+npm run tauri build -- --target universal-apple-darwin   # on a Mac: the universal .dmg
 ```
+
+GitHub builds both on every version tag (`.github/workflows/release.yml`): push `vX.Y.Z` and the
+Windows installer and Mac app are attached to that release. The end-to-end tests run on Windows only
+(Tauri's WebDriver doesn't support macOS yet).
 
 The README pictures come from made-up demo data:
 `npx wdio run e2e/wdio.conf.ts --spec e2e/readme/readme.e2e.ts` saves them to `docs/screenshots/`.
@@ -154,4 +181,5 @@ database, which were made for Loom.
 
 The hand-drawn space icons come from [Doodle icons](https://khushmeen.gumroad.com/l/doodleicons) by
 Khushmeen, which is free for personal and commercial use with no attribution required. Thank you! They
-keep their own terms and aren't covered by Loom's MIT licence.
+keep their own terms and aren't covered by Loom's MIT licence. The block icons in Spaces' menus are from
+[Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0).
