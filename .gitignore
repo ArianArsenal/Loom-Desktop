@@ -14,3 +14,8 @@ vite.config.ts.timestamp-*
 /e2e/screens
 /e2e/.data
 /src-tauri/binaries
+
+# Written by the real-data test from your own backup: never commit
+e2e/.data-roundtrip.zip
+e2e/.data*/
+e2e/.shots/
