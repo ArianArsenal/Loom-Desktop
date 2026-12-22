@@ -1,6 +1,7 @@
 <script lang="ts">
   // One journal entry (the phone's NoteEditor): its day, mood, feelings, the day's facts, tag, title and
   // text / checklist / photo blocks. Saves itself half a second after each change, and when it closes.
+  import { lock } from "$lib/security/lock.svelte";
   import { autosize } from "$lib/ui/autosize";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { onDestroy, tick, untrack } from "svelte";
@@ -38,6 +39,9 @@
   } = $props();
 
   const sealed = untrack(() => isSealed(entry));
+  // A private entry waits for the in-app password (Settings ▸ Privacy) before it shows
+  const wasPrivate = untrack(() => entry.isPrivate && !!entry.id);
+  const hidden = $derived(wasPrivate && !lock.isOpen(entry.id));
   // The draft being edited; text blocks always end with an empty one to type into
   const startBlocks = untrack(() => {
     let b: NoteBlock[] = [];
@@ -243,6 +247,10 @@
   {#if sealed}
     <header class="bar"><h2 class="spacer">{entryDateLabel(note.dateId)}</h2></header>
     <p class="muted locked">🔒 This private entry was locked on your phone with a key that never leaves it, so it can't be opened on this computer. Open it on your phone.</p>
+  {:else if hidden}
+    <header class="bar"><h2 class="spacer">{entryDateLabel(note.dateId)}</h2></header>
+    <p class="muted locked">🔒 This entry is private.</p>
+    <button class="btn" onclick={() => lock.require("This diary entry is private.", entry.id)}>Unlock</button>
   {:else}
     <header class="bar">
       <label class="day">
@@ -254,7 +262,10 @@
       <button class="icon-btn" title="Add photo" aria-label="Add photo" onclick={addPhoto}><Icon name="image" size={20} /></button>
       <button class="icon-btn" title="Checklist item" aria-label="Checklist item" onmousedown={(e) => e.preventDefault()} onclick={toggleChecklist}><Icon name="checklist" size={20} /></button>
       <button class={["icon-btn", { on: note.isPinned }]} title={note.isPinned ? "Unpin" : "Pin"} aria-label={note.isPinned ? "Unpin" : "Pin"} aria-pressed={note.isPinned} onclick={() => (note.isPinned = !note.isPinned)}><Icon name="pin" size={20} /></button>
-      <button class={["icon-btn", { on: note.isPrivate }]} title={note.isPrivate ? "Make not private" : "Make private"} aria-label={note.isPrivate ? "Make not private" : "Make private"} aria-pressed={note.isPrivate} onclick={() => (note.isPrivate = !note.isPrivate)}><Icon name="lock" size={20} /></button>
+      <button class={["icon-btn", { on: note.isPrivate }]} title={note.isPrivate ? "Make not private" : "Make private"} aria-label={note.isPrivate ? "Make not private" : "Make private"} aria-pressed={note.isPrivate} onclick={() => {
+        note.isPrivate = !note.isPrivate;
+        if (note.isPrivate && note.id) lock.allow(note.id); // stays open for you until Loom closes
+      }}><Icon name="lock" size={20} /></button>
       <button class={["icon-btn", "fav", { on: note.isFavorite }]} title={note.isFavorite ? "Remove favourite" : "Favourite"} aria-label={note.isFavorite ? "Remove favourite" : "Favourite"} aria-pressed={note.isFavorite} onclick={() => (note.isFavorite = !note.isFavorite)}><Icon name={note.isFavorite ? "favorite" : "favoriteBorder"} size={20} /></button>
       {#if note.id}<button class="icon-btn" title="Delete entry" aria-label="Delete entry" onclick={async () => {
             deleted = true;

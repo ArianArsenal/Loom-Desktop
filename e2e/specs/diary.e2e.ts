@@ -191,6 +191,26 @@ describe("Diary", () => {
     expect((await rows("diary_notes", { eq: { id: 3 } }))[0].blocksJson).toBe("enc1:abc");
   });
 
+  it("asks for the in-app password before a private entry opens", async () => {
+    await browser.execute(async () => {
+      const l = (window as any).__loomLock;
+      await l.setPassword("1234");
+      l.lockNow();
+    });
+    await $(`section[aria-label="Entries"] button[aria-label^="${label(dayOffset(-3))}"]`).click();
+    const d = $('dialog[open]');
+    await expect(d).toHaveText(expect.stringContaining("Enter your password"));
+    await expect(editor().$("textarea")).not.toBeExisting();
+    await expect(editor()).toHaveText(expect.stringContaining("This entry is private."));
+    await d.$('input[aria-label="Password"]').setValue("0000");
+    await browser.keys("Enter");
+    await expect(d).toHaveText(expect.stringContaining("Wrong password."));
+    await d.$('input[aria-label="Password"]').setValue("1234");
+    await browser.keys("Enter");
+    await expect(editor().$("textarea")).toHaveValue("Secret plans");
+    await browser.execute(() => (window as any).__loomLock.removePassword());
+  });
+
   it("deletes an entry with Undo", async () => {
     await btn(listing(), "Today").click();
     await editor().$('button[aria-label="Delete entry"]').click();

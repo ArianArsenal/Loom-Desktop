@@ -250,13 +250,15 @@ export function timelineMeta(b: Block): TimelineMeta {
     return base;
   }
 }
-export function dayLabels(s: TimelineSettings): string[] {
+/** The row labels; `liveLabel` writes a LIVE day in the block's own calendar (default: the phone's English). */
+export function dayLabels(s: TimelineSettings, liveLabel?: (d: Date) => string): string[] {
   if (s.mode === "TEMPLATE") return [1, 2, 3, 4, 5, 6, 7].map((i) => `Day ${i}`);
   if (s.mode === "CUSTOM") return [...s.customDays, ...Array(7).fill("")].slice(0, 7);
   if (s.mode === "LIVE") {
     return [0, 1, 2, 3, 4, 5, 6].map((i) => {
       const d = new Date(s.liveStartDateMillis);
       d.setDate(d.getDate() + i);
+      if (liveLabel) return liveLabel(d);
       return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} (${d.toLocaleDateString("en-US", { weekday: "short" })})`;
     });
   }

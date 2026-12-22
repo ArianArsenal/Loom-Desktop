@@ -14,6 +14,9 @@
   import SnackbarHost from "$lib/ui/SnackbarHost.svelte";
   import { isMac } from "$lib/platform";
   import { updates } from "$lib/updates.svelte";
+  import { lock } from "$lib/security/lock.svelte";
+  import LockScreen from "$lib/security/LockScreen.svelte";
+  import UnlockDialog from "$lib/security/UnlockDialog.svelte";
 
   let { children } = $props();
 
@@ -29,6 +32,7 @@
   // Under the end-to-end tests: hand the test runner the app's clock and stores
   invoke<boolean>("test_mode").then((on) => {
     if (on) (window as any).__loom = { clock, prefs, versions, goto };
+    if (on) (window as any).__loomLock = lock;
   });
   Promise.all([prefs.load(), laptop.load()]).then(() => {
     clock.start();
@@ -122,11 +126,15 @@
     </a>
   </nav>
   <main>
-    {#if ready}
+    {#if ready && !(lock.onStart && !lock.unlocked)}
       {@render children()}
     {/if}
   </main>
 </div>
+{#if ready && lock.onStart && !lock.unlocked}
+  <LockScreen />
+{/if}
+<UnlockDialog />
 <SnackbarHost />
 
 <style>

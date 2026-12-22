@@ -8,7 +8,7 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const type = $derived(block.secondaryContent || "BAR");
   const points = $derived(parseChart(block.content));
   const PALETTE = ["#2196F3", "#4CAF50", "#FF9800", "#E91E63", "#9C27B0", "#00BCD4", "#FFC107", "#795548", "#607D8B", "#F44336"];

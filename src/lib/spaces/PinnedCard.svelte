@@ -1,6 +1,7 @@
 <script lang="ts">
   // A Space card pinned to Home or Health: its title and lines, editable right here (tick a to-do, add a
   // line), saved back into its space; locked cards are read-only. "Open in Spaces" goes to the space.
+  import { goto } from "$app/navigation";
   import { untrack } from "svelte";
   import { loadBlocks, saveBlocks, saveSpace, update, type Block } from "../data/spaces";
   import Card from "../ui/Card.svelte";
@@ -23,6 +24,9 @@
         }, 400);
       }),
   );
+  editor.spaceId = untrack(() => pin.space.id);
+  editor.openSpace = (sid) => goto(`/spaces?id=${sid}`);
+  editor.openCanvas = (cid) => cid && goto(`/spaces?id=${pin.space.id}&canvas=${cid}`);
   // Changed in Spaces (or another copy of this card): show the new lines unless one is being typed in
   $effect(() => {
     const kids = pin.card.children;

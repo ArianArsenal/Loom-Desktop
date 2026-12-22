@@ -4,6 +4,7 @@
 import { spacesApi } from "../api";
 import { list, remove, save, uuid, versions } from "./live.svelte";
 import { normalize } from "./journal";
+import { isJalali } from "../dates.svelte";
 
 export interface TextFormatSpan {
   start: number;
@@ -53,6 +54,8 @@ export interface Block {
   galleryItems: GalleryItem[];
   pinnedTab: string;
   isLocked: boolean;
+  /** Date blocks: their own calendar, whatever Settings says (laptop only for now; absent = follow Settings) */
+  dateSystem?: "JALALI" | "GREGORIAN";
   [other: string]: unknown;
 }
 export interface Space {
@@ -74,6 +77,10 @@ export const TEXT_TYPES = ["TEXT", "HEADING", "HEADING_2", "HEADING_3", "HEADING
 /** Blocks that hold other blocks. */
 export const CONTAINERS = ["TOGGLE", "CARD"];
 export const TRASH_DAYS = 30;
+/** Blocks that show dates: each keeps its own Jalali or Gregorian choice. */
+export const DATE_BLOCKS = ["CALENDAR", "COUNTDOWN", "TIMELINE", "GALLERY", "DATABASE"];
+/** Whether a date block shows Jalali dates (its own choice, or Settings for blocks made before it had one). */
+export const jalaliOf = (b: Pick<Block, "dateSystem">) => (b.dateSystem ? b.dateSystem === "JALALI" : isJalali());
 
 const ZWSP = String.fromCharCode(0x200b);
 
@@ -82,7 +89,7 @@ export function newBlock(type = "TEXT", p: Partial<Block> = {}): Block {
     id: uuid(), type, content: "", textFormats: [], secondaryContent: "", icon: "💡", url: "", isChecked: false,
     isExpanded: type === "TOGGLE", progress: 0, tableData: type === "TABLE" ? [["", "", ""], ["", "", ""], ["", "", ""]] : [],
     colWidths: [], rowHeights: [], calendarEvents: {}, kanbanColumns: [], sketchStrokes: [], children: [], galleryItems: [],
-    pinnedTab: "", isLocked: false, ...p,
+    pinnedTab: "", isLocked: false, ...(DATE_BLOCKS.includes(type) ? { dateSystem: isJalali() ? "JALALI" : "GREGORIAN" } : {}), ...p,
   };
 }
 

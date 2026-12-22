@@ -1,6 +1,7 @@
 <script lang="ts">
   // A link to another space (its id in url): a card that opens it, or "Link a Space" to pick or create
   // one. A deleted or missing target says so and can be changed.
+  import { normalize } from "../../data/journal";
   import type { Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
   import { useEditor } from "../editorState.svelte";
@@ -8,11 +9,12 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
+  const locked = $derived(ed.isReadOnly(block.id));
   const target = $derived(block.url ? ed.spaces.find((s) => s.id === block.url && !s.isDeleted) : undefined);
   const choices = $derived(ed.spaces.filter((s) => !s.isDeleted && s.id !== ed.spaceId));
   let pickOpen = $state(false);
   let q = $state("");
-  const shown = $derived(choices.filter((s) => (s.title || "Untitled").toLowerCase().includes(q.trim().toLowerCase())));
+  const shown = $derived(choices.filter((s) => normalize(s.title || "Untitled").includes(normalize(q.trim()))));
   async function createNew() {
     pickOpen = false;
     const s = await ed.createLinkedSpace();
@@ -21,7 +23,7 @@
 </script>
 
 {#if !block.url}
-  <button type="button" class="link empty" disabled={ed.readOnly} onclick={() => ((q = ""), (pickOpen = true))}>
+  <button type="button" class="link empty" disabled={locked} onclick={() => ((q = ""), (pickOpen = true))}>
     <span aria-hidden="true">↗</span> Select or Create a Space to Link
   </button>
 {:else if target}
@@ -31,12 +33,12 @@
       <b dir="auto">{target.title || "Untitled"}</b>
       <span class="go" aria-hidden="true">›</span>
     </button>
-    {#if !ed.readOnly && !block.isLocked}<button type="button" class="btn text small-btn" onclick={() => ed.update(block.id, { url: "" })}>Change</button>{/if}
+    {#if !locked}<button type="button" class="btn text small-btn" onclick={() => ed.update(block.id, { url: "" })}>Change</button>{/if}
   </div>
 {:else}
   <div class="link-row">
     <span class="link missing">Space not found or deleted.</span>
-    {#if !ed.readOnly}<button type="button" class="btn text small-btn" onclick={() => ed.update(block.id, { url: "" })}>Change Space</button>{/if}
+    {#if !locked}<button type="button" class="btn text small-btn" onclick={() => ed.update(block.id, { url: "" })}>Change Space</button>{/if}
   </div>
 {/if}
 

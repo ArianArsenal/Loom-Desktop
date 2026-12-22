@@ -26,6 +26,7 @@
   import { sideScroll } from "$lib/ui/sideScroll";
   import { snackbar } from "$lib/ui/snackbar.svelte";
   import { saveLayout } from "$lib/spaces/layouts";
+  import { lock } from "$lib/security/lock.svelte";
 
   // ---- All spaces and their blocks (for search and the nesting of linked spaces)
   let spaces = $state<Space[]>([]);
@@ -61,9 +62,8 @@
   const filtering = $derived(!!query.trim() || !!tagFilter);
   const shown = $derived(filterSpaces(live, blocksOf, query, tagFilter, sort));
   const children = $derived(linkedChildren(spaces, blocksOf));
-  const childIds = $derived(new Set([...children.values()].flat()));
-  // Without a search, spaces linked from another one are listed under it
-  const roots = $derived(filtering ? shown : shown.filter((s) => !childIds.has(s.id)));
+  // Every space is listed on its own; spaces linked from another one are also shown under it
+  const roots = $derived(shown);
   const usedTags = $derived([...new Set(live.flatMap(tagsOf))]);
   const tagColor = (name: string) => tags.find((t) => t.name === name && /^#[0-9a-f]{6}$/i.test(t.colorHex))?.colorHex ?? "var(--primary)";
   let expanded = $state<Record<string, boolean>>({});
@@ -84,8 +84,22 @@
     const s = spaces.find((x) => x.id === p.id);
     if (s) await saveSpace({ ...s, updatedAt: Date.now() });
   }
+  /** Private spaces ask for the password first; false when that's cancelled */
+  async function mayOpen(id: string): Promise<boolean> {
+    const s = spaces.find((x) => x.id === id) ?? (await loadSpaces()).find((x) => x.id === id);
+    if (!s?.isPrivate) return true;
+    return lock.require(`“${s.title || "Untitled"}” is a private space.`, id);
+  }
+  /** Where to land when nothing is asked for: the first space that doesn't need the password */
+  const firstOpen = () => roots.find((s) => !s.isPrivate || lock.isOpen(s.id))?.id ?? null;
   async function open(id: string | null) {
     await flush();
+    if (id && !(await mayOpen(id))) {
+      // Cancelled: back to the space that was open, or the first one that isn't locked
+      const back = openId && openId !== id && spaces.some((s) => s.id === openId) ? openId : firstOpen();
+      goto(back ? `/spaces?id=${back}` : "/spaces", { replaceState: true });
+      return;
+    }
     openId = id;
     if (!id) return void (editor = null);
     const blocks = await loadBlocks(id);
@@ -97,6 +111,21 @@
     });
     e.spaceId = id;
     e.openSpace = (sid) => goto(`/spaces?id=${sid}`);
+    e.openCanvas = (cid) => goto(cid ? `/spaces?id=${id}&canvas=${cid}` : `/spaces?id=${id}`);
+    // The title, icon, cover and tags are part of the page's Undo too
+    e.pageState = {
+      get: () => {
+        const s = spaces.find((x) => x.id === id);
+        return s ? { title: s.title, icon: s.icon, bannerUrl: s.bannerUrl, tagsJson: s.tagsJson } : null;
+      },
+      set: (v) => {
+        const s = spaces.find((x) => x.id === id);
+        if (s && v) {
+          Object.assign(s, v);
+          saveSpace({ ...s, ...(v as Partial<Space>) });
+        }
+      },
+    };
     e.createLinkedSpace = async () => {
       const s = await createSpace({ title: "" });
       return s;
@@ -114,10 +143,25 @@
     const want = page.url.searchParams.get("id");
     untrack(() => {
       // A space just made may not be in the list yet: it opens all the same and shows once the list catches up
-      const target = want ?? (openId && spaces.some((s) => s.id === openId) ? openId : (roots[0]?.id ?? null));
-      if (target !== openId || !editor) open(target);
+      const target = want ?? (openId && spaces.some((s) => s.id === openId) ? openId : firstOpen());
+      if (target !== openId || !editor) open(target).then(() => editor && (editor.canvas = page.url.searchParams.get("canvas")));
+      else if (editor) editor.canvas = page.url.searchParams.get("canvas");
     });
   });
+  // "Lock now" (or the password just set) closes a private space that's open
+  $effect(() => {
+    if (!space?.isPrivate || lock.isOpen(space.id)) return;
+    untrack(async () => {
+      await flush();
+      openId = null;
+      editor = null;
+      const next = firstOpen();
+      goto(next ? `/spaces?id=${next}` : "/spaces", { replaceState: true });
+    });
+  });
+  // A timeline event's canvas, shown in place of the space
+  const canvasCard = $derived(editor?.canvas ? editor.get(editor.canvas) : null);
+  const canvasParent = $derived(editor?.canvas && canvasCard ? editor.parentOf(editor.canvas) : null);
   onDestroy(() => {
     flush();
   });
@@ -126,12 +170,30 @@
     if (!space) return;
     await saveSpace({ ...space, ...p, ...(quiet ? {} : { updatedAt: Date.now() }) });
   }
+  /** A change to the title, icon, cover or tags: one step in the page's Undo */
+  function patchPage(p: Partial<Space>, group = "") {
+    if (!space || !editor) return;
+    editor.pageChanged(editor.pageState?.get(), group);
+    patchSpace(p, true);
+  }
   let titleTimer: ReturnType<typeof setTimeout> | undefined;
   function setTitle(t: string) {
     if (!space) return;
+    editor?.pageChanged({ title: space.title, icon: space.icon, bannerUrl: space.bannerUrl, tagsJson: space.tagsJson }, "title");
     space.title = t;
     clearTimeout(titleTimer);
     titleTimer = setTimeout(() => patchSpace({ title: t }), 400);
+  }
+
+  // ---- Private: asks for the in-app password to open (set in Settings ▸ Privacy)
+  let needPassword = $state(false);
+  function togglePrivate() {
+    if (!space) return;
+    if (space.isPrivate) return patchSpace({ isPrivate: false }, true);
+    if (!lock.hasPassword) return void (needPassword = true);
+    lock.allow(space.id); // stays open for you until Loom closes
+    patchSpace({ isPrivate: true }, true);
+    snackbar.show("Private: it asks for your password next time Loom opens");
   }
 
   // ---- New, duplicate, trash
@@ -177,7 +239,7 @@
     snackbar.show("Markdown added to the page");
   }
   function setTags(next: string[]) {
-    patchSpace({ tagsJson: JSON.stringify(next) }, true);
+    patchPage({ tagsJson: JSON.stringify(next) });
   }
   const relTime = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 </script>
@@ -263,15 +325,27 @@
   </section>
 
   {#if space && editor}
-    <section class="card page" aria-label="Space">
-      <SpaceCover banner={space.bannerUrl} onchange={(b) => patchSpace({ bannerUrl: b }, true)} />
+    <section class="card page" aria-label="Space" data-space-page>
+      {#if canvasCard}
+        <div class="canvas-bar">
+          <button class="btn text tiny" onclick={() => editor!.openCanvas(null)}>← Back</button>
+          <span class="crumbs small muted" dir="auto">{space.title || "Untitled"} ▸ {canvasParent?.content || "Timeline"} ▸ {canvasCard.content || "Event"}</span>
+          <span class="spacer"></span>
+          <button class="icon-btn" aria-label="Undo" title="Undo" disabled={!editor.canUndo} onclick={() => editor!.undo()}><Icon name="undo" size={20} /></button>
+          <button class="icon-btn flip" aria-label="Redo" title="Redo" disabled={!editor.canRedo} onclick={() => editor!.redo()}><Icon name="undo" size={20} /></button>
+        </div>
+        <input class="title" placeholder="Event" aria-label="Event title" value={canvasCard.content} dir="auto" readonly={editor.isReadOnly(canvasCard.id)}
+          oninput={(e) => editor!.update(canvasCard.id, { content: e.currentTarget.value }, `canvas-title:${canvasCard.id}`)} />
+        <p class="small muted canvas-note">This event's canvas: only reachable from its timeline.</p>
+      {:else}
+      <SpaceCover banner={space.bannerUrl} onchange={(b) => patchPage({ bannerUrl: b })} />
       <div class="page-head">
         <button class="icon-pick" aria-label="Change icon" title="Change icon" onclick={() => (iconOpen = true)}><SpaceIcon icon={space.icon} size={44} /></button>
         <div class="tools">
           <button class="icon-btn" aria-label="Undo" title="Undo" disabled={!editor.canUndo} onclick={() => editor!.undo()}><Icon name="undo" size={20} /></button>
           <button class="icon-btn flip" aria-label="Redo" title="Redo" disabled={!editor.canRedo} onclick={() => editor!.redo()}><Icon name="undo" size={20} /></button>
           <button class={["icon-btn", { on: space.isPinned }]} aria-label={space.isPinned ? "Unpin" : "Pin"} aria-pressed={space.isPinned} title={space.isPinned ? "Unpin" : "Pin to the top"} onclick={() => patchSpace({ isPinned: !space.isPinned }, true)}><Icon name="pin" size={20} /></button>
-          <button class={["icon-btn", { on: space.isPrivate }]} aria-label={space.isPrivate ? "Make not private" : "Make private"} aria-pressed={space.isPrivate} title={space.isPrivate ? "Private: hidden from search" : "Make private"} onclick={() => patchSpace({ isPrivate: !space.isPrivate }, true)}><Icon name="lock" size={20} /></button>
+          <button class={["icon-btn", { on: space.isPrivate }]} aria-label={space.isPrivate ? "Make not private" : "Make private"} aria-pressed={space.isPrivate} title={space.isPrivate ? "Private: hidden from search" : "Make private"} onclick={togglePrivate}><Icon name="lock" size={20} /></button>
           <Menu label="Space options">
             {#snippet items(close)}
               <button onclick={async () => { close(); await flush(); const c = await duplicateSpace(space, editor!.blocks); snackbar.show("Duplicated"); goto(`/spaces?id=${c.id}`); }}>Duplicate Space</button>
@@ -298,6 +372,7 @@
         <button class="btn text tiny" onclick={() => (tagsOpen = true)}>{tagsOf(space).length ? "Edit tags" : "+ Add tags"}</button>
         <span class="small muted">Last edited: {relTime(space.updatedAt)}</span>
       </div>
+      {/if}
       <!-- Re-made for each space's editor, so every block talks to the right one -->
       {#key editor}
         <SpaceEditor {editor} />
@@ -312,7 +387,7 @@
 </div>
 
 {#if space}
-  <IconPicker bind:open={iconOpen} icon={space.icon} onpick={(i) => patchSpace({ icon: i }, true)} />
+  <IconPicker bind:open={iconOpen} icon={space.icon} onpick={(i) => patchPage({ icon: i })} />
   <Dialog bind:open={tagsOpen} title="Edit Space Tags" confirmText={null} dismissText="Done">
     <p class="small muted">Click a tag to add or remove it.</p>
     <div class="tag-pick">
@@ -332,6 +407,10 @@
     <textarea class="field md" rows="10" placeholder="Paste your markdown here..." aria-label="Markdown" bind:value={mdText}></textarea>
   </Dialog>
 {/if}
+
+<Dialog bind:open={needPassword} title="Set a password first" confirmText="Open Settings" onconfirm={() => { needPassword = false; goto("/settings#privacy"); }}>
+  <p>Private spaces ask for a password before they open. Set one in Settings ▸ Privacy, then lock this space.</p>
+</Dialog>
 
 <LayoutsDialog bind:open={layoutsOpen} onpick={(blocks, l) => newSpace(blocks, { title: l.id === "empty" ? "" : l.name, icon: l.icon })} />
 <TagDialogs bind:this={tagDialogs} />
@@ -381,23 +460,28 @@
   }
   .filters {
     gap: 6px;
+    align-items: center;
   }
   .tag-row {
     flex: 1;
     min-width: 0;
     display: flex;
     gap: 6px;
+    align-items: center;
     overflow-x: auto;
-    scrollbar-width: thin;
-    padding-bottom: 2px;
+    scrollbar-width: none; /* the mouse wheel scrolls it sideways */
   }
   .tag-row > :global(*) {
     flex: none;
+    height: 34px;
+    box-sizing: border-box;
   }
   .sort {
     width: auto;
     flex: none;
+    height: 34px;
     min-height: 34px;
+    box-sizing: border-box;
     padding: 0 8px;
   }
   .tag.selected {
@@ -554,6 +638,24 @@
   }
   .md {
     font-family: var(--mono);
+  }
+  .canvas-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 0 6px;
+    background: var(--surface-container);
+  }
+  .crumbs {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .canvas-note {
+    margin: 0 0 12px;
   }
   .empty-page {
     display: flex;

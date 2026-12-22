@@ -89,6 +89,15 @@ export function shortDateLabel(id: string, jalali = isJalali()): string {
   return RLI + persianDigits(`${j.day} ${monthNames[j.month - 1]}` + (thisYear ? "" : ` ${j.year}`)) + PDI;
 }
 
+/** "Dec 5, 2026" or "۱۴ آذر ۱۴۰۵" (always with the year), for dates inside space blocks. */
+export function yearDateLabel(id: string, jalali = isJalali(), weekday = false): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) return id;
+  const d = parseDateId(id);
+  if (!jalali) return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", ...(weekday ? { weekday: "short" } : {}) });
+  const j = fromGregorian(id);
+  return RLI + persianDigits(`${weekday ? persianWeekdays[d.getDay()] + " " : ""}${j.day} ${monthNames[j.month - 1]} ${j.year}`) + PDI;
+}
+
 export const formatClock = (millis: number) =>
   new Date(millis).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 

@@ -31,6 +31,8 @@
 
   let { block, depth = 0, number = 0 }: { block: Block; depth?: number; number?: number } = $props();
   const ed = useEditor();
+  /** Lines inside a locked card (or other locked block) can't be moved or changed either */
+  const fixed = $derived(ed.isFixed(block.id));
 
   // ---- The menu
   let menuOpen = $state(false);
@@ -84,7 +86,7 @@
   let dragging = $state(false);
   let startY = 0;
   function down(e: PointerEvent) {
-    if (ed.readOnly) return;
+    if (fixed) return;
     startY = e.clientY;
     handle!.setPointerCapture(e.pointerId);
   }
@@ -100,6 +102,8 @@
   }
   function up(e: PointerEvent) {
     handle?.releasePointerCapture(e.pointerId);
+    // Shift+click picks every block from the first picked one to this one
+    if (!dragging && e.shiftKey) return ed.extendSelection(block.id);
     if (!dragging) return openMenu();
     dragging = false;
     const drop = ed.dropAt;
@@ -110,9 +114,9 @@
 </script>
 
 <div
-  class={["row", { dragging, "drop-before": ed.dropAt?.id === block.id && !ed.dropAt.after, "drop-after": ed.dropAt?.id === block.id && ed.dropAt.after }]}
+  class={["row", { dragging, picked: ed.selected.includes(block.id), "drop-before": ed.dropAt?.id === block.id && !ed.dropAt.after, "drop-after": ed.dropAt?.id === block.id && ed.dropAt.after }]}
   data-row-id={block.id}>
-  {#if !ed.readOnly}
+  {#if !fixed}
     <button
       bind:this={handle}
       type="button"
@@ -246,6 +250,12 @@
   }
   .dragging {
     opacity: 0.45;
+  }
+  /* Picked as a whole block (copy, cut, delete, duplicate) */
+  .picked > .body {
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
   }
   .drop-before::before,
   .drop-after::after {

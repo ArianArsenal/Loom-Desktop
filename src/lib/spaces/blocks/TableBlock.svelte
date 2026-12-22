@@ -10,7 +10,7 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const rows = $derived(block.tableData.length ? block.tableData : [["", "", ""]]);
   const cols = $derived(rows[0]?.length ?? 3);
   const widths = $derived(block.colWidths.length === cols ? block.colWidths : Array(cols).fill(120));
@@ -36,6 +36,23 @@
   function closeAfter(edit: () => void) {
     edit();
     cellAt = null;
+  }
+  /** Dark or light text, whichever reads on the cell's colour */
+  const textOn = (hex: string | null | undefined) => {
+    if (!hex || !/^#[0-9a-f]{6}/i.test(hex)) return undefined;
+    const n = parseInt(hex.slice(1, 7), 16);
+    const l = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    return l > 0.55 ? "#1b1b1b" : "#ffffff";
+  };
+  function deleteRow(r: number) {
+    const before = { tableData: rows, rowHeights: heights };
+    setTable(rows.filter((_, i) => i !== r), { rowHeights: heights.filter((_, i) => i !== r) });
+    snackbar.undo("Row deleted", () => ed.update(block.id, before));
+  }
+  function deleteCol(c: number) {
+    const before = { tableData: rows, colWidths: widths };
+    setTable(rows.map((row) => row.filter((_, j) => j !== c)), { colWidths: widths.filter((_, j) => j !== c) });
+    snackbar.undo("Column deleted", () => ed.update(block.id, before));
   }
   const COLORS = ["", "#FFCDD2", "#FFE0B2", "#FFF9C4", "#C8E6C9", "#BBDEFB", "#E1BEE7", "#CFD8DC"];
 </script>
@@ -68,6 +85,7 @@
             tabindex="-1"
             style:min-height="{Math.round(heights[r] * SCALE)}px"
             style:background={v.colorHex || undefined}
+            style:color={v.isDeleted ? undefined : textOn(v.colorHex)}
             oncontextmenu={(e) => {
               if (locked) return;
               e.preventDefault();
@@ -115,12 +133,16 @@
       <input type="range" min="36" max="300" step="4" value={heights[r]} oninput={(e) => ed.update(block.id, { rowHeights: heights.map((h, i) => (i === r ? Number(e.currentTarget.value) : h)) }, `h:${block.id}`)} />
     </label>
     <div class="dangers">
-      <button type="button" class="btn text" onclick={() => closeAfter(() => setCell(r, c, { text: "", isDeleted: true }))}>Delete Cell (Leave Blank)</button>
+      {#if cell.isDeleted}
+        <button type="button" class="btn text" onclick={() => closeAfter(() => setCell(r, c, { isDeleted: false }))}>Restore Cell</button>
+      {:else}
+        <button type="button" class="btn text" onclick={() => closeAfter(() => setCell(r, c, { text: "", isDeleted: true }))}>Delete Cell (Leave Blank)</button>
+      {/if}
       {#if rows.length > 1}
-        <button type="button" class="btn text danger" onclick={() => closeAfter(() => setTable(rows.filter((_, i) => i !== r), { rowHeights: heights.filter((_, i) => i !== r) }))}>Delete Entire Row</button>
+        <button type="button" class="btn text danger" onclick={() => closeAfter(() => deleteRow(r))}>Delete Entire Row</button>
       {/if}
       {#if cols > 1}
-        <button type="button" class="btn text danger" onclick={() => closeAfter(() => setTable(rows.map((row) => row.filter((_, j) => j !== c)), { colWidths: widths.filter((_, j) => j !== c) }))}>Delete Entire Column</button>
+        <button type="button" class="btn text danger" onclick={() => closeAfter(() => deleteCol(c))}>Delete Entire Column</button>
       {/if}
     </div>
   {/if}

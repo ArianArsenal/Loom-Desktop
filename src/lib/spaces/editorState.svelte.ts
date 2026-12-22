@@ -21,13 +21,23 @@ export class Editor {
   dropAt = $state<{ id: string; after: boolean } | null>(null);
   /** A card waiting for "delete it and everything inside?" */
   cardToDelete = $state<string | null>(null);
+  /** Whole blocks picked by dragging across lines, Ctrl+A twice, or Shift+click on a handle */
+  selected = $state<string[]>([]);
+  /** The timeline event whose canvas fills the page (null = the space itself) */
+  canvas = $state<string | null>(null);
   canUndo = $state(false);
   canRedo = $state(false);
   /** The other spaces (for links), and how to open or create one: set by the page */
   spaces = $state<Space[]>([]);
   spaceId = $state("");
   openSpace: (id: string) => void = () => {};
+  /** Shows a timeline event's canvas as the page (the Spaces page sets how: it keeps it in the address) */
+  openCanvas: (id: string | null) => void = (id) => {
+    this.canvas = id;
+  };
   createLinkedSpace: () => Promise<Space | null> = async () => null;
+  /** Page fields (title, icon, cover, tags) kept with the blocks in Undo: read and written by the page */
+  pageState: { get: () => unknown; set: (v: unknown) => void } | null = null;
   #past: string[] = [];
   #future: string[] = [];
   #group = "";
@@ -44,7 +54,7 @@ export class Editor {
   set(next: Block[], group = "") {
     const now = Date.now();
     if (!(group && group === this.#group && now - this.#groupAt < 1000)) {
-      this.#past.push(JSON.stringify($state.snapshot(this.blocks)));
+      this.#past.push(this.#snap());
       if (this.#past.length > LIMIT) this.#past.shift();
     }
     this.#group = group;
@@ -53,30 +63,71 @@ export class Editor {
     this.blocks = next;
     this.#sync();
   }
+  #snap = () => JSON.stringify({ blocks: $state.snapshot(this.blocks), page: this.pageState?.get() ?? null });
+  #restore(raw: string) {
+    const { blocks, page } = JSON.parse(raw);
+    const pageChanged = JSON.stringify(page) !== JSON.stringify(this.pageState?.get() ?? null);
+    const blocksChanged = JSON.stringify(blocks) !== JSON.stringify($state.snapshot(this.blocks));
+    if (page !== null && pageChanged) this.pageState?.set(page);
+    this.blocks = blocks;
+    return blocksChanged;
+  }
+  /** Records a change of the page's own fields (title, icon…) as an Undo step; `before` is the old value. */
+  pageChanged(before: unknown, group = "") {
+    const now = Date.now();
+    if (!(group && group === this.#group && now - this.#groupAt < 1000)) {
+      this.#past.push(JSON.stringify({ blocks: $state.snapshot(this.blocks), page: before }));
+      if (this.#past.length > LIMIT) this.#past.shift();
+    }
+    this.#group = group;
+    this.#groupAt = now;
+    this.#future = [];
+    this.canUndo = true;
+    this.canRedo = false;
+  }
   undo() {
     const prev = this.#past.pop();
     if (prev === undefined) return;
-    this.#future.push(JSON.stringify($state.snapshot(this.blocks)));
-    this.blocks = JSON.parse(prev);
+    this.#future.push(this.#snap());
+    const changed = this.#restore(prev);
     this.#group = "";
-    this.#sync();
+    this.#sync(changed);
   }
   redo() {
     const next = this.#future.pop();
     if (next === undefined) return;
-    this.#past.push(JSON.stringify($state.snapshot(this.blocks)));
-    this.blocks = JSON.parse(next);
+    this.#past.push(this.#snap());
+    const changed = this.#restore(next);
     this.#group = "";
-    this.#sync();
+    this.#sync(changed);
   }
-  #sync() {
+  #sync(save = true) {
     this.canUndo = this.#past.length > 0;
     this.canRedo = this.#future.length > 0;
-    this.onchange(this.blocks);
+    if (save) this.onchange(this.blocks);
   }
 
   // ---- Edits (each is one Undo step unless grouped)
   get = (id: string) => find(this.blocks, id)?.block ?? null;
+  /** Inside a locked block (or the editor is read-only): the block can't be moved, removed or unlocked. */
+  isFixed(id: string): boolean {
+    if (this.readOnly) return true;
+    const p = this.parentOf(id);
+    return !!p && this.isReadOnly(p.id);
+  }
+  /** Read-only: the whole editor, the block itself, or a locked block it sits inside (a card's lines). */
+  isReadOnly(id: string): boolean {
+    if (this.readOnly) return true;
+    const at = find(this.blocks, id);
+    if (!at) return false;
+    let list = this.blocks;
+    for (const i of at.path) {
+      const b = list[i];
+      if (b.isLocked) return true;
+      list = b.children;
+    }
+    return false;
+  }
   update = (id: string, patch: Partial<Block> | ((b: Block) => Block), group = "") => this.set(update(this.blocks, id, patch), group);
   insertAfter(afterId: string | null, nb: Block, focus = true) {
     this.set(insertAfter(this.blocks, afterId, nb));
@@ -154,6 +205,88 @@ export class Editor {
     return p;
   }
   count = () => flatten(this.blocks).length;
+
+  // ---- Whole-block selection
+  /** The list the editor shows: the space, or the open timeline event's canvas */
+  get shown(): Block[] {
+    return (this.canvas && this.get(this.canvas)?.children) || this.blocks;
+  }
+  /** Blocks in reading order, inside what's shown */
+  #order = () => flatten(this.shown).map((x) => x.block.id);
+  /** Keeps only blocks whose parent isn't picked too (a card brings its lines along) */
+  #topMost(ids: string[]) {
+    const set = new Set(ids);
+    return ids.filter((id) => {
+      for (let p = this.parentOf(id); p; p = this.parentOf(p.id)) if (set.has(p.id)) return false;
+      return true;
+    });
+  }
+  selectRange(fromId: string, toId: string) {
+    const order = this.#order();
+    const [a, b] = [order.indexOf(fromId), order.indexOf(toId)].sort((x, y) => x - y);
+    if (a < 0) return;
+    this.selected = this.#topMost(order.slice(a, b + 1));
+  }
+  /** Shift+click: from the first picked block (or this one) to this one */
+  extendSelection(id: string) {
+    this.selectRange(this.selected[0] ?? id, id);
+  }
+  selectAll() {
+    this.selected = this.shown.map((b) => b.id);
+  }
+  clearSelection() {
+    if (this.selected.length) this.selected = [];
+  }
+  /** The picked blocks, copied, in reading order */
+  selectedBlocks(): Block[] {
+    const set = new Set(this.selected);
+    return flatten(this.blocks)
+      .filter((x) => set.has(x.block.id))
+      .map((x) => $state.snapshot(x.block) as Block);
+  }
+  /** Removes the picked blocks in one Undo step; returns how to bring them back. */
+  deleteSelected(): () => void {
+    const before = $state.snapshot(this.blocks) as Block[];
+    const ids = this.selected.filter((id) => !this.isFixed(id));
+    let tree = this.blocks;
+    for (const id of ids) tree = removeBlock(tree, id);
+    this.selected = [];
+    if (!ids.length) return () => {};
+    // Never leave the page without a line to type in
+    if (!this.canvas && !tree.length) tree = [newBlock("TEXT")];
+    this.set(tree);
+    return () => this.set(before);
+  }
+  duplicateSelected() {
+    const copies = this.selectedBlocks().map(reId);
+    const lastId = this.selected.at(-1);
+    if (!lastId || !copies.length) return;
+    this.pasteBlocks(copies, lastId);
+    this.selected = copies.map((b) => b.id);
+  }
+  /** Puts blocks after `afterId` (an empty text line there is replaced), or at the end of what's shown. */
+  pasteBlocks(blocks: Block[], afterId: string | null) {
+    if (!blocks.length) return;
+    let tree = this.blocks;
+    const at = afterId ? this.get(afterId) : null;
+    let anchor = afterId;
+    if (!at) {
+      anchor = this.shown.at(-1)?.id ?? null;
+      if (!anchor && this.canvas) {
+        tree = update(tree, this.canvas, (c) => ({ ...c, children: blocks }));
+        this.set(tree);
+        return;
+      }
+    }
+    for (const b of blocks) {
+      tree = insertAfter(tree, anchor, b);
+      anchor = b.id;
+    }
+    if (at && at.type === "TEXT" && !at.content && !at.children.length) tree = removeBlock(tree, at.id);
+    this.set(tree);
+    const lastText = [...blocks].reverse().find((b) => TEXT_TYPES.includes(b.type));
+    if (lastText) this.focus(lastText.id, "end");
+  }
   newLine = (type = "TEXT") => newBlock(type);
 }
 

@@ -12,7 +12,7 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const kind = $derived(({ IMAGE: "image", VIDEO: "video", AUDIO: "audio", FILE: "file" } as Record<string, string>)[block.type] ?? "file");
   const FILTERS: Record<string, string[]> = {
     image: ["jpg", "jpeg", "png", "gif", "webp", "bmp"],

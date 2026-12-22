@@ -5,7 +5,9 @@
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { backupApi } from "../../api";
   import { uuid } from "../../data/live.svelte";
-  import { gallerySettings, type Block, type GalleryItem } from "../../data/spaces";
+  import { gallerySettings, jalaliOf, type Block, type GalleryItem } from "../../data/spaces";
+  import { dateIdOf, yearDateLabel } from "../../dates.svelte";
+  import DateSystemToggle from "../DateSystemToggle.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Icon from "../../ui/Icon.svelte";
   import MediaImage from "../../ui/MediaImage.svelte";
@@ -16,7 +18,7 @@
   let { block }: { block: Block } = $props();
   const ed = useEditor();
   const s = $derived(gallerySettings(block));
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const isColor = (u: string) => /^#[0-9a-f]{6,8}$/i.test(u);
   const items = (f: (list: GalleryItem[]) => GalleryItem[], group = "") => ed.update(block.id, (b) => ({ ...b, galleryItems: f(b.galleryItems) }), group);
   const add = (urls: string[]) => items((l) => [...l, ...urls.map((url) => ({ id: uuid(), url, title: "", comment: "", timestamp: Date.now() }))]);
@@ -53,15 +55,17 @@
   let settingsOpen = $state(false);
   let lightbox = $state<number | null>(null);
   const shown = $derived(lightbox === null ? null : block.galleryItems[lightbox]);
-  const dateOf = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const jalali = $derived(jalaliOf(block));
+  const dateOf = (t: number) => yearDateLabel(dateIdOf(new Date(t)), jalali);
 </script>
 
 <div class="gallery" role="group" aria-label="Gallery {block.content}" tabindex="-1" {onpaste}>
   <div class="head">
     <TextLine {block} placeholder="Gallery Title..." />
-    {#if !ed.readOnly}
+    {#if !ed.isFixed(block.id)}
       <button type="button" class={["icon-btn", "mini", { on: block.isLocked }]} aria-label={block.isLocked ? "Unlock gallery" : "Lock gallery"} onclick={() => ed.update(block.id, { isLocked: !block.isLocked })}><Icon name="lock" size={16} /></button>
       <button type="button" class="icon-btn mini" aria-label="Gallery settings" onclick={() => (settingsOpen = true)}><Icon name="tune" size={16} /></button>
+      {#if s.showDate}<DateSystemToggle {block} />{/if}
     {/if}
     {#if !locked}
       <div class="add-wrap">

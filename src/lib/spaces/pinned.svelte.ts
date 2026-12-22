@@ -1,5 +1,5 @@
 // Space cards pinned to Home or Health (a CARD block whose pinnedTab lists "Home" and/or "Health"):
-// found in every live space that isn't private, re-read whenever a space changes.
+// found in every live space (private ones too: pinning it was the owner's choice), re-read whenever a space changes.
 import { flatten, loadBlocks, loadSpaces, type Block, type Space } from "../data/spaces";
 import { versions } from "../data/live.svelte";
 import { untrack } from "svelte";
@@ -18,7 +18,7 @@ class Pinned {
       versions.of("notion_spaces");
       versions.of("space_blocks");
       untrack(async () => {
-        const spaces = (await loadSpaces()).filter((s) => !s.isDeleted && !s.isPrivate);
+        const spaces = (await loadSpaces()).filter((s) => !s.isDeleted);
         const found: PinnedCard[] = [];
         for (const s of spaces) {
           for (const { block } of flatten(await loadBlocks(s.id))) {

@@ -4,7 +4,10 @@
   // column totals are saved in the schema, exactly as on the phone.
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { backupApi } from "../../api";
-  import type { Block } from "../../data/spaces";
+  import { jalaliOf, type Block } from "../../data/spaces";
+  import { yearDateLabel } from "../../dates.svelte";
+  import DatePicker from "../../ui/DatePicker.svelte";
+  import DateSystemToggle from "../DateSystemToggle.svelte";
   import { number } from "../../data/workouts";
   import Dialog from "../../ui/Dialog.svelte";
   import MediaImage from "../../ui/MediaImage.svelte";
@@ -14,7 +17,7 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const schema = $derived(getSchema(block));
   const rows = $derived(block.tableData);
   const order = $derived(rowOrder(schema, rows));
@@ -98,11 +101,15 @@
   const numbersOf = (c: number) =>
     order.map((i) => (schema.properties[c].type === "FORMULA" ? formulaValue(schema.properties[c], rows[i], names) : number(rows[i][c] ?? ""))).filter((n): n is number => n !== null);
   let calcFor = $state(-1);
+  const jalali = $derived(jalaliOf(block));
+  const hasDates = $derived(schema.properties.some((p) => p.type === "DATE"));
+  let datePick = $state<{ r: number; c: number; value: string } | null>(null);
 </script>
 
 <div class="db">
   <div class="tools">
     <b class="spacer">Database</b>
+    {#if hasDates}<DateSystemToggle {block} />{/if}
     <button type="button" class="btn text small-btn" onclick={() => (sortOpen = !sortOpen)}>Sort{schema.sortColumn >= 0 ? `: ${names[schema.sortColumn]} ${schema.sortDesc ? "↓" : "↑"}` : ""}</button>
     <button type="button" class="btn text small-btn" onclick={() => ((filterCol = Math.max(0, schema.filterColumn)), (filterText = schema.filterText), (filterOpen = true))}>Filter{schema.filterColumn >= 0 && schema.filterText ? `: ${names[schema.filterColumn]} ∋ "${schema.filterText}"` : ""}</button>
     {#if sortOpen}
@@ -137,7 +144,10 @@
                 {#if p.type === "CHECKBOX"}
                   <input type="checkbox" aria-label="{p.name} row {r + 1}" checked={v === "true"} disabled={locked} onchange={(e) => setCell(r, c, String(e.currentTarget.checked))} />
                 {:else if p.type === "DATE"}
-                  <input type="date" class="cell" aria-label="{p.name} row {r + 1}" value={isoOf(v)} readonly={locked} onchange={(e) => setCell(r, c, e.currentTarget.value ? dbDate(new Date(e.currentTarget.value + "T00:00:00Z")) : "")} />
+                  <div class="row">
+                    <button type="button" class="cell date" aria-label="{p.name} row {r + 1}: {isoOf(v) ? yearDateLabel(isoOf(v), jalali) : 'empty'}" disabled={locked} onclick={() => (datePick = { r, c, value: isoOf(v) })}>{isoOf(v) ? yearDateLabel(isoOf(v), jalali) : v || (locked ? "" : "Pick a date")}</button>
+                    {#if v && !locked}<button type="button" class="x" aria-label="Clear date" onclick={() => setCell(r, c, "")}>✕</button>{/if}
+                  </div>
                 {:else if p.type === "SELECT" || p.type === "MULTI_SELECT"}
                   {@const picked = v.split(",").filter((x) => x.trim())}
                   <button type="button" class="chips" aria-label="{p.name} row {r + 1}: {picked.join(', ') || 'empty'}" disabled={locked} onclick={() => (choosing = choosing?.r === r && choosing.c === c ? null : { r, c })}>
@@ -177,12 +187,12 @@
                     <button type="button" class="btn text small-btn" onclick={() => pickPhoto(r, c)}>+ Photo</button>
                   {/if}
                 {:else if p.type === "SPACE"}
-                  {@const sp = ed.spaces.find((s) => s.id === v)}
+                  {@const sp = ed.spaces.find((s) => s.id === v && !s.isDeleted)}
                   <div class="row">
                     {#if !locked}
                       <select class="cell" aria-label="{p.name} row {r + 1}" value={v} onchange={(e) => setCell(r, c, e.currentTarget.value)}>
                         <option value="">Empty</option>
-                        {#each ed.spaces.filter((s) => s.id !== ed.spaceId) as s}<option value={s.id}>{s.title || "Untitled"}</option>{/each}
+                        {#each ed.spaces.filter((s) => s.id !== ed.spaceId && !s.isDeleted) as s}<option value={s.id}>{s.title || "Untitled"}</option>{/each}
                       </select>
                     {/if}
                     {#if sp}<button type="button" class="btn text small-btn" onclick={() => ed.openSpace?.(sp.id)}>{locked ? sp.title : "Open"} ↗</button>{/if}
@@ -284,6 +294,10 @@
   </Dialog>
 {/if}
 
+{#if datePick}
+  <DatePicker open title="Pick a date" {jalali} value={datePick.value} onclose={() => (datePick = null)} onpick={(d) => { const p = datePick!; datePick = null; setCell(p.r, p.c, dbDate(new Date(d + "T00:00:00Z"))); }} />
+{/if}
+
 <style>
   .db {
     margin: 6px 0;
@@ -374,6 +388,10 @@
   .rowtools {
     width: 28px;
     border-right: none;
+  }
+  .cell.date {
+    text-align: start;
+    cursor: pointer;
   }
   .cell {
     width: 100%;

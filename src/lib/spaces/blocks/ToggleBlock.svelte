@@ -23,7 +23,7 @@
     <div class="inside">
       {#if block.children.length}
         <BlockList blocks={block.children} depth={depth + 1} />
-      {:else if !ed.readOnly}
+      {:else if !ed.isReadOnly(block.id)}
         <button type="button" class="empty small muted" onclick={() => ed.insertChild(block.id, newBlock("TEXT"))}>Empty toggle. Click to add a line.</button>
       {/if}
     </div>

@@ -7,7 +7,7 @@
   let { block }: { block: Block } = $props();
   const ed = useEditor();
   const SYMBOLS = ["∫", "∬", "√", "∞", "≈", "≠", "≤", "≥", "±", "×", "÷", "π", "θ", "α", "β", "Δ", "λ", "μ", "σ", "°"];
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   let editing = $state(false);
   let input: HTMLInputElement | undefined = $state();
   /** The text in pieces: normal, raised or lowered (as the phone's MathVisualTransformation). */

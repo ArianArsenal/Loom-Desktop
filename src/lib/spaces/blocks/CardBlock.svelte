@@ -34,10 +34,10 @@
 <div class={["card-block", { locked: block.isLocked }]} aria-label="Card {block.content}">
   <div class="head">
     <TextLine {block} placeholder="Card title" onenter={enterBody} />
-    {#if !ed.readOnly}
+    {#if !ed.isFixed(block.id)}
       <button
         type="button"
-        class="icon-btn mini"
+        class={["icon-btn", "mini", "lock-btn", { on: block.isLocked }]}
         aria-label={block.isLocked ? "Unlock card" : "Lock card"}
         title={block.isLocked ? "Locked: click to edit" : "Lock (read-only)"}
         onclick={() => ed.update(block.id, { isLocked: !block.isLocked })}><Icon name="lock" size={16} /></button>
@@ -64,7 +64,7 @@
   <div class="inside">
     {#if block.children.length}
       <BlockList blocks={block.children} depth={depth + 1} />
-    {:else if !ed.readOnly && !block.isLocked}
+    {:else if !ed.isReadOnly(block.id)}
       <button type="button" class="empty small muted" onclick={enterBody}>Empty card. Click to add a line.</button>
     {/if}
   </div>
@@ -98,8 +98,7 @@
     color: var(--on-surface-variant);
     opacity: 0.6;
   }
-  .icon-btn.mini.on,
-  .locked .head .icon-btn.mini:first-of-type {
+  .icon-btn.mini.on {
     color: var(--primary);
     opacity: 1;
   }

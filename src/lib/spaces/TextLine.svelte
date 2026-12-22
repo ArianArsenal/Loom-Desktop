@@ -3,7 +3,7 @@
   // step; Enter splits the line, Backspace at the start joins it to the line above, "/" on an empty line
   // opens the block menu, and the arrow keys move between lines.
   import { untrack } from "svelte";
-  import { adjustFormats, removeBlock, splitFormats, TEXT_TYPES, update, type Block } from "../data/spaces";
+  import { adjustFormats, removeBlock, splitFormats, TEXT_TYPES, toggleFormat, update, type Block } from "../data/spaces";
   import { useEditor } from "./editorState.svelte";
   import { matching } from "./blockTypes";
   import { plainText, selectionOffsets, setSelection, toHtml } from "./richText";
@@ -55,10 +55,24 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (!el) return;
+    if (ed.isReadOnly(block.id)) {
+      // Locked: only moving between lines
+      if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    }
     if (ed.slashFor === block.id && ["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) return; // the menu handles these
     const sel = selectionOffsets(el);
     const [start, end] = sel ?? [0, 0];
     const text = block.content;
+    // Ctrl+B / I / U style the selected text (the same spans as the style bar)
+    const style = { b: "BOLD", i: "ITALIC", u: "UNDERLINE" }[(e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey ? e.key.toLowerCase() : ""];
+    if (style) {
+      e.preventDefault();
+      const [a, z] = [Math.min(start, end), Math.max(start, end)];
+      if (a === z) return;
+      ed.update(block.id, { textFormats: toggleFormat(block.textFormats, a, z, style) });
+      requestAnimationFrame(() => el && setSelection(el, a, z));
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (onenter) return onenter();
@@ -81,7 +95,7 @@
         return ed.update(block.id, { type: "TEXT" });
       }
       const prev = ed.previousSibling(block.id);
-      if (prev && TEXT_TYPES.includes(prev.type)) {
+      if (prev && TEXT_TYPES.includes(prev.type) && !ed.isReadOnly(prev.id)) {
         e.preventDefault();
         const join = prev.content.length;
         const shifted = block.textFormats.map((f) => ({ ...f, start: f.start + join, end: f.end + join }));
@@ -126,6 +140,7 @@
   }
   /** Pasted text goes in as plain text (lines become lines). */
   function onpaste(e: ClipboardEvent) {
+    if (ed.isReadOnly(block.id)) return;
     const text = e.clipboardData?.getData("text/plain");
     if (text === undefined || e.clipboardData?.files.length) return;
     e.preventDefault();
@@ -145,7 +160,7 @@
 <div
   bind:this={el}
   class={["line", cls, { empty: !block.content }]}
-  contenteditable={ed.readOnly || block.isLocked ? "false" : "plaintext-only"}
+  contenteditable={ed.isReadOnly(block.id) ? "false" : "plaintext-only"}
   role="textbox"
   tabindex="0"
   aria-multiline="false"

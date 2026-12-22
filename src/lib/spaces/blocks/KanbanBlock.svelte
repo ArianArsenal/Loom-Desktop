@@ -8,7 +8,7 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const cols = $derived(kanbanColumns(block));
   const save = (next: KanbanColumn[], group?: string) => ed.update(block.id, { kanbanColumns: next }, group);
 

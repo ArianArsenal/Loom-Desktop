@@ -12,7 +12,7 @@
   const fmt = (v: number) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
   const label = $derived(meta.unit === "%" && meta.max === 100 ? `${Math.round(meta.current)}%` : `${fmt(meta.current)} / ${fmt(meta.max)} ${meta.unit}`.trim());
   const ratio = $derived(meta.max > 0 ? Math.min(1, Math.max(0, meta.current / meta.max)) : 0);
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const set = (current: number) => ed.update(block.id, (b) => withProgress(b, { ...meta, current: Math.min(meta.max, Math.max(0, current)) }), `progress:${block.id}`);
 
   let editOpen = $state(false);

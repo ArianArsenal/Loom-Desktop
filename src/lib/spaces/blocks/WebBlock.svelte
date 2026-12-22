@@ -8,7 +8,7 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const full = (u: string) => (/^https?:\/\//i.test(u) ? u : `https://${u}`);
   const domain = (u: string) => u.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split("/")[0];
   const open = (u: string) => backupApi.openExternal(full(u)).catch((e) => snackbar.show(String(e)));

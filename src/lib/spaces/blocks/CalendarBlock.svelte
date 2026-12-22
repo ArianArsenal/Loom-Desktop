@@ -1,13 +1,15 @@
 <script lang="ts">
-  // A calendar inside a space: a month (Jalali and the first weekday follow Settings) where days with
+  // A calendar inside a space: a month (in the block's own calendar, Jalali or Gregorian; the first weekday
+  // follows Settings) where days with
   // cards say how many. Click a day for its cards: tasks (title and details), checklists and images,
   // each editable and removable, and "+ Create Card".
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { backupApi } from "../../api";
   import { dayLabel, daysOf, visibleMonth } from "../../data/calendar";
   import { uuid } from "../../data/live.svelte";
-  import type { Block, CalendarEvent } from "../../data/spaces";
-  import { clock, homeDateLabel, isJalali, parseDateId, persianWeekdayLetters, weekStartDay } from "../../dates.svelte";
+  import { jalaliOf, type Block, type CalendarEvent } from "../../data/spaces";
+  import DateSystemToggle from "../DateSystemToggle.svelte";
+  import { clock, homeDateLabel, parseDateId, persianWeekdayLetters, weekStartDay } from "../../dates.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import MediaImage from "../../ui/MediaImage.svelte";
   import { snackbar } from "../../ui/snackbar.svelte";
@@ -15,9 +17,14 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
-  const jalali = $derived(isJalali());
+  const locked = $derived(ed.isReadOnly(block.id));
+  const jalali = $derived(jalaliOf(block));
   let offset = $state(0);
+  // Switching calendars goes back to this month (the months don't line up)
+  $effect(() => {
+    void jalali;
+    offset = 0;
+  });
   const month = $derived(visibleMonth(clock.today, offset, jalali));
   const start = $derived(weekStartDay());
   const lead = $derived((parseDateId(month.from).getDay() - start + 7) % 7);
@@ -72,6 +79,8 @@
     <b class="title" dir={jalali ? "rtl" : "auto"}>{month.title}</b>
     <button type="button" class="icon-btn mini" aria-label="Next month" onclick={() => offset++}>›</button>
     {#if offset !== 0}<button type="button" class="btn text small-btn" onclick={() => (offset = 0)}>Today</button>{/if}
+    <span class="spacer"></span>
+    <DateSystemToggle {block} />
   </div>
   <div class="grid names" aria-hidden="true">{#each names as n}<span>{n}</span>{/each}</div>
   <div class="grid days">
@@ -81,7 +90,7 @@
         <button
           type="button"
           class={["day", { has: n, today: id === clock.today }]}
-          aria-label="{homeDateLabel(id)}{n ? `, ${n} card${n > 1 ? 's' : ''}` : ''}"
+          aria-label="{homeDateLabel(id, jalali)}{n ? `, ${n} card${n > 1 ? 's' : ''}` : ''}"
           onclick={() => (day = id)}>
           <span>{dayLabel(id, jalali)}</span>
           {#if n}<span class="count">{n} card{n > 1 ? "s" : ""}</span>{/if}
@@ -93,7 +102,7 @@
   </div>
 </div>
 
-<Dialog open={day !== null} onclose={() => ((day = null), (addOpen = false))} title={day ? homeDateLabel(day) : ""} confirmText={null} dismissText="Close" width={520}>
+<Dialog open={day !== null} onclose={() => ((day = null), (addOpen = false))} title={day ? homeDateLabel(day, jalali) : ""} confirmText={null} dismissText="Close" width={520}>
   {#if !events.length}<p class="muted">No cards for this day.</p>{/if}
   {#each events as ev (ev.id)}
     <div class="ev">

@@ -2,19 +2,29 @@
   // Timeline: seven rows (weekdays, "Day 1–7", dates from a start day, or your own labels) against the
   // hours. Events are TIMELINE_CARD children with their day, start, length and colour, as on the phone.
   // Drag an event to move it, drag its right edge to resize (snapping to the chosen minutes); click it
-  // to edit, and open its canvas for notes inside it.
-  import type { Block } from "../../data/spaces";
-  import { newBlock } from "../../data/spaces";
+  // to edit, and open its canvas (a full page of blocks inside it, shown in place of the space).
+  import { jalaliOf, newBlock, type Block } from "../../data/spaces";
+  import { dateIdOf, persianWeekdayLetters, shortDateLabel } from "../../dates.svelte";
+  import DatePicker from "../../ui/DatePicker.svelte";
+  import DateSystemToggle from "../DateSystemToggle.svelte";
   import Dialog from "../../ui/Dialog.svelte";
-  import BlockList from "../BlockList.svelte";
+  import { snackbar } from "../../ui/snackbar.svelte";
   import { useEditor } from "../editorState.svelte";
   import { dayLabels, hhmm, lanes, timelineMeta, timelineSettings, type TimelineMeta, type TimelineSettings } from "../dataBlocks";
 
   let { block, depth = 0 }: { block: Block; depth?: number } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const s = $derived(timelineSettings(block));
-  const labels = $derived(dayLabels(s));
+  const jalali = $derived(jalaliOf(block));
+  const labels = $derived(
+    dayLabels(s, (d) =>
+      jalali
+        ? `${shortDateLabel(dateIdOf(d), true)} (${persianWeekdayLetters[d.getDay()]})`
+        : `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} (${d.toLocaleDateString("en-US", { weekday: "short" })})`,
+    ),
+  );
+  let liveOpen = $state(false);
   const ROW = 60;
   const HOUR = 120;
   const step = $derived(Math.min(60, Math.max(1, s.granularityMin)));
@@ -91,11 +101,12 @@
     editId = null;
   }
   function deleteEvent() {
-    ed.update(block.id, (b) => ({ ...b, children: b.children.filter((c) => c.id !== editId) }));
+    const id = editId!;
+    const name = block.children.find((c) => c.id === id)?.content || "Event";
     editId = null;
+    snackbar.undo(`“${name}” deleted`, ed.removeWithUndo(id));
   }
-  let canvasId = $state<string | null>(null);
-  const canvasCard = $derived(canvasId ? block.children.find((c) => c.id === canvasId) : undefined);
+  let askDelete = $state(false);
   let settingsOpen = $state(false);
   const COLORS = ["#4CAF50", "#2196F3", "#FF9800", "#E91E63", "#9C27B0", "#00BCD4", "#FFC107", "#795548", "#607D8B"];
   const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -108,6 +119,7 @@
       <button type="button" class="btn tonal small-btn" onclick={addEvent}>+ Add Event</button>
       <button type="button" class="btn text small-btn" onclick={() => (settingsOpen = true)}>Timeline Settings</button>
     {/if}
+    {#if s.mode === "LIVE"}<DateSystemToggle {block} />{/if}
   </div>
   <div class="grid-wrap">
     <div class="days">
@@ -176,22 +188,12 @@
     </div>
     {#snippet extra()}
       <button type="button" class="btn text danger" onclick={deleteEvent}>Delete</button>
-      <button type="button" class="btn text" onclick={() => ((canvasId = editId), (editId = null))}>Open Canvas</button>
+      <button type="button" class="btn text" onclick={() => { const id = editId!; editId = null; ed.openCanvas(id); }}>Open Canvas</button>
     {/snippet}
   </Dialog>
 {/if}
 
-{#if canvasCard}
-  <Dialog open title={canvasCard.content || "Event"} confirmText={null} dismissText="Close" onclose={() => (canvasId = null)} width={620}>
-    {#if canvasCard.children.length}
-      <div class="canvas"><BlockList blocks={canvasCard.children} depth={depth + 1} /></div>
-    {:else if !locked}
-      <button type="button" class="btn text" onclick={() => ed.insertChild(canvasCard.id, newBlock("TEXT"))}>+ Add Canvas Blocks</button>
-    {:else}
-      <p class="small muted">Nothing here yet.</p>
-    {/if}
-  </Dialog>
-{/if}
+
 
 <Dialog bind:open={settingsOpen} title="Timeline Settings" confirmText={null} dismissText="Done" width={520}>
   <p class="small">Timeline Mode:</p>
@@ -230,13 +232,21 @@
       }} />
     {/each}
   {:else if s.mode === "LIVE"}
-    <label class="lab">Start Date
-      <input class="field" type="date" value={new Date(s.liveStartDateMillis - new Date(s.liveStartDateMillis).getTimezoneOffset() * 60000).toISOString().slice(0, 10)} onchange={(e) => e.currentTarget.value && saveSettings({ liveStartDateMillis: new Date(e.currentTarget.value + "T00:00").getTime() })} />
-    </label>
+    <p class="small">Start Date:</p>
+    <div class="row wrap">
+      <button type="button" class="pick" onclick={() => (liveOpen = true)}>{shortDateLabel(dateIdOf(new Date(s.liveStartDateMillis)), jalali)}</button>
+      <DateSystemToggle {block} />
+    </div>
   {/if}
   {#snippet extra()}
-    <button type="button" class="btn text danger" onclick={() => ((settingsOpen = false), ed.remove(block.id))}>Delete Timeline</button>
+    <button type="button" class="btn text danger" onclick={() => ((settingsOpen = false), (askDelete = true))}>Delete Timeline</button>
   {/snippet}
+</Dialog>
+
+<DatePicker bind:open={liveOpen} title="Start Date" {jalali} value={dateIdOf(new Date(s.liveStartDateMillis))} onpick={(d) => saveSettings({ liveStartDateMillis: new Date(d + "T00:00").getTime() })} />
+
+<Dialog bind:open={askDelete} title="Delete this timeline?" confirmText="Delete" destructive onconfirm={() => { askDelete = false; snackbar.undo("Timeline deleted", ed.removeWithUndo(block.id)); }}>
+  <p>The timeline and all its events (with their canvases) will be deleted.</p>
 </Dialog>
 
 <style>
@@ -418,8 +428,5 @@
   }
   .err {
     color: var(--error);
-  }
-  .canvas {
-    padding-left: 26px;
   }
 </style>

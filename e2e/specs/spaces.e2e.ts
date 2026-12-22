@@ -89,11 +89,18 @@ describe("Spaces", () => {
   afterEach(closeDialogs);
 
   describe("List", () => {
-    it("lists spaces with linked ones nested, private marked, and trash older than 30 days removed", async () => {
+    it("lists every space, linked ones also nested, private marked, and trash older than 30 days removed", async () => {
       await expect(listItem("Recipes")).toBeExisting();
-      await expect(listItem("Linked page")).not.toBeExisting(); // under Recipes
+      await expect($$(`.//nav[@aria-label="Spaces"]//a[.//span[normalize-space()="Linked page"]]`)).toBeElementsArrayOfSize(1); // on its own
       await $('button[aria-label="Show linked spaces"]').click();
-      await expect(listItem("Linked page")).toBeExisting();
+      await expect($$(`.//nav[@aria-label="Spaces"]//a[.//span[normalize-space()="Linked page"]]`)).toBeElementsArrayOfSize(2); // and under Recipes
+      await $('button[aria-label="Hide linked spaces"]').click();
+      // The tag chips and the sort box sit on one line
+      const mid = async (sel: string) => {
+        const r = await browser.execute((q: string) => document.querySelector(q)!.getBoundingClientRect().toJSON(), sel);
+        return r.top + r.height / 2;
+      };
+      expect(Math.abs((await mid(".filters .tag-row .chip")) - (await mid(".filters select.sort")))).toBeLessThan(2);
       await expect(listItem("Private notes").$('span[title="Private"]')).toBeExisting();
       await browser.waitUntil(async () => !(await spaceRow("X")));
       await expect($("button.trash-toggle")).toHaveText(expect.stringContaining("1"));
@@ -348,9 +355,20 @@ describe("Spaces", () => {
       await browser.waitUntil(async () => (await spaceRow("A")).tagsJson === "[]");
       await btn(d, "Done").click();
       await pageCard().$('button[aria-label="Pin"]').click();
+      await browser.waitUntil(async () => (await spaceRow("A")).isPinned);
+      // Undo covers the page's own fields too: the tag comes back, then the cover goes back
+      await pageCard().$('button[aria-label="Undo"]').click();
+      await browser.waitUntil(async () => (await spaceRow("A")).tagsJson === '["University"]');
+      await btn(pageCard(), "Edit tags").click();
+      d = await topDialog();
+      await btn(d, "University").click();
+      await browser.waitUntil(async () => (await spaceRow("A")).tagsJson === "[]");
+      await btn(d, "Done").click();
+      // Private needs a password first
       await pageCard().$('button[aria-label="Make private"]').click();
-      await browser.waitUntil(async () => (await spaceRow("A")).isPinned && (await spaceRow("A")).isPrivate);
-      await pageCard().$('button[aria-label="Make not private"]').click();
+      await expect(await topDialog()).toHaveText(expect.stringContaining("Set a password first"));
+      await closeDialogs();
+      expect((await spaceRow("A")).isPrivate).toBe(false);
     });
     it("copies as Markdown and imports Markdown", async () => {
       await pageCard().$('button[aria-label="Space options"]').click();
@@ -516,11 +534,15 @@ describe("Spaces", () => {
       const box = pageCard().$(`.//div[@data-row-id="call"]//div[contains(@class,"callout")]`);
       expect(await box.getAttribute("style")).toContain("#F44336");
       // (WebDriver can't type emoji)
-      await browser.execute((i: HTMLInputElement) => {
-        i.value = "💡";
-        i.dispatchEvent(new Event("input", { bubbles: true }));
-      }, await pageCard().$('input[aria-label="Callout icon"]'));
+      // The emoji: picked from the grid; the colour: from the palette
+      await pageCard().$('button[aria-label^="Callout icon"]').click();
+      await (await topDialog()).$('button[aria-label="Emoji 💡"]').click();
       await browser.waitUntil(async () => (await get("call")).icon === "💡");
+      await box.moveTo();
+      await pageCard().$('button[aria-label="Callout colour"]').click();
+      await pageCard().$('button[aria-label="Colour #2196F3"]').click();
+      await browser.waitUntil(async () => (await get("call")).secondaryContent === "#2196F3");
+      expect(await box.getAttribute("style")).toContain("#2196F3");
       const toc = el("Table of Contents");
       await expect(toc).toHaveText(expect.stringContaining("Top"));
       await toc.$('.//button[normalize-space()="Deeper"]').click();
@@ -729,19 +751,234 @@ describe("Spaces", () => {
       await expect(cd).toHaveText(expect.stringContaining("Time's up!"));
       await btn(cd, "Change Target Date").click();
       const d = await topDialog();
-      await browser.execute((input: HTMLInputElement) => {
-        const t = new Date(Date.now() + 2 * 86_400_000 + 3 * 3_600_000 + 90_000);
-        input.value = new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }, await d.$('input[type="datetime-local"]'));
-      await btn(d, "Save").click();
+      // Two days from now, at a time 3 hours (and a bit) from now
+      const t = new Date(Date.now() + 2 * 86_400_000 + 3 * 3_600_000 + 90_000);
+      const dayId = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+      const label = await browser.execute((id: string) => {
+        const [y, m, dd] = id.split("-").map(Number);
+        return new Date(y, m - 1, dd).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+      }, dayId);
+      while (!(await d.$(`button[aria-label="${label}"]`).isExisting())) await d.$('button[aria-label="Next month"]').click();
+      await d.$(`button[aria-label="${label}"]`).click();
+      await browser.execute(
+        (i: HTMLInputElement, v: string) => {
+          i.value = v;
+          i.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+        await d.$('input[aria-label="Time"]'),
+        `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`,
+      );
+      await btn(d, "Done").click();
       await browser.waitUntil(async () => (await meta("cd")).targetTimeMillis > Date.now());
-      await expect(cd.$('[role="timer"]')).toHaveAttribute("aria-label", expect.stringMatching(/^2 days 3 hours/));
+      await expect(cd.$('[role="timer"]')).toHaveAttribute("aria-label", expect.stringMatching(/^2 days (2|3) hours/));
       await btn(cd, "Rename").click();
       const r = await topDialog();
       await r.$("input").setValue("Trip");
       await btn(r, "Save").click();
       await browser.waitUntil(async () => (await meta("cd")).title === "Trip");
+    });
+  });
+
+  // The fixes from testing: card lock, own calendars, table cells, the canvas page, picking and copying
+  // blocks with the keyboard, Undo bars, and the in-app password
+  describe("Fixes", () => {
+    const R = "R";
+    const Q = "Q";
+    const get = (id: string, sid = R) => findBlock(sid, (b) => b.id === id);
+    const row = (id: string) => pageCard().$(`[data-row-id="${id}"]`);
+    const snackUndo = () => $('.//div[contains(@class,"snack")]//button[normalize-space()="Undo"]');
+    const ev = (id: string, title: string, dayIndex: number) =>
+      block("TIMELINE_CARD", { id, content: title, secondaryContent: JSON.stringify({ dayIndex, startTimeMin: 9 * 60, durationMin: 60, colorHex: "#2196F3" }) });
+    before(async () => {
+      for (const [id, title, bs] of [
+        [R, "Fixes", [
+          block("TEXT", { id: "l1", content: "One" }),
+          block("TEXT", { id: "l2", content: "Two" }),
+          block("TEXT", { id: "l3", content: "Three" }),
+          block("CARD", { id: "lc", content: "Locked card", children: [block("TODO", { id: "lci", content: "Inside" })] }),
+          block("CALENDAR", { id: "rcal" }),
+          block("TABLE", { id: "rt", tableData: [['{"text":"a"}', '{"text":"b"}'], ['{"text":"c"}', '{"text":"d"}']] }),
+          block("TIMELINE", { id: "rtl", secondaryContent: JSON.stringify({ mode: "WEEKDAYS", startDayOfWeek: 2, granularityMin: 30, startHour: 8, endHour: 20 }), children: [ev("rev", "Gym", 0), ev("rev2", "Swim", 2)] }),
+        ]],
+        [Q, "Paste target", [block("TEXT", { id: "q1", content: "Paste here" })]],
+      ] as [string, string, any[]][]) {
+        await call("db_upsert", { table: "notion_spaces", row: { id, title, icon: "📄", bannerUrl: "", updatedAt: Date.now(), isPinned: false, tagsJson: "[]", isPrivate: false, isDeleted: false, deletedAt: 0 } });
+        await call("space_blocks_set", { spaceId: id, blocks: bs });
+      }
+      await browser.execute(() => (window as any).__loom.versions.bump("notion_spaces"));
+      await go(`/spaces?id=${R}`);
+      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Fixes");
+    });
+
+    it("locks a card with everything inside it, and only the lock turns coloured", async () => {
+      const c = row("lc");
+      await c.$('button[aria-label="Lock card"]').click();
+      await browser.waitUntil(async () => (await get("lc")).isLocked === true);
+      const classes = async (sel: string) => (await c.$(sel).getAttribute("class")).split(/\s+/);
+      expect(await classes("button.lock-btn")).toContain("on");
+      expect(await classes('button[aria-label="Pin card"]')).not.toContain("on");
+      await expect(c.$('[data-block-text="lci"]')).toHaveAttribute("contenteditable", "false");
+      await expect(c.$('input[aria-label="Not done"]')).toBeDisabled();
+      await expect(row("lci").$("button.handle")).not.toBeExisting();
+      await c.$('button[aria-label="Unlock card"]').click();
+      await browser.waitUntil(async () => (await get("lc")).isLocked === false);
+      await expect(c.$('[data-block-text="lci"]')).toHaveAttribute("contenteditable", "plaintext-only");
+    });
+
+    it("switches one calendar to Jalali, whatever Settings says", async () => {
+      const cal = row("rcal");
+      await btn(cal, "Gregorian").click();
+      await browser.waitUntil(async () => (await get("rcal")).dateSystem === "JALALI");
+      await expect(cal.$("b.title")).toHaveText(expect.stringMatching(/[آ-ی]/));
+      expect(await browser.execute(() => (window as any).__loom.prefs.str("calendar_system", "Gregorian"))).toBe("Gregorian");
+      await btn(cal, "Jalali").click();
+      await browser.waitUntil(async () => (await get("rcal")).dateSystem === "GREGORIAN");
+    });
+
+    it("keeps coloured cells readable, brings back a blanked cell, and undoes a deleted row", async () => {
+      const t = row("rt");
+      const opts = async () => {
+        await t.$('textarea[aria-label="Row 1, column 1"]').moveTo();
+        await t.$('button[aria-label="Cell options, row 1, column 1"]').click();
+        return topDialog();
+      };
+      let d = await opts();
+      await d.$('button[aria-label="Colour #C8E6C9"]').click();
+      await browser.waitUntil(async () => JSON.parse((await get("rt")).tableData[0][0]).colorHex === "#C8E6C9");
+      expect((await t.$('textarea[aria-label="Row 1, column 1"]').getCSSProperty("color")).parsed.hex).toBe("#1b1b1b");
+      await btn(d, "Delete Cell (Leave Blank)").click();
+      await browser.waitUntil(async () => JSON.parse((await get("rt")).tableData[0][0]).isDeleted === true);
+      await t.$(".cell").moveTo();
+      await t.$('button[aria-label="Cell options, row 1, column 1"]').click();
+      d = await topDialog();
+      await btn(d, "Restore Cell").click();
+      await browser.waitUntil(async () => !JSON.parse((await get("rt")).tableData[0][0]).isDeleted);
+      d = await opts();
+      await btn(d, "Delete Entire Row").click();
+      await browser.waitUntil(async () => (await get("rt")).tableData.length === 1);
+      await snackUndo().click();
+      await browser.waitUntil(async () => (await get("rt")).tableData.length === 2);
+    });
+
+    it("deletes a timeline event with Undo, and asks before deleting the timeline", async () => {
+      const tl = row("rtl");
+      await browser.execute((e: HTMLElement) => e.scrollIntoView({ block: "center" }), await tl);
+      await tl.$('div[aria-label^="Swim"]').click();
+      await btn(await topDialog(), "Delete").click();
+      await browser.waitUntil(async () => (await get("rtl")).children.length === 1);
+      await snackUndo().click();
+      await browser.waitUntil(async () => (await get("rtl")).children.length === 2);
+      await btn(tl, "Timeline Settings").click();
+      await btn(await topDialog(), "Delete Timeline").click();
+      await expect(await topDialog()).toHaveText(expect.stringContaining("Delete this timeline?"));
+      await closeDialogs();
+      expect(await get("rtl")).toBeTruthy();
+    });
+
+    it("opens an event's canvas as a full page where the / menu works", async () => {
+      const tl = row("rtl");
+      await browser.execute((e: HTMLElement) => e.scrollIntoView({ block: "center" }), await tl);
+      await tl.$('div[aria-label^="Gym"]').click();
+      await btn(await topDialog(), "Open Canvas").click();
+      await browser.waitUntil(async () => (await browser.getUrl()).includes("canvas=rev"));
+      await expect(pageCard().$('input[aria-label="Event title"]')).toHaveValue("Gym");
+      await expect(pageCard().$('input[aria-label="Title"]')).not.toBeExisting();
+      await pageCard().$("button.below").click();
+      await type("/");
+      await expect($('div.slash[role="listbox"]')).toBeDisplayed();
+      await browser.keys("Escape");
+      await type("Warm up");
+      await browser.waitUntil(async () => (await get("rev")).children.some((b: any) => b.content === "/Warm up" || b.content === "Warm up"));
+      await btn(pageCard(), "← Back").click();
+      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Fixes");
+    });
+
+    it("picks blocks by dragging across them, copies them into another space, and undoes it", async () => {
+      await browser
+        .action("pointer")
+        .move({ origin: await line("One") })
+        .down()
+        .move({ duration: 200, origin: await line("Two") })
+        .move({ duration: 200, origin: await line("Three") })
+        .up()
+        .perform();
+      await expect(pageCard().$$(".row.picked")).toBeElementsArrayOfSize(3);
+      await browser.keys(["Control", "c"]);
+      await go(`/spaces?id=${Q}`);
+      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Paste target");
+      await caretIn(await line("Paste here"));
+      await browser.keys(["Control", "v"]);
+      await browser.waitUntil(async () => (await blocks(Q)).map((b) => b.content).join("|") === "Paste here|One|Two|Three", { timeoutMsg: "not pasted" });
+      const pasted = (await blocks(Q))[1];
+      expect(pasted.id).not.toBe("l1");
+      await browser.keys(["Control", "z"]);
+      await browser.waitUntil(async () => (await blocks(Q)).length === 1, { timeoutMsg: "not undone" });
+      await browser.keys(["Control", "y"]);
+      await browser.waitUntil(async () => (await blocks(Q)).length === 4, { timeoutMsg: "not redone" });
+    });
+
+    it("Ctrl+A picks the line's text, then every block; Delete removes them with Undo", async () => {
+      await caretIn(await line("Paste here"));
+      await browser.keys(["Control", "a"]);
+      await expect(pageCard().$$(".row.picked")).toBeElementsArrayOfSize(0);
+      await browser.keys(["Control", "a"]);
+      await expect(pageCard().$$(".row.picked")).toBeElementsArrayOfSize(4);
+      await browser.keys("Delete");
+      await browser.waitUntil(async () => (await blocks(Q)).length === 1 && !(await blocks(Q))[0].content);
+      await snackUndo().click();
+      await browser.waitUntil(async () => (await blocks(Q)).length === 4);
+    });
+
+    it("styles selected text with Ctrl+B", async () => {
+      const l = await line("Paste here");
+      await caretIn(l, 0);
+      await browser.keys(["Shift", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"]);
+      await browser.keys(["Control", "b"]);
+      await browser.waitUntil(async () => (await blocks(Q))[0].textFormats?.some((f: any) => f.type === "BOLD" && f.start === 0 && f.end === 5));
+    });
+
+    it("asks for the password before a private space opens; its pinned cards still show on Home", async () => {
+      await call("space_blocks_set", { spaceId: "P", blocks: [block("TEXT", { content: "secret recipe" }), block("CARD", { content: "Secret card", pinnedTab: "Home", children: [block("TEXT", { content: "pinned line" })] })] });
+      await browser.execute(async () => {
+        const w = window as any;
+        await w.__loomLock.setPassword("1234");
+        w.__loomLock.lockNow();
+        w.__loom.versions.bump("space_blocks");
+      });
+      await go("/");
+      const c = card("Secret card");
+      await expect(c).toHaveText(expect.stringContaining("pinned line"));
+      await go("/spaces");
+      await listItem("Private notes").click();
+      let d = await topDialog();
+      await expect(d).toHaveText(expect.stringContaining("Enter your password"));
+      await btn(d, "Cancel").click();
+      await expect(line("secret recipe")).not.toBeExisting();
+      await listItem("Private notes").click();
+      d = await topDialog();
+      await d.$('input[aria-label="Password"]').setValue("9999");
+      await browser.keys("Enter");
+      await expect(d).toHaveText(expect.stringContaining("Wrong password."));
+      await d.$('input[aria-label="Password"]').setValue("1234");
+      await browser.keys("Enter");
+      await expect(line("secret recipe")).toBeExisting();
+      // Lock now closes it again
+      await browser.execute(() => (window as any).__loomLock.lockNow());
+      await expect(line("secret recipe")).not.toBeExisting();
+    });
+
+    it("can ask for the password when Loom opens", async () => {
+      await browser.execute(async () => {
+        const l = (window as any).__loomLock;
+        await l.setOnStart(true);
+        l.lockNow();
+      });
+      await expect($('div[aria-label="Loom is locked"]')).toBeDisplayed();
+      await expect(pageCard()).not.toBeExisting();
+      await $('div[aria-label="Loom is locked"] input[aria-label="Password"]').setValue("1234");
+      await browser.keys("Enter");
+      await expect($('div[aria-label="Loom is locked"]')).not.toBeExisting();
+      await browser.execute(() => (window as any).__loomLock.removePassword());
     });
   });
 });

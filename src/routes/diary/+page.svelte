@@ -16,6 +16,7 @@
   import Menu from "$lib/ui/Menu.svelte";
   import { sideScroll } from "$lib/ui/sideScroll";
   import { snackbar } from "$lib/ui/snackbar.svelte";
+  import { lock } from "$lib/security/lock.svelte";
 
   let notes = $state<DiaryNote[]>([]);
   let tags = $state<NoteTag[]>([]);
@@ -42,9 +43,11 @@
   // ---- The open entry (re-created when another entry opens, so each has its own draft)
   let open = $state<DiaryNote | null>(null);
   let openKey = $state(0);
-  function show(n: DiaryNote) {
+  function show(n: DiaryNote, ask = false) {
     open = n;
     openKey++;
+    // A private entry clicked in the list asks for the password right away
+    if (ask && n.isPrivate && n.id) lock.require("This diary entry is private.", n.id);
   }
   /** A day's entry, or a new one for that day. */
   function openDay(dateId: string) {
@@ -114,7 +117,7 @@
               style:--tag={tagColor(n.tag)}
               aria-current={isOpen(n)}
               aria-label="{entryDateLabel(n.dateId, jalali)}{moodLabel(n.mood) ? `, mood ${moodLabel(n.mood)}` : ''}{n.isPrivate ? ', private' : ''}"
-              onclick={() => show(n)}>
+              onclick={() => show(n, true)}>
               <span class="top">
                 {#if n.isPinned}<Icon name="pin" size={14} />{/if}
                 {#if n.isFavorite}<span class="heart"><Icon name="favorite" size={14} /></span>{/if}

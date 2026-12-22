@@ -17,6 +17,7 @@
   import Dialog from "$lib/ui/Dialog.svelte";
   import ImportDialog from "$lib/ui/ImportDialog.svelte";
   import UpdatesCard from "$lib/ui/UpdatesCard.svelte";
+  import PrivacyCard from "$lib/security/PrivacyCard.svelte";
   import { snackbar } from "$lib/ui/snackbar.svelte";
 
   // ---- Profile (the name greets you on Home; the numbers are Body & Goals' and set the targets)
@@ -266,6 +267,8 @@
     <p class="muted small">Tip: type <code>loom</code> in any terminal to open Loom, or <code>loom help</code> to see what else it can do.</p>
   </Card>
   {/if}
+
+  <PrivacyCard />
 
   <Card title="Backup & restore">
     <p class="muted">

@@ -10,7 +10,7 @@
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const meta = $derived(timerMeta(block));
   const work = $derived(meta.mode !== "BREAK");
   const max = $derived((work ? meta.workMin : meta.breakMin) * 60);

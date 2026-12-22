@@ -13,7 +13,7 @@
   }
   let { block }: { block: Block } = $props();
   const ed = useEditor();
-  const locked = $derived(ed.readOnly || block.isLocked);
+  const locked = $derived(ed.isReadOnly(block.id));
   const ERASER = "ERASER";
   const tall = $derived(block.secondaryContent === "tall");
   const strokes = $derived((block.sketchStrokes ?? []) as Stroke[]);
