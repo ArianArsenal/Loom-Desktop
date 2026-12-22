@@ -4,6 +4,7 @@
   import { fromGregorian, persianDigits } from "../jalali";
   import { prefs } from "../prefs.svelte";
   import { dayProgress } from "../data/habits";
+  import { updates } from "../updates.svelte";
   import { home } from "./homeData.svelte";
 
   let { oncustomize }: { oncustomize: () => void } = $props();
@@ -33,7 +34,15 @@
 <header>
   <div class="top">
     <div class="titles">
-      <h1>{greeting}</h1>
+      <div class="hello">
+        <h1>{greeting}</h1>
+        {#if updates.showOnHome}
+          <span class="new-version" role="status">
+            <a href="/settings#updates" title="Loom {updates.available?.version} is out: see what's new and update in Settings">New version available</a>
+            <button type="button" aria-label="Not now" title="Hide until the next version" onclick={() => updates.dismiss()}>✕</button>
+          </span>
+        {/if}
+      </div>
       <p class="muted" dir={isJalali() ? "rtl" : "auto"}>{homeDateLabel(clock.today)}</p>
     </div>
     <button class="icon-btn round" onclick={oncustomize} aria-label="Customize Home" title="Customize Home">
@@ -72,6 +81,46 @@
   .titles {
     flex: 1;
     min-width: 0;
+  }
+  .hello {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .hello h1 {
+    min-width: 0;
+  }
+  .new-version {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    border-radius: 14px;
+    background: var(--primary-container, color-mix(in srgb, var(--primary) 18%, transparent));
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .new-version a {
+    padding: 4px 4px 4px 12px;
+    color: var(--on-primary-container, var(--on-surface));
+    text-decoration: none;
+  }
+  .new-version a::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--error);
+    vertical-align: 1px;
+  }
+  .new-version button {
+    border: none;
+    background: transparent;
+    padding: 4px 10px 4px 6px;
+    color: var(--on-surface-variant);
+    font-size: 0.75rem;
   }
   h1 {
     font-size: 1.7rem;

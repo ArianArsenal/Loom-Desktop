@@ -13,6 +13,7 @@
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
   import SnackbarHost from "$lib/ui/SnackbarHost.svelte";
   import { isMac } from "$lib/platform";
+  import { updates } from "$lib/updates.svelte";
 
   let { children } = $props();
 
@@ -34,6 +35,7 @@
     ready = true;
     watchLaunches();
     setupAutostartOnce();
+    updates.start();
   });
 
   // Re-colour when any theme setting changes
@@ -112,7 +114,10 @@
       aria-current={active("/settings") ? "page" : undefined}
       title={collapsed ? "Settings" : undefined}
       aria-label="Settings">
-      <span class="pill"><Icon name="settings" size={22} /></span>
+      <span class="pill">
+        <Icon name="settings" size={22} />
+        {#if updates.available}<span class="dot" title="A new version of Loom is available" aria-label="New version available"></span>{/if}
+      </span>
       <span class="label">Settings</span>
     </a>
   </nav>
@@ -194,6 +199,20 @@
     flex: 1;
     min-width: 0;
     overflow-y: auto;
+  }
+  /* A new version: a dot on Settings */
+  .pill {
+    position: relative;
+  }
+  .dot {
+    position: absolute;
+    top: 2px;
+    right: 10px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--error);
+    box-shadow: 0 0 0 2px var(--surface-container-low);
   }
   /* Mac: room for the window buttons, and a strip to drag the window by */
   .titlebar {

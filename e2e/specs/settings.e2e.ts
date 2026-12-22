@@ -120,6 +120,42 @@ describe("Settings", () => {
     await expect($("dialog[open]")).not.toBeExisting();
   });
 
+  it("shows a new version: a dot on Settings, a note on Home that 'Not now' hides, and what's new", async () => {
+    const dot = () => $('nav a[href="/settings"] .dot');
+    await expect(dot()).not.toBeExisting();
+    await browser.execute(() => (window as any).__loomUpdates.fake("9.9.9", "## What's new\n- **Faster** start\n- Fixes"));
+    await expect(dot()).toBeExisting();
+    const card = $("#updates");
+    await expect(card).toHaveText(expect.stringContaining("Loom 9.9.9 is available"));
+    await expect(card.$(".notes h4")).toHaveText("What's new");
+    await expect(card.$(".notes li b")).toHaveText("Faster");
+    await expect(btn(card, "Update now")).toBeExisting();
+    // The switch is on by default and remembered on this computer only
+    const box = card.$('input[aria-label="Check for updates automatically"]');
+    await expect(box).toBeSelected();
+    await box.click();
+    await browser.waitUntil(async () => (await pref("update_auto_check", "laptop")) === "false");
+    await box.click();
+    await browser.waitUntil(async () => (await pref("update_auto_check", "laptop")) === "true");
+    // Home: the note beside the greeting opens Settings ▸ Updates; "Not now" hides it for this version
+    await go("/");
+    const note = $(".new-version");
+    await expect(note).toHaveText(expect.stringContaining("New version available"));
+    await note.$("a").click();
+    await expect($("#updates")).toBeDisplayed();
+    await go("/");
+    await $('.new-version button[aria-label="Not now"]').click();
+    await expect($(".new-version")).not.toBeExisting();
+    expect(await pref("update_dismissed_version", "laptop")).toBe("9.9.9");
+    await expect(dot()).toBeExisting();
+    // A newer version shows again
+    await browser.execute(() => (window as any).__loomUpdates.fake("9.9.10"));
+    await expect($(".new-version")).toBeExisting();
+    await browser.execute(() => (window as any).__loomUpdates.fake(null));
+    await expect(dot()).not.toBeExisting();
+    await go("/settings");
+  });
+
   it("refuses a file that isn't a backup and changes nothing", async () => {
     const bad = path.join(dataDir, "not-a-backup.json");
     fs.writeFileSync(bad, '{"hello": 1}');

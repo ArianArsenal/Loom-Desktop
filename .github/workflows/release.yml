@@ -52,7 +52,12 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the update files (the app only installs updates signed with this key)
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
+          # latest.json: what Loom's update check reads
+          includeUpdaterJson: true
           args: ${{ matrix.args }}
           # A tag push attaches the files to that tag's release (made if it doesn't exist yet)
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}

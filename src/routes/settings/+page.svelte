@@ -16,6 +16,7 @@
   import Card from "$lib/ui/Card.svelte";
   import Dialog from "$lib/ui/Dialog.svelte";
   import ImportDialog from "$lib/ui/ImportDialog.svelte";
+  import UpdatesCard from "$lib/ui/UpdatesCard.svelte";
   import { snackbar } from "$lib/ui/snackbar.svelte";
 
   // ---- Profile (the name greets you on Home; the numbers are Body & Goals' and set the targets)
@@ -294,6 +295,8 @@
       </div>
     {/if}
   </Card>
+
+  <UpdatesCard />
 
   <Card title="About">
     <div class="about">

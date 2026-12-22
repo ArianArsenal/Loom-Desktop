@@ -46,7 +46,19 @@
     "publisher": "Arian",
     "shortDescription": "Loom: your day, on your computer",
     "category": "Productivity",
-    "copyright": "© 2026 Arian Mohseni · MIT licence"
+    "copyright": "© 2026 Arian Mohseni · MIT licence",
+    "createUpdaterArtifacts": true
   },
-  "mainBinaryName": "loom-app"
+  "mainBinaryName": "loom-app",
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZCNjM2NjJCOTJGNjY4RDMKUldUVGFQYVNLMlpqYTBqdS96MzhwRUlqYlNjZmJYKytZOENxRzIxWDFLUE5HNlloNEZFUXJZYzYK",
+      "endpoints": [
+        "https://github.com/ArianArsenal/Loom-Desktop/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
 }

@@ -39,6 +39,8 @@ tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-autostart = "2.7.0"
 enable-ansi-support = "0.3.1"
 uuid = { version = "1", features = ["v4"] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 # Only to ask WebView2 for less memory while Loom is minimized (same versions Tauri already uses)
 [target.'cfg(windows)'.dependencies]

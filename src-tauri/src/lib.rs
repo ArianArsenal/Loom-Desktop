@@ -374,6 +374,9 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(tauri_plugin_dialog::init())
+        // Updates: checked against the latest GitHub release, signed with Loom's own key
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Minimized (also when started with Windows): WebView2 gives memory back until it's shown again
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Resized(_) = event {
