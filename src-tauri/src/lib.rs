@@ -247,6 +247,27 @@ fn startup_page() -> Option<String> {
     page_arg(&std::env::args().collect::<Vec<_>>())
 }
 
+/// Asks WebView2 to keep its memory low (pages stay loaded and timers keep running) or normal again.
+fn lean(w: &tauri::WebviewWindow, low: bool) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        let _ = w.with_webview(move |wv| unsafe {
+            if let Ok(core) = wv.controller().CoreWebView2() {
+                if let Ok(v19) = core.cast::<ICoreWebView2_19>() {
+                    let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+                    let _ = v19.SetMemoryUsageTargetLevel(level);
+                }
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (w, low);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -268,6 +289,14 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .plugin(tauri_plugin_dialog::init())
+        // Minimized (also when started with Windows): WebView2 gives memory back until it's shown again
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Resized(_) = event {
+                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                    lean(&w, w.is_minimized().unwrap_or(false));
+                }
+            }
+        })
         .setup(|app| {
             // The same folder the `loom` command uses (tests point LOOM_DATA_DIR at a throwaway one)
             let dir = paths::data_dir();
@@ -301,6 +330,7 @@ pub fn run() {
             if std::env::args().any(|a| a == "--minimized") {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.minimize();
+                    lean(&w, true);
                 }
             }
             Ok(())

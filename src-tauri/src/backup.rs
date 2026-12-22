@@ -238,17 +238,51 @@ pub fn write_safety_copy(conn: &Connection, media_dir: &Path, dir: &Path, label:
     fs::create_dir_all(dir).map_err(e)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(e)?.as_millis();
     export_zip(conn, media_dir, &dir.join(format!("{label}-{stamp}.zip")))?;
-    let mut copies: Vec<_> = fs::read_dir(dir).map_err(e)?.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "zip")).collect();
+    prune_safety_copies(dir);
+    Ok(())
+}
+
+/// Keeps the five newest safety copies, oldest by their time stamp (not their name, so a new
+/// "pre-erase" copy isn't taken for older than "pre-import" ones). Other files are never touched.
+fn prune_safety_copies(dir: &Path) {
+    let stamp = |p: &Path| -> Option<u128> {
+        let name = p.file_stem()?.to_str()?;
+        let rest = name.strip_prefix("pre-import-").or_else(|| name.strip_prefix("pre-erase-"))?;
+        rest.parse().ok()
+    };
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut copies: Vec<(u128, std::path::PathBuf)> = entries
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "zip"))
+        .filter_map(|p| stamp(&p).map(|t| (t, p)))
+        .collect();
     copies.sort();
     while copies.len() > 5 {
-        let _ = fs::remove_file(copies.remove(0));
+        let _ = fs::remove_file(copies.remove(0).1);
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_newest_safety_copies_by_time_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("loom-safety-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for t in 1..=6 {
+            fs::write(dir.join(format!("pre-import-{t}.zip")), b"x").unwrap();
+        }
+        fs::write(dir.join("pre-erase-7.zip"), b"x").unwrap();
+        fs::write(dir.join("Loom_Backup_mine.zip"), b"x").unwrap();
+        prune_safety_copies(&dir);
+        let mut names: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["Loom_Backup_mine.zip", "pre-erase-7.zip", "pre-import-4.zip", "pre-import-5.zip", "pre-import-6.zip", "pre-import-3.zip"].iter().map(|s| s.to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn backup_json() -> Value {
         json!({
