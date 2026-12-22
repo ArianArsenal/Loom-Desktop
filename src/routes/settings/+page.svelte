@@ -15,6 +15,7 @@
   import { ACCENTS, accentHex } from "$lib/theme";
   import Card from "$lib/ui/Card.svelte";
   import Dialog from "$lib/ui/Dialog.svelte";
+  import ImportDialog from "$lib/ui/ImportDialog.svelte";
   import { snackbar } from "$lib/ui/snackbar.svelte";
 
   // ---- Profile (the name greets you on Home; the numbers are Body & Goals' and set the targets)
@@ -85,7 +86,6 @@
 
   // ---- Backup by hand
   let busy = $state(false);
-  let confirmImport = $state(false);
   let importPath = $state("");
   async function exportBackup() {
     const path = await save({ defaultPath: `Loom_Backup_${dateIdOf(new Date())}.zip`, filters: [{ name: "Loom backup", extensions: ["zip"] }] });
@@ -105,20 +105,12 @@
     const path = await open({ multiple: false, filters: [{ name: "Loom backup", extensions: ["zip", "json"] }] });
     if (typeof path !== "string") return;
     importPath = path;
-    confirmImport = true;
   }
-  async function runImport() {
-    confirmImport = false;
-    busy = true;
-    try {
-      const msg = await backupApi.importFrom(importPath);
-      await refreshAll();
-      snackbar.show(msg);
-    } catch (e) {
-      snackbar.show(String(e));
-    } finally {
-      busy = false;
-    }
+  // The tests hand a file to the import dialog through this (the file picker is a native window)
+  (window as any).__loomImportFile = (p: string) => (importPath = p);
+  async function importDone(message: string) {
+    await refreshAll();
+    snackbar.show(message);
   }
 
   // ---- Weekly automatic backup (laptop-only settings)
@@ -276,8 +268,8 @@
 
   <Card title="Backup & restore">
     <p class="muted">
-      The same backup ZIP as the phone. Export here and import on the phone, or the other way round. Importing replaces everything on this
-      computer (a safety copy is saved first).
+      The same backup ZIP as the phone. Export here and import on the phone, or the other way round. Import adds to what's here, or replaces it: you
+      choose for each part (a safety copy is saved first).
     </p>
     <div class="row actions">
       <button class="btn" disabled={busy} onclick={exportBackup}>Export data</button>
@@ -332,10 +324,7 @@
   <p class="small muted">Your targets in Body & Goals are worked out again from these.</p>
 </Dialog>
 
-<Dialog bind:open={confirmImport} title="Replace all data?" confirmText="Import" destructive onconfirm={runImport}>
-  <p>Everything on this computer is replaced with the backup. A safety copy of the current data is saved first.</p>
-  <p class="muted small">{importPath}</p>
-</Dialog>
+<ImportDialog bind:path={importPath} ondone={importDone} />
 
 <Dialog bind:open={eraseOpen} title="Erase everything?" confirmText="Erase everything" destructive confirmEnabled={eraseText.trim() === "ERASE"} onconfirm={eraseAll}>
   <p>Every task, log, journal entry, space, photo and setting on this computer is deleted. A safety copy is saved first, so it can be imported back.</p>

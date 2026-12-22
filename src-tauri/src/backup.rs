@@ -11,7 +11,7 @@ use std::{
 };
 
 /// backup.json list key -> table, in the phone's field order
-const LISTS: &[(&str, &str)] = &[
+pub(crate) const LISTS: &[(&str, &str)] = &[
     ("dailyRecords", "daily_records"),
     ("tasks", "tasks"),
     ("taskSections", "task_sections"),
@@ -25,14 +25,14 @@ const LISTS: &[(&str, &str)] = &[
     ("foodItems", "food_items"),
 ];
 /// Written after the spaces and settings, like the phone does
-const LATE_LISTS: &[(&str, &str)] = &[
+pub(crate) const LATE_LISTS: &[(&str, &str)] = &[
     ("habits", "habits"),
     ("habitChecks", "habit_checks"),
     ("fastingSessions", "fasting_sessions"),
     ("birthdays", "birthdays"),
 ];
 /// Old top-level settings (backups made before every setting was in `preferences`)
-const SCALARS: &[(&str, &str, &str, &str)] = &[
+pub(crate) const SCALARS: &[(&str, &str, &str, &str)] = &[
     ("targetCalories", "target_calories", "int", "2800"),
     ("targetProtein", "target_protein", "int", "140"),
     ("targetCarbs", "target_carbs", "int", "350"),
@@ -43,11 +43,11 @@ const SCALARS: &[(&str, &str, &str, &str)] = &[
     ("dayRolloverHour", "day_rollover_hour", "int", "2"),
 ];
 /// backup.json key -> settings store
-const STORES: &[(&str, &str)] = &[("preferences", "prefs"), ("templatePrefs", "templates"), ("reminderPrefs", "reminders")];
-const SPACE_FIELDS: &[&str] = &["id", "title", "icon", "bannerUrl", "updatedAt", "isPinned", "tagsJson", "isPrivate", "isDeleted", "deletedAt"];
+pub(crate) const STORES: &[(&str, &str)] = &[("preferences", "prefs"), ("templatePrefs", "templates"), ("reminderPrefs", "reminders")];
+pub(crate) const SPACE_FIELDS: &[&str] = &["id", "title", "icon", "bannerUrl", "updatedAt", "isPinned", "tagsJson", "isPrivate", "isDeleted", "deletedAt"];
 const BACKUP_VERSION: i64 = 2;
 
-fn is_media_name(name: &str) -> bool {
+pub(crate) fn is_media_name(name: &str) -> bool {
     name.starts_with("media_") && !name.contains(['/', '\\']) && !name.contains("..")
 }
 
@@ -121,8 +121,14 @@ pub struct ImportResult {
     pub media: usize,
 }
 
-/// Replaces everything with the backup (a ZIP, or a bare backup.json from older phone versions).
-pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<ImportResult, String> {
+/// A backup's contents: backup.json's top level and the media files (name, bytes).
+pub struct Backup {
+    pub root: Map<String, Value>,
+    pub media: Vec<(String, Vec<u8>)>,
+}
+
+/// Reads a backup (a ZIP, or a bare backup.json from older phone versions) without changing anything.
+pub fn read_backup(src: &Path) -> Result<Backup, String> {
     let bytes = fs::read(src).map_err(e)?;
     let mut media: Vec<(String, Vec<u8>)> = vec![];
     let text = if bytes.starts_with(b"PK") {
@@ -147,9 +153,30 @@ pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<Imp
     };
     let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|err| format!("The backup can't be read: {err}"))?;
     let root = root.as_object().ok_or("The backup can't be read")?;
-    if !LISTS.iter().any(|(k, _)| root.contains_key(*k)) {
+    if !LISTS.iter().chain(LATE_LISTS).any(|(k, _)| root.contains_key(*k)) && !root.contains_key("notionSpaces") {
         return Err("This file isn't a Loom backup".into());
     }
+    Ok(Backup { root: root.clone(), media })
+}
+
+/// Copies the backup's media files that aren't on this computer yet (names are unique per file).
+pub fn add_media(media_dir: &Path, media: &[(String, Vec<u8>)]) -> Result<usize, String> {
+    fs::create_dir_all(media_dir).map_err(e)?;
+    let mut n = 0;
+    for (name, data) in media {
+        let dest = media_dir.join(name);
+        if !dest.exists() {
+            fs::write(dest, data).map_err(e)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+/// Replaces everything with the backup.
+pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<ImportResult, String> {
+    let Backup { root, media } = read_backup(src)?;
+    let root = &root;
 
     let tx = conn.transaction().map_err(e)?;
     // Old rows out (built-in foods stay)

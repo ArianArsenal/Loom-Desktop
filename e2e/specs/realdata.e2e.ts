@@ -56,4 +56,12 @@ const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "sc
     await call("backup_import", { path: zip });
     for (const s of spaces) expect(JSON.stringify(await call("space_blocks_get", { spaceId: s.id }))).toBe(before[s.id]);
   });
+  it("adds nothing when the same backup is imported on top of itself", async () => {
+    const counts = async () => Object.fromEntries((await call<any[]>("backup_preview", { path: zip })).map((a) => [a.key, a.mine]));
+    const before = await counts();
+    const r = await call<any>("backup_merge", { path: zip, choices: {} });
+    expect(r.__error).toBeUndefined();
+    expect({ added: r.added, combined: r.combined }).toEqual({ added: 0, combined: 0 });
+    expect(await counts()).toEqual(before);
+  });
 });

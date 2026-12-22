@@ -64,6 +64,62 @@ describe("Settings", () => {
     expect(copies.length).toBeGreaterThan(0);
   });
 
+  it("adds a backup on top of the data, area by area, after saying what will happen", async () => {
+    const zip = path.join(dataDir, "add-on-top.json");
+    fs.writeFileSync(zip, JSON.stringify({
+      backupVersion: 2,
+      exerciseTemplates: [{ id: 1, name: "Squat", category: "Legs" }, { id: 2, name: "Zercher Squat", category: "Legs" }],
+      tasks: [{ id: 99, title: "From the file", description: "", targetDate: "", isCompleted: false, status: "TO DO", priority: 1, tagsJson: "[]", sectionId: 1, subtasksJson: "[]", isRecurring: false, recurringInterval: "NONE", completionDateMillis: 0 }],
+      birthdays: [{ id: 1, name: "Leo", calendar: "Gregorian", month: 3, day: 4, year: null, note: "", remindDaysBefore: 0, createdAt: 0 }],
+    }));
+    const tasksBefore = (await rows("tasks")).map((t: any) => t.title).sort();
+    const library = (await rows("exercise_templates")).length;
+    await browser.execute((p: string) => (window as any).__loomImportFile(p), zip);
+    let d = await topDialog();
+    await expect(d).toHaveText(expect.stringContaining("Add to my data"));
+    const area = (label: string) => d.$(`.//div[contains(concat(" ", @class, " "), " area ")][.//b[normalize-space()="${label}"]]`);
+    await expect(area("Exercise library")).toHaveText(expect.stringContaining(`You have ${library} · the file has 2`));
+    // Every area starts on "Keep both"
+    await expect(area("Tasks").$('button[aria-checked="true"]')).toHaveText("Keep both");
+    await expect(d).toHaveText(expect.stringContaining("Not in this file, so left as they are"));
+    await btn(area("Tasks"), "Keep mine").click();
+    await btn(area("Birthdays"), "Use imported").click();
+    await btn(d, "Import…").click();
+    d = await topDialog();
+    await expect(d).toHaveText(expect.stringContaining("Import into your data?"));
+    await expect(d).toHaveText(expect.stringContaining("Tasks: your"));
+    await expect(d).toHaveText(expect.stringContaining("the file's 1 task is left out"));
+    await expect(d).toHaveText(expect.stringContaining("what's new among the file's 2 exercises is added"));
+    await expect(d).toHaveText(expect.stringContaining("exact duplicates are skipped"));
+    await expect(d).toHaveText(expect.stringContaining("A safety copy of everything is saved first"));
+    await btn(d, "Confirm").click();
+    await browser.waitUntil(async () => (await rows("exercise_templates")).length === library + 1, { timeoutMsg: "Zercher Squat not added" });
+    expect((await rows("exercise_templates")).filter((t: any) => t.name === "Squat")).toHaveLength(1);
+    expect((await rows("tasks")).map((t: any) => t.title).sort()).toEqual(tasksBefore);
+    expect((await rows("birthdays")).map((b: any) => b.name)).toEqual(["Leo"]);
+    await expect($("div.snack span")).toHaveText(expect.stringContaining("Imported:"));
+    await expect($("dialog[open]")).not.toBeExisting();
+  });
+
+  it("still offers replacing everything, and warns first", async () => {
+    const zip = path.join(dataDir, "add-on-top.json");
+    await browser.execute((p: string) => (window as any).__loomImportFile(p), zip);
+    let d = await topDialog();
+    await d.$('.//button[@role="radio"][.//b[normalize-space()="Replace everything"]]').click();
+    await expect(d.$(".areas")).not.toBeExisting();
+    await btn(d, "Import…").click();
+    d = await topDialog();
+    await expect(d).toHaveText(expect.stringContaining("Replace all data?"));
+    await expect(d).toHaveText(expect.stringContaining("every task, log, entry, space and setting you have now is removed"));
+    // Cancel goes back to the choices, as they were
+    await btn(d, "Cancel").click();
+    d = await topDialog();
+    await expect(d).toHaveText(expect.stringContaining("Import a backup"));
+    await expect(d.$('.//button[@role="radio"][.//b[normalize-space()="Replace everything"]]')).toHaveAttribute("aria-checked", "true");
+    await btn(d, "Cancel").click();
+    await expect($("dialog[open]")).not.toBeExisting();
+  });
+
   it("refuses a file that isn't a backup and changes nothing", async () => {
     const bad = path.join(dataDir, "not-a-backup.json");
     fs.writeFileSync(bad, '{"hello": 1}');

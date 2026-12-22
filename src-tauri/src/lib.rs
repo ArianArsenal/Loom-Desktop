@@ -2,6 +2,7 @@ pub mod autobackup;
 pub mod backup;
 pub mod cli;
 pub mod db;
+pub mod merge;
 pub mod paths;
 pub mod quick;
 pub mod starter;
@@ -90,6 +91,23 @@ fn backup_import(app: State<App>, path: String) -> Res<String> {
     // As the phone: lists the backup left empty get their starter data
     starter::seed(&mut conn)?;
     Ok(format!("Imported {} items and {} media files", r.rows, r.media))
+}
+
+/// What a backup holds and what's here already, per area (for "Add to my data").
+#[tauri::command]
+fn backup_preview(app: State<App>, path: String) -> Res<Vec<merge::AreaCount>> {
+    merge::preview(&lock(&app), &PathBuf::from(path))
+}
+
+/// Imports a backup on top of the data here: per area "both", "mine" or "theirs".
+#[tauri::command]
+fn backup_merge(app: State<App>, path: String, choices: std::collections::HashMap<String, String>) -> Res<merge::MergeResult> {
+    let mut conn = lock(&app);
+    backup::write_safety_copy(&conn, &app.media_dir, &app.backups_dir, "pre-import")
+        .map_err(|err| format!("Couldn't save a safety copy, nothing was changed: {err}"))?;
+    let r = merge::merge(&mut conn, &app.media_dir, &PathBuf::from(path), &choices)?;
+    starter::seed(&mut conn)?;
+    Ok(r)
 }
 
 /// Weekly backup, right now (also used when it's switched on). Returns where the ZIP went.
@@ -416,6 +434,8 @@ pub fn run() {
             space_blocks_set,
             backup_export,
             backup_import,
+            backup_preview,
+            backup_merge,
             media_path,
             media_add,
             auto_backup_now,

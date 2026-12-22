@@ -41,6 +41,11 @@ export const spacesApi = {
 export const backupApi = {
   exportTo: (path: string) => invoke<void>("backup_export", { path }),
   importFrom: (path: string) => invoke<string>("backup_import", { path }),
+  /** Per area: what's here and what the file holds (for "Add to my data") */
+  previewImport: (path: string) => invoke<ImportArea[]>("backup_preview", { path }),
+  /** Imports on top of the data here: per area "both", "mine" or "theirs" */
+  mergeImport: (path: string, choices: Record<string, ImportChoice>) =>
+    invoke<{ added: number; skipped: number; combined: number; replaced: number; media: number }>("backup_merge", { path, choices }),
   mediaPath: (url: string) => invoke<string | null>("media_path", { url }),
   mediaAdd: (path: string) => invoke<string>("media_add", { path }),
   mediaAddBytes: (data: number[], ext: string) => invoke<string>("media_add_bytes", { data, ext }),
@@ -49,3 +54,11 @@ export const backupApi = {
   mediaAddKindBytes: (data: number[], ext: string, kind: string) => invoke<string>("media_add_kind_bytes", { data, ext, kind }),
   openExternal: (target: string) => invoke<void>("open_external", { target }),
 };
+
+export type ImportChoice = "both" | "mine" | "theirs";
+export interface ImportArea {
+  key: string;
+  label: string;
+  mine: number;
+  file: number;
+}
