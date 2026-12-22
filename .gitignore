@@ -19,3 +19,6 @@ vite.config.ts.timestamp-*
 e2e/.data-roundtrip.zip
 e2e/.data*/
 e2e/.shots/
+
+# Notes for the phone app, kept on this computer only
+ANDROID_TODO.md

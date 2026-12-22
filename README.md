@@ -12,6 +12,14 @@ in a light window that shares its data with the Loom Android app.
 ![Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20Svelte-24C8DB?logo=tauri&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
+<br>
+
+[![Download for Windows](https://img.shields.io/badge/Download_for-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/ArianArsenal/Loom-Desktop/releases/latest/download/Loom-Windows-setup.exe)
+&nbsp;
+[![Download for Mac](https://img.shields.io/badge/Download_for-Mac-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ArianArsenal/Loom-Desktop/releases/latest/download/Loom-Mac.dmg)
+
+<sub>Windows 10 or 11 · macOS 13 or newer (Apple Silicon or Intel) · [all releases](https://github.com/ArianArsenal/Loom-Desktop/releases) · [how to install](#install)</sub>
+
 </div>
 
 <table>
@@ -102,10 +110,10 @@ and erasing everything.
 
 ## Install
 
-Download from the [latest release](../../releases/latest).
+Use the buttons at the top, or pick a file from the [latest release](../../releases/latest).
 
 ### Windows 10 or 11
-1. Download `Loom_<version>_x64-setup.exe` and run it.
+1. Download **Loom-Windows-setup.exe** and run it.
 2. Windows may say **"Windows protected your PC"**, because the app isn't signed with a paid certificate.
    Click **More info ▸ Run anyway**.
 3. It installs for your user only (no admin) and adds Start-menu and desktop shortcuts and the `loom`
@@ -114,7 +122,7 @@ Download from the [latest release](../../releases/latest).
 To update, run a newer setup over the old one. To uninstall: **Settings ▸ Apps ▸ Installed apps ▸ Loom**.
 
 ### Mac (macOS 13 Ventura or newer, Apple Silicon or Intel)
-1. Download `Loom_<version>_universal.dmg`, open it and drag **Loom** into **Applications**.
+1. Download **Loom-Mac.dmg**, open it and drag **Loom** into **Applications**.
 2. Loom isn't signed with a paid Apple Developer account, so macOS blocks it the first time (often saying
    it's "damaged"; it isn't). Open **Terminal** and run once:
    ```
@@ -125,6 +133,24 @@ To update, run a newer setup over the old one. To uninstall: **Settings ▸ Apps
 3. For the `loom` command: **Settings ▸ Terminal ▸ Install** (asks for your Mac password once).
 
 To update, drag a newer Loom into Applications and replace the old one. To uninstall, move Loom to the Bin.
+
+### Help, it won't open
+
+**Windows: "Windows protected your PC".** Windows shows this for apps without a paid code-signing
+certificate. Click **More info ▸ Run anyway**. If the download itself is blocked, open **Downloads** in
+your browser and choose **Keep**.
+
+**Mac: "Loom is damaged and can't be opened" or "Apple could not verify Loom".** The app isn't damaged:
+macOS says this about apps that aren't signed with a paid Apple Developer account. With Loom in
+Applications, open **Terminal** and run:
+```
+xattr -dr com.apple.quarantine /Applications/Loom.app
+```
+then open Loom again. If Terminal says "No such file", drag Loom from the `.dmg` window into
+**Applications** first.
+
+**Mac: "You can't use this version of the application Loom with this version of macOS".** Loom needs
+macOS 13 (Ventura) or newer; check under  ▸ About This Mac.
 
 ### Bring your phone's data over
 On the phone, **Settings ▸ Export data**; on the computer, **Settings ▸ Backup & restore ▸ Import data**
