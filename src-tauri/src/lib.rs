@@ -4,6 +4,7 @@ pub mod cli;
 pub mod db;
 pub mod paths;
 pub mod quick;
+pub mod starter;
 
 use rusqlite::Connection;
 use serde_json::{Map, Value};
@@ -86,6 +87,8 @@ fn backup_import(app: State<App>, path: String) -> Res<String> {
     backup::write_safety_copy(&conn, &app.media_dir, &app.backups_dir, "pre-import")
         .map_err(|err| format!("Couldn't save a safety copy, nothing was changed: {err}"))?;
     let r = backup::import(&mut conn, &app.media_dir, &PathBuf::from(path))?;
+    // As the phone: lists the backup left empty get their starter data
+    starter::seed(&mut conn)?;
     Ok(format!("Imported {} items and {} media files", r.rows, r.media))
 }
 
@@ -103,6 +106,7 @@ fn erase_all(app: State<App>) -> Res<String> {
     backup::write_safety_copy(&conn, &app.media_dir, &app.backups_dir, "pre-erase")
         .map_err(|err| format!("Couldn't save a safety copy, nothing was erased: {err}"))?;
     backup::erase_all(&mut conn, &app.media_dir)?;
+    starter::seed(&mut conn)?;
     Ok(app.backups_dir.to_string_lossy().into_owned())
 }
 
@@ -364,7 +368,9 @@ pub fn run() {
             // The same folder the `loom` command uses (tests point LOOM_DATA_DIR at a throwaway one)
             let dir = paths::data_dir();
             std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db"))?;
+            let mut conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db"))?;
+            // A new install starts with the phone's exercise library, task sections, tags and products
+            starter::seed(&mut conn)?;
             let media_dir = dir.join("media");
             std::fs::create_dir_all(&media_dir)?;
             // Photos are shown straight from the media folder (wherever the data folder is)

@@ -149,9 +149,9 @@ describe("Health", () => {
       const d = await topDialog();
       await btn(d, "Routines").click();
       await d.$('input[placeholder="Routine name (e.g. Push day)"]').setValue("Arms");
-      // Not in this small library: added as a new exercise
+      // Not in the library (built-ins included): added as a new exercise
       await d.$("#builder-name").click();
-      await d.$("#builder-name").setValue("Hammer Curls");
+      await d.$("#builder-name").setValue("Zottman Curl");
       await d.$(`.//button[contains(@class,"add")]`).click();
       await btn(d, "Add to routine").click();
       await pickExercise("push", "Push-ups", "builder-name");
@@ -168,7 +168,7 @@ describe("Health", () => {
       await btn(d, "Save").click();
       await browser.waitUntil(async () => (await rows("workout_presets")).some((p: any) => p.presetName === "Arms"));
       const arms = (await rows("workout_presets")).find((p: any) => p.presetName === "Arms");
-      expect(arms.exercises.map((x: any) => x.name)).toEqual(["Push-ups", "Hammer Curls"]);
+      expect(arms.exercises.map((x: any) => x.name)).toEqual(["Push-ups", "Zottman Curl"]);
       expect(arms.exercises[1].sets).toBe(4);
       // Delete with Undo
       await btn(d, "Delete").click();
