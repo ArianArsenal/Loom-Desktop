@@ -10,6 +10,7 @@
   import { bio, saveBio } from "$lib/data/body";
   import { dateIdOf, isJalali } from "$lib/dates.svelte";
   import { autostart, refreshAll } from "$lib/launch";
+  import { isMac } from "$lib/platform";
   import { laptop, prefs } from "$lib/prefs.svelte";
   import { ACCENTS, accentHex } from "$lib/theme";
   import Card from "$lib/ui/Card.svelte";
@@ -61,6 +62,18 @@
     installed = ok;
     startWithWindows = ok ? await autostart.isEnabled().catch(() => false) : false;
   });
+  // Mac: the loom command goes into /usr/local/bin (macOS asks for the password)
+  let cliReady = $state(false);
+  if (isMac) invoke<boolean>("cli_installed").then((v) => (cliReady = v));
+  async function installCli() {
+    try {
+      await invoke("install_cli");
+      cliReady = await invoke<boolean>("cli_installed");
+      snackbar.show("The loom command is ready: open a new Terminal window and type loom help");
+    } catch (e) {
+      if (String(e) !== "Cancelled") snackbar.show(String(e));
+    }
+  }
   async function toggleAutostart(on: boolean) {
     try {
       await (on ? autostart.enable() : autostart.disable());
@@ -238,6 +251,17 @@
     </label>
   </Card>
 
+  {#if isMac}
+  <Card title="Terminal">
+    <div class="switch-row">
+      <span>
+        The loom command
+        <span class="muted small sub">{!installed ? "Available in the installed app" : cliReady ? "Ready: type loom in Terminal to open Loom, or loom help to see what else it can do" : "Open Loom, add a task or log water from Terminal"}</span>
+      </span>
+      <button class="btn tonal" disabled={!installed || busy} onclick={installCli}>{cliReady ? "Reinstall" : "Install"}</button>
+    </div>
+  </Card>
+  {:else}
   <Card title="Startup">
     <label class="switch-row">
       <span>
@@ -248,6 +272,7 @@
     </label>
     <p class="muted small">Tip: type <code>loom</code> in any terminal to open Loom, or <code>loom help</code> to see what else it can do.</p>
   </Card>
+  {/if}
 
   <Card title="Backup & restore">
     <p class="muted">
@@ -418,7 +443,7 @@
     padding: 1px 6px;
     border-radius: 6px;
     background: var(--surface-container-highest);
-    font-family: Consolas, monospace;
+    font-family: var(--mono);
   }
   .swatches {
     display: flex;

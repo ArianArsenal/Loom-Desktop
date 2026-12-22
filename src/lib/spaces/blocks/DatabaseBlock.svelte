@@ -491,6 +491,6 @@
     font-size: 0.85rem;
   }
   .mono {
-    font-family: Consolas, monospace;
+    font-family: var(--mono);
   }
 </style>

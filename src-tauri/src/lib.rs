@@ -202,8 +202,14 @@ fn open_external(app: State<App>, target: String) -> Res<()> {
         }
         p.to_string_lossy().into_owned()
     };
-    // explorer hands a link to the default browser and a file to the app that opens it
-    std::process::Command::new("explorer").arg(path).spawn().map(|_| ()).map_err(db::e)
+    // Hands a link to the default browser and a file to the app that opens it
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener).arg(path).spawn().map(|_| ()).map_err(db::e)
 }
 
 /// Stores a pasted image.
@@ -233,7 +239,60 @@ fn test_resize(window: tauri::WebviewWindow, width: f64, height: f64) -> Res<()>
 #[tauri::command]
 fn is_installed() -> bool {
     let exe = std::env::current_exe().unwrap_or_default();
-    !cfg!(debug_assertions) && !test_mode() && exe.parent().is_some_and(|d| d.join("uninstall.exe").is_file())
+    if cfg!(debug_assertions) || test_mode() {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        // Running from inside Loom.app
+        return exe.to_string_lossy().contains(".app/Contents/MacOS/");
+    }
+    exe.parent().is_some_and(|d| d.join("uninstall.exe").is_file())
+}
+
+/// Mac: where the `loom` command goes, so any Terminal finds it.
+#[cfg(target_os = "macos")]
+const CLI_LINK: &str = "/usr/local/bin/loom";
+
+/// Mac: true when /usr/local/bin/loom points at this app's own `loom`.
+#[tauri::command]
+fn cli_installed() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let ours = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("loom")));
+        let link = std::fs::canonicalize(CLI_LINK).ok();
+        return ours.is_some() && ours.and_then(|o| o.canonicalize().ok()) == link;
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
+/// Mac: links /usr/local/bin/loom to the `loom` inside Loom.app. macOS asks for the user's password.
+#[tauri::command]
+fn install_cli() -> Res<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let exe = std::env::current_exe().map_err(db::e)?;
+        let ours = exe.parent().map(|d| d.join("loom")).ok_or("Can't find the loom command inside Loom")?;
+        if !ours.is_file() {
+            return Err("Can't find the loom command inside Loom".into());
+        }
+        // Goes inside quotes twice (AppleScript, then the shell): refuse what would need escaping
+        let path = ours.to_string_lossy().into_owned();
+        if path.contains(['\'', '"', '\\']) {
+            return Err("Move Loom to the Applications folder first".into());
+        }
+        let script = format!(
+            "do shell script \"mkdir -p /usr/local/bin && ln -sf '{path}' {CLI_LINK}\" with prompt \"Loom wants to add the loom command to the Terminal.\" with administrator privileges"
+        );
+        let out = std::process::Command::new("osascript").args(["-e", &script]).output().map_err(db::e)?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(if err.contains("-128") { "Cancelled".into() } else { format!("Couldn't add the loom command: {}", err.trim()) });
+        }
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    Err("Only needed on a Mac".into())
 }
 
 /// The page asked for on the command line (`loom health` starts the app with `--page health`).
@@ -270,7 +329,11 @@ fn lean(w: &tauri::WebviewWindow, low: bool) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Mac: the standard menu bar (Loom, File, Edit, View, Window), so Cmd+C/V/Z, Cmd+H, Cmd+M and Cmd+Q work
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(|handle| tauri::menu::Menu::default(handle));
+    builder
         // One window only: a second start hands its page to the open window, which comes forward
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -358,6 +421,8 @@ pub fn run() {
             open_external,
             startup_page,
             is_installed,
+            cli_installed,
+            install_cli,
             test_mode,
             test_resize
         ])

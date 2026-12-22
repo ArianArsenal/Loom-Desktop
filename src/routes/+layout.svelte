@@ -12,6 +12,7 @@
   import { setupAutostartOnce, watchLaunches } from "$lib/launch";
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
   import SnackbarHost from "$lib/ui/SnackbarHost.svelte";
+  import { isMac } from "$lib/platform";
 
   let { children } = $props();
 
@@ -69,7 +70,11 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="shell">
+<div class={["shell", { mac: isMac }]}>
+  {#if isMac}
+    <!-- The Mac's title bar is part of the window: this top strip moves it, the window buttons sit on it -->
+    <div class="titlebar" data-tauri-drag-region></div>
+  {/if}
   <nav aria-label="Main" class={{ collapsed }}>
     <div class="top">
       <button
@@ -96,7 +101,7 @@
       class="nav-btn"
       aria-pressed={fullscreen}
       aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-      title={(fullscreen ? "Exit full screen" : "Full screen") + " (F11)"}
+      title={(fullscreen ? "Exit full screen" : "Full screen") + (isMac ? " (⌃⌘F)" : " (F11)")}
       onclick={() => setFullscreen(!fullscreen)}>
       <span class="pill"><Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} size={22} /></span>
       <span class="label">{fullscreen ? "Exit full screen" : "Full screen"}</span>
@@ -189,6 +194,20 @@
     flex: 1;
     min-width: 0;
     overflow-y: auto;
+  }
+  /* Mac: room for the window buttons, and a strip to drag the window by */
+  .titlebar {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 22px;
+    z-index: 30;
+  }
+  .mac nav,
+  .mac nav.collapsed {
+    padding-top: 40px;
+  }
+  .mac main {
+    padding-top: 8px;
   }
   /* Folded by the button, or a narrow window: icons only */
   nav.collapsed {

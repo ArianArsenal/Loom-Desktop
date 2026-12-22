@@ -1,6 +1,7 @@
 <script lang="ts">
   // One journal entry (the phone's NoteEditor): its day, mood, feelings, the day's facts, tag, title and
   // text / checklist / photo blocks. Saves itself half a second after each change, and when it closes.
+  import { autosize } from "$lib/ui/autosize";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { onDestroy, tick, untrack } from "svelte";
   import { backupApi } from "../api";
@@ -335,6 +336,7 @@
           <textarea
             class="text"
             rows="1"
+            use:autosize={b.content}
             aria-label={i === 0 ? "Write about your day" : "Text"}
             placeholder={i === 0 && blocks.length === 1 ? "How was your day?" : ""}
             value={b.content}

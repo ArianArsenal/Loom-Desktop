@@ -91,7 +91,7 @@
     border: none;
     border-bottom: 1px solid var(--primary);
     background: transparent;
-    font: 1rem Consolas, monospace;
+    font: 1rem var(--mono);
     color: var(--on-surface);
     padding: 4px 0;
     outline: none;

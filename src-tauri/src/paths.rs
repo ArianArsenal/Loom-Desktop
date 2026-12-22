@@ -4,13 +4,24 @@ use std::path::PathBuf;
 
 pub const IDENTIFIER: &str = "com.arian.loom";
 
-/// `LOOM_DATA_DIR` (used by the tests), else %APPDATA%\com.arian.loom (Tauri's app data folder).
+/// `LOOM_DATA_DIR` (used by the tests), else Tauri's app data folder:
+/// Windows %APPDATA%\com.arian.loom, macOS ~/Library/Application Support/com.arian.loom.
 pub fn data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("LOOM_DATA_DIR") {
         return PathBuf::from(d);
     }
+    #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    #[cfg(target_os = "macos")]
+    let base = home().join("Library").join("Application Support");
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("share"));
     base.join(IDENTIFIER)
+}
+
+/// The user's home folder.
+pub fn home() -> PathBuf {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub fn db_file() -> PathBuf {

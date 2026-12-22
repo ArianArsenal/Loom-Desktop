@@ -553,7 +553,7 @@
     gap: 6px;
   }
   .md {
-    font-family: Consolas, monospace;
+    font-family: var(--mono);
   }
   .empty-page {
     display: flex;

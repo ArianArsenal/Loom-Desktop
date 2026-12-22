@@ -1,5 +1,6 @@
 // How the window reacts to the `loom` command and to Windows: opening on a page, catching up on
 // changes made from the terminal, and starting with Windows.
+import { isMac } from "./platform";
 import { goto } from "$app/navigation";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -61,7 +62,8 @@ export function watchLaunches() {
 const LAPTOP = "laptop";
 
 export async function setupAutostartOnce() {
-  if (!(await invoke<boolean>("is_installed"))) return;
+  // Mac: Loom doesn't open at login (the user chose not to have it there)
+  if (isMac || !(await invoke<boolean>("is_installed"))) return;
   const done = (await prefsApi.all(LAPTOP)).some((p) => p.key === "autostart_setup");
   if (done) return;
   try {

@@ -63,13 +63,18 @@
   async function record() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "" });
+      // Windows records WebM (Opus); a Mac's engine records MP4 audio (AAC), saved as .m4a
+      const type = ["audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
+      const rec = new MediaRecorder(stream, type ? { mimeType: type } : {});
+      recorder = rec;
       chunks = [];
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunks, { type: "audio/webm" });
-        const url = await backupApi.mediaAddKindBytes([...new Uint8Array(await blob.arrayBuffer())], "webm", "audio");
+        const mime = rec.mimeType || chunks[0]?.type || "audio/webm";
+        const blob = new Blob(chunks, { type: mime });
+        const ext = mime.includes("mp4") || mime.includes("aac") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
+        const url = await backupApi.mediaAddKindBytes([...new Uint8Array(await blob.arrayBuffer())], ext, "audio");
         ed.update(block.id, { url, content: block.content || `Voice note ${new Date().toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` });
       };
       recorder.start();

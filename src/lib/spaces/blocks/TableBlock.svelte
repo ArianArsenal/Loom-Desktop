@@ -2,6 +2,7 @@
   // A table: editable cells (stored as the phone's cell JSON), an optional bold header row, per-cell
   // colour, column widths and row heights, add a row or column, and delete a cell, row or column.
   // Wide tables scroll sideways.
+  import { autosize } from "$lib/ui/autosize";
   import { encodeCell, parseCell, type Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
   import { snackbar } from "../../ui/snackbar.svelte";
@@ -76,6 +77,7 @@
               <textarea
                 rows="1"
                 aria-label="Row {r + 1}, column {c + 1}"
+                use:autosize={v.text}
                 value={v.text}
                 readonly={locked}
                 dir="auto"

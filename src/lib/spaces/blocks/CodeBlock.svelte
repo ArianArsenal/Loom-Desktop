@@ -1,6 +1,7 @@
 <script lang="ts">
   // Code: monospace text with its language (shown, and kept for the phone) and a copy button. Tab
   // indents by two spaces.
+  import { autosize } from "$lib/ui/autosize";
   import type { Block } from "../../data/spaces";
   import { snackbar } from "../../ui/snackbar.svelte";
   import { useEditor } from "../editorState.svelte";
@@ -25,6 +26,8 @@
   </div>
   <textarea
     aria-label="Code"
+    rows="2"
+    use:autosize={block.content}
     spellcheck="false"
     placeholder="// write code here"
     value={block.content}
@@ -51,7 +54,7 @@
     border: none;
     background: transparent;
     color: var(--on-surface-variant);
-    font-family: Consolas, monospace;
+    font-family: var(--mono);
     font-size: 0.78rem;
   }
   .small-btn {
@@ -68,7 +71,7 @@
     border: none;
     background: transparent;
     padding: 10px 14px;
-    font: 0.88rem/1.5 Consolas, "Cascadia Mono", monospace;
+    font: 0.88rem/1.5 var(--mono);
     color: var(--on-surface);
     outline: none;
     white-space: pre;

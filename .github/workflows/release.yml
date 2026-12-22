@@ -1,0 +1,83 @@
+# Builds Loom for Windows (NSIS installer) and Mac (one universal app for Apple Silicon and Intel).
+# - Push a version tag (git tag v0.2.0 && git push origin v0.2.0): both are attached to that release.
+# - Run it by hand (Actions ▸ Build ▸ Run workflow): both are built and kept as downloadable artifacts.
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npx vitest run
+      # The bundled `loom` command must exist before the app crate builds
+      - run: node scripts/build-cli.mjs
+      - run: cargo test --lib --bins
+        working-directory: src-tauri
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: ""
+            bundles: src-tauri/target/release/bundle/nsis/*.exe
+          - name: Mac
+            os: macos-latest
+            args: --target universal-apple-darwin
+            bundles: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ${{ matrix.args }}
+          # A tag push attaches the files to that tag's release (made if it doesn't exist yet)
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+          releaseName: Loom ${{ github.ref_name }}
+          releaseBody: See the README for what's new and how to install.
+          releaseDraft: false
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: Loom-${{ matrix.name }}
+          path: ${{ matrix.bundles }}
+          if-no-files-found: error

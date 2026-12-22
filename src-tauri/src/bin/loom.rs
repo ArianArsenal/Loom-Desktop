@@ -93,15 +93,17 @@ fn confirm(question: &str) -> Result<bool, String> {
 }
 
 fn downloads_dir() -> PathBuf {
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let home = paths::home();
     let d = home.join("Downloads");
     if d.is_dir() { d } else { home }
 }
 
 /// Starts the window app next to this program (or brings the open one forward) and returns at once.
 fn open_app(page: Option<&str>, fullscreen: bool) -> Result<(), String> {
+    // Through the Mac's /usr/local/bin/loom link: the real file sits inside Loom.app, next to the app
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let app = exe.parent().unwrap_or(Path::new(".")).join("loom-app.exe");
+    let exe = exe.canonicalize().unwrap_or(exe);
+    let app = exe.parent().unwrap_or(Path::new(".")).join(format!("loom-app{}", std::env::consts::EXE_SUFFIX));
     if !app.is_file() {
         return Err(format!("Can't find the Loom app next to this command ({})", app.display()));
     }

@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import { newBlock } from "../data/spaces";
   import { LINE_TYPES, matching, type BlockChoice } from "./blockTypes";
+  import BlockIcon from "./BlockIcon.svelte";
   import { useEditor } from "./editorState.svelte";
 
   const ed = useEditor();
@@ -95,7 +96,7 @@
         onmousedown={(e) => e.preventDefault()}
         onmouseenter={() => (active = i)}
         onclick={() => pick(c)}>
-        <span class="ic" aria-hidden="true">{c.icon}</span>
+        <BlockIcon type={c.type} />
         <span class="txt"><b>{c.label}</b><span class="small muted">{c.hint}</span></span>
       </button>
     {:else}
@@ -130,17 +131,6 @@
   }
   button.on {
     background: color-mix(in srgb, var(--primary) 16%, transparent);
-  }
-  .ic {
-    width: 32px;
-    height: 32px;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 8px;
-    background: var(--surface-container);
-    font-size: 1rem;
   }
   .txt {
     display: flex;

@@ -4,6 +4,7 @@
   import { TEXT_TYPES, toggleFormat, type Block } from "../data/spaces";
   import { snackbar } from "../ui/snackbar.svelte";
   import { CHOICES, labelOf, LINE_TYPES } from "./blockTypes";
+  import BlockIcon from "./BlockIcon.svelte";
   import { useEditor } from "./editorState.svelte";
   import CalendarBlock from "./blocks/CalendarBlock.svelte";
   import CardBlock from "./blocks/CardBlock.svelte";
@@ -182,7 +183,7 @@
     <p class="small muted head">Turn into</p>
     <div class="turn">
       {#each CHOICES as c (c.type)}
-        <button type="button" role="menuitem" title={c.label} aria-label="Turn into {c.label}" class={{ on: c.type === block.type }} onclick={act(() => turnInto(c.type))}>{c.icon}</button>
+        <button type="button" role="menuitem" title={c.label} aria-label="Turn into {c.label}" class={{ on: c.type === block.type }} onclick={act(() => turnInto(c.type))}><BlockIcon type={c.type} size={30} /></button>
       {/each}
     </div>
     <button type="button" role="menuitem" onclick={act(() => ed.duplicate(block.id))}>Duplicate</button>
@@ -309,9 +310,18 @@
     color: var(--on-surface);
     font-weight: 700;
   }
+  /* The icon tile is the button: no frame of its own */
+  .turn button {
+    padding: 0;
+    border: none;
+    display: inline-flex;
+  }
+  .turn button:hover {
+    filter: brightness(1.15);
+  }
   .turn button.on {
-    border-color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 16%, transparent);
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
   }
   .swatches .hl {
     color: var(--on-surface-variant);

@@ -8,7 +8,9 @@
 }
 
 html {
-  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  /* Each computer's own UI font: Segoe UI on Windows, San Francisco on a Mac (both cover Persian) */
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: Consolas, "Cascadia Mono", "SF Mono", Menlo, monospace;
   font-size: 15px;
   line-height: 1.45;
   color: var(--on-background);

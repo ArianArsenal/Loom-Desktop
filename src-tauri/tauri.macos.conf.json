@@ -1,0 +1,27 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "Loom",
+        "width": 1200,
+        "height": 740,
+        "minWidth": 420,
+        "minHeight": 480,
+        "center": true,
+        "maximized": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "signingIdentity": "-"
+    }
+  }
+}
