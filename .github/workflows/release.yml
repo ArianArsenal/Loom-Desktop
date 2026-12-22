@@ -12,33 +12,8 @@ permissions:
   contents: write
 
 jobs:
-  test:
-    name: Tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: npm ci
-      - run: npx vitest run
-      # The bundled `loom` command must exist before the app crate builds
-      - run: node scripts/build-cli.mjs
-      - run: cargo test --lib --bins
-        working-directory: src-tauri
-
   build:
     name: Build (${{ matrix.name }})
-    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +40,11 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      # Tests first, on the same machine (GitHub's Macs are scarce: one per run)
+      - run: npx vitest run
+      - run: node scripts/build-cli.mjs
+      - run: cargo test --lib --bins
+        working-directory: src-tauri
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
