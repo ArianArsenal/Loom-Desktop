@@ -7,7 +7,7 @@ in a light window that shares its data with the Loom Android app.
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.2.0-6B8E76)
+![Version](https://img.shields.io/badge/version-0.3.0-6B8E76)
 ![Offline](https://img.shields.io/badge/works-offline-555)
 ![Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20Svelte-24C8DB?logo=tauri&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
