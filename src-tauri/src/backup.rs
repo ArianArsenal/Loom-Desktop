@@ -231,6 +231,8 @@ pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<Imp
         }
     }
     tx.commit().map_err(e)?;
+    // The data here was replaced: the next sync with the phone matches everything again
+    crate::sync::store::reset(conn)?;
 
     fs::create_dir_all(media_dir).map_err(e)?;
     for (name, data) in &media {
@@ -251,6 +253,7 @@ pub fn erase_all(conn: &mut Connection, media_dir: &Path) -> Result<(), String> 
     tx.execute_batch("DELETE FROM notion_spaces; DELETE FROM space_blocks; DELETE FROM prefs WHERE store IN ('prefs', 'templates', 'reminders');")
         .map_err(e)?;
     tx.commit().map_err(e)?;
+    crate::sync::store::reset(conn)?;
     if let Ok(dir) = fs::read_dir(media_dir) {
         for f in dir.flatten() {
             if is_media_name(&f.file_name().to_string_lossy()) {
@@ -274,7 +277,7 @@ pub fn write_safety_copy(conn: &Connection, media_dir: &Path, dir: &Path, label:
 fn prune_safety_copies(dir: &Path) {
     let stamp = |p: &Path| -> Option<u128> {
         let name = p.file_stem()?.to_str()?;
-        let rest = name.strip_prefix("pre-import-").or_else(|| name.strip_prefix("pre-erase-"))?;
+        let rest = name.strip_prefix("pre-import-").or_else(|| name.strip_prefix("pre-erase-")).or_else(|| name.strip_prefix("pre-sync-"))?;
         rest.parse().ok()
     };
     let Ok(entries) = fs::read_dir(dir) else { return };

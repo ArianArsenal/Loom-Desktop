@@ -2,7 +2,9 @@
   // New / Edit Task (the phone's task editor): details, deadline, status, priority, section, tags,
   // subtasks and repeat.
   import { untrack } from "svelte";
-  import { clock, shortDateLabel } from "../dates.svelte";
+  import { clock, isJalali, shortDateLabel } from "../dates.svelte";
+  import DatePicker from "../ui/DatePicker.svelte";
+  import SectionPicker from "./SectionPicker.svelte";
   import { decodeList, save } from "../data/live.svelte";
   import { deleteTask, newSubtask, newTask, recurrenceWeekdays, restoreTask, saveEdited, STATUSES, type SubTask, type Task } from "../data/tasks";
   import Dialog from "../ui/Dialog.svelte";
@@ -25,6 +27,7 @@
   let newTagOpen = $state(false);
   let newTagName = $state("");
   let newTagColor = $state("#6B8E76");
+  let pickDate = $state(false);
 
   // Fresh copy each time the editor opens (and only then: new tags or sections must not reset it)
   $effect(() => {
@@ -101,17 +104,18 @@
     <div>
       <label class="field-label" for="deadline">Deadline</label>
       <div class="row">
-        <input id="deadline" class="field" type="date" min={task?.targetDate && task.targetDate < clock.today ? task.targetDate : clock.today} bind:value={t.targetDate} />
+        <button id="deadline" type="button" class="field date-btn" onclick={() => (pickDate = true)}>
+          <span class="spacer">{t.targetDate ? shortDateLabel(t.targetDate) : "No deadline"}</span>
+          <Icon name="calendar" size={18} />
+        </button>
         {#if t.targetDate}<button type="button" class="btn text" onclick={() => (t.targetDate = "")}>Clear</button>{/if}
       </div>
-      {#if t.targetDate}<p class="muted small">{shortDateLabel(t.targetDate)}</p>{/if}
+      {#if t.targetDate}<p class="muted small">{shortDateLabel(t.targetDate, !isJalali())}</p>{/if}
     </div>
     <div>
       <label class="field-label" for="section">Section</label>
       <div class="row">
-        <select id="section" class="field" bind:value={t.sectionId}>
-          {#each home.sections as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-        </select>
+        <SectionPicker bind:value={t.sectionId} onnew={() => (newSectionOpen = true)} />
         <button type="button" class="icon-btn" aria-label="New section" title="New section" onclick={() => (newSectionOpen = true)}><Icon name="add" /></button>
       </div>
     </div>
@@ -204,6 +208,15 @@
   {/if}
 </Dialog>
 
+<DatePicker
+  bind:open={pickDate}
+  title="Deadline"
+  jalali={isJalali()}
+  switchable
+  value={t.targetDate}
+  min={task?.targetDate && task.targetDate < clock.today ? task.targetDate : clock.today}
+  onpick={(d) => (t.targetDate = d)} />
+
 <Dialog bind:open={confirmDelete} title="Delete task?" confirmText="Delete" destructive onconfirm={onDelete}>
   <p>“{task?.title}” will be deleted.</p>
 </Dialog>
@@ -222,6 +235,15 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
+  }
+  .date-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    text-align: start;
+    cursor: pointer;
   }
   .chips {
     display: flex;

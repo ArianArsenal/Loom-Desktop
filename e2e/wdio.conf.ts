@@ -44,7 +44,7 @@ export const config: WebdriverIO.Config = {
   beforeSession() {
     driver = spawn(tauriDriver, ["--native-driver", edgeDriver], {
       stdio: [null, process.stdout, process.stderr],
-      env: { ...process.env, LOOM_DATA_DIR: dataDir },
+      env: { ...process.env, LOOM_DATA_DIR: dataDir, LOOM_NO_MDNS: "1" },
     });
   },
 

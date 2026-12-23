@@ -50,6 +50,9 @@
     if (deleteSection) await remove("task_sections", { id: deleteSection.id });
     deleteOpen = false;
   }
+  /** A task's tags with their colours (a tag deleted since shows grey) */
+  const tagsOf = (task: Task) =>
+    decodeList<string>(task.tagsJson).map((name) => ({ name, color: home.tags.find((g) => g.name === name)?.colorHex ?? "var(--outline)" }));
   const nextStatus = (s: string) => (s === "TO DO" ? "IN PROGRESS" : s === "IN PROGRESS" ? "DONE" : "TO DO");
 </script>
 
@@ -111,6 +114,7 @@
                   <div class="kcard">
                     <button class="ktitle" onclick={() => edit(t)} dir="auto">{t.title}</button>
                     {#if t.targetDate}<p class="small muted">{shortDateLabel(t.targetDate)}</p>{/if}
+                    {@render tagRow(t)}
                     <div class="row">
                       <button class="icon-btn" aria-label="Move back" disabled={status === "TO DO"} onclick={() => setStatus(t, STATUSES[STATUSES.indexOf(status) - 1])}
                         ><Icon name="chevronLeft" size={18} /></button>
@@ -139,6 +143,7 @@
                   {#if t.isRecurring}<span>↻</span>{/if}
                   {#if subs.length}<span>{subs.filter((s) => s.isCompleted).length}/{subs.length}</span>{/if}
                 </span>
+                {@render tagRow(t)}
               </button>
               <button class="status chip" title="Change status" onclick={() => setStatus(t, nextStatus(t.status))}>{t.status}</button>
               <button class="icon-btn" role="checkbox" aria-checked={t.isCompleted} aria-label={t.isCompleted ? "Mark not done" : "Mark done"} onclick={() => tick(t)}>
@@ -166,6 +171,15 @@
     </button>
   {/if}
 </Card>
+
+{#snippet tagRow(task: Task)}
+  {@const list = tagsOf(task)}
+  {#if list.length}
+    <span class="tags" aria-label="Tags">
+      {#each list as g (g.name)}<span class="tag" style:--tag={g.color} dir="auto">{g.name}</span>{/each}
+    </span>
+  {/if}
+{/snippet}
 
 <TaskEditor bind:open={editorOpen} task={editing} />
 
@@ -243,6 +257,21 @@
     display: flex;
     gap: 10px;
     color: var(--on-surface-variant);
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+  }
+  .tag {
+    font-size: 0.72rem;
+    line-height: 1;
+    padding: 3px 8px;
+    border-radius: 999px;
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--tag) 28%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tag) 60%, transparent);
   }
   .done .title {
     text-decoration: line-through;

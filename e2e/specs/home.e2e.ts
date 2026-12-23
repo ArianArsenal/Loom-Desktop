@@ -4,6 +4,16 @@ const record = async () => (await rows("daily_records", { eq: { dateId: today() 
 const btn = (scope: any, text: string) => scope.$(`.//button[normalize-space()="${text}"]`);
 const setClock = (d: Date | null) => browser.execute((ms) => (window as any).__loom.clock.set(ms), d ? d.getTime() : null);
 /** Sets an <input> value the way typing would (works for date inputs too). */
+/** Picks a day in the date picker the given button opens (moving month by month to it) */
+const pickDay = async (opener: any, id: string, jalali = false) => {
+  await opener.click();
+  await browser.waitUntil(async () => (await $$("dialog[open]").length) >= 2);
+  const p = (await $$("dialog[open]")).at(-1)!;
+  if (jalali) await p.$(".//button[@role='radio'][normalize-space()='Jalali']").click();
+  for (let i = 0; i < 14 && !(await p.$(`button[data-day="${id}"]`).isExisting()); i++) await p.$('button[aria-label="Next month"]').click();
+  await p.$(`button[data-day="${id}"]`).click();
+  await p.$(".//button[normalize-space()='Done']").click();
+};
 const setInput = async (el: any, value: string) =>
   browser.execute(
     (e: HTMLInputElement, v: string) => {
@@ -437,8 +447,9 @@ describe("Home", () => {
       await expect(btn(d, "Save")).toBeDisabled();
       await d.$('input[placeholder="Title"]').setValue("Apply to TU Delft");
       await d.$('textarea[placeholder="Details (optional)"]').setValue("Motivation letter");
-      await setInput(d.$("#deadline"), dayOffset(10));
-      await d.$("#section").selectByVisibleText("Code");
+      await pickDay(d.$("#deadline"), dayOffset(10));
+      await d.$("#section").click();
+      await d.$(".//div[@role='listbox']//button[@role='option'][normalize-space()='Code']").click();
       await btn(d, "IN PROGRESS").click();
       await d.$(`.//button[contains(@class,"chip")][normalize-space()="5"]`).click();
       await btn(d, "University").click();
@@ -465,6 +476,43 @@ describe("Home", () => {
       });
       expect(JSON.parse(t.tagsJson).sort()).toEqual(["Apply", "University"]);
       expect(JSON.parse(t.subtasksJson).map((s: any) => s.title)).toEqual(["Letter"]);
+      // Its tags show on the list
+      await expect(taskRow("Apply to TU Delft").$(".tags")).toHaveText(expect.stringContaining("University"));
+      await expect(taskRow("Apply to TU Delft").$(".tags")).toHaveText(expect.stringContaining("Apply"));
+    });
+
+    it("picks a deadline in the Jalali calendar too", async () => {
+      await taskRow("Apply to TU Delft").$("button.body").click();
+      const d = dialog();
+      await pickDay(d.$("#deadline"), dayOffset(20), true);
+      await btn(d, "Save").click();
+      await browser.waitUntil(async () => (await rows("tasks", { eq: { title: "Apply to TU Delft" } }))[0].targetDate === dayOffset(20));
+    });
+
+    it("renames and deletes a section from the editor's list (right-click)", async () => {
+      await btn(c(), "+ Add Task").click();
+      const d = dialog();
+      await d.$("#section").click();
+      const opt = (name: string) => d.$(`.//div[@role='listbox']//button[@role='option'][normalize-space()='${name}']`);
+      await opt("Code").click({ button: "right" });
+      await d.$(".//button[@role='menuitem'][normalize-space()='Rename']").click();
+      const r = (await $$("dialog[open]")).at(-1)!;
+      await r.$('input[aria-label="Section name"]').setValue("Coding");
+      await r.$(".//button[normalize-space()='Save']").click();
+      await browser.waitUntil(async () => (await rows("task_sections", { eq: { id: 2 } }))[0]?.name === "Coding");
+      await d.$("#section").click();
+      await opt("Coding").click({ button: "right" });
+      await d.$(".//button[@role='menuitem'][normalize-space()='Delete']").click();
+      const confirm = (await $$("dialog[open]")).at(-1)!;
+      await confirm.$(".//button[normalize-space()='Delete']").click();
+      await browser.waitUntil(async () => (await rows("task_sections", { eq: { id: 2 } })).length === 0);
+      // Undo brings it back
+      await $(".//div[contains(@class,'snack')]//button[normalize-space()='Undo']").click();
+      await browser.waitUntil(async () => (await rows("task_sections", { eq: { id: 2 } })).length === 1);
+      await btn(d, "Cancel").click();
+      // Back as it was for the next tests
+      const s = (await rows("task_sections", { eq: { id: 2 } }))[0];
+      await call("db_upsert", { table: "task_sections", row: { ...s, name: "Code" } });
     });
 
     it("edits a task and clears its deadline", async () => {
@@ -473,7 +521,7 @@ describe("Home", () => {
       await expect(d.$("h2")).toHaveText("Edit Task");
       const title = d.$('input[placeholder="Title"]');
       await title.setValue("Someday big idea");
-      await setInput(d.$("#deadline"), dayOffset(3));
+      await pickDay(d.$("#deadline"), dayOffset(3));
       await btn(d, "Clear").click();
       await btn(d, "Save").click();
       await expect(taskRow("Someday big idea")).toBeExisting();

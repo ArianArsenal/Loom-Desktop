@@ -5,5 +5,12 @@
   <!-- Audio blocks in Spaces can record from the microphone -->
   <key>NSMicrophoneUsageDescription</key>
   <string>Loom records voice notes into audio blocks in Spaces when you ask it to.</string>
+  <!-- Sync with the phone: found on the Wi-Fi only while the Sync window is open -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Loom syncs with Loom on your phone over your Wi-Fi while the Sync window is open.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_loom-sync._tcp</string>
+  </array>
 </dict>
 </plist>

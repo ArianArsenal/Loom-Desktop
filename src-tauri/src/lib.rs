@@ -6,6 +6,7 @@ pub mod merge;
 pub mod paths;
 pub mod quick;
 pub mod starter;
+pub mod sync;
 
 use rusqlite::Connection;
 use serde_json::{Map, Value};
@@ -126,6 +127,72 @@ fn erase_all(app: State<App>) -> Res<String> {
     backup::erase_all(&mut conn, &app.media_dir)?;
     starter::seed(&mut conn)?;
     Ok(app.backups_dir.to_string_lossy().into_owned())
+}
+
+// ---------------------------------------------------------------- sync with the phone
+
+#[derive(Clone)]
+struct SyncHost(tauri::AppHandle);
+
+impl sync::net::Host for SyncHost {
+    fn with_db<R>(&self, f: impl FnOnce(&mut Connection) -> R) -> R {
+        let app = self.0.state::<App>();
+        let mut conn = lock(&app);
+        f(&mut conn)
+    }
+    fn media_dir(&self) -> PathBuf {
+        self.0.state::<App>().media_dir.clone()
+    }
+    fn backups_dir(&self) -> PathBuf {
+        self.0.state::<App>().backups_dir.clone()
+    }
+    fn show(&self, status: &sync::net::Status) {
+        let _ = self.0.emit("loom://sync", status);
+    }
+}
+
+/// Paired phone and last sync (Settings ▸ Sync)
+#[tauri::command]
+fn sync_info(app: tauri::AppHandle, hub: State<sync::net::Hub>) -> sync::net::Status {
+    hub.info(&SyncHost(app))
+}
+
+/// Opens the Sync window's listener (and the mDNS announcement) for a few minutes
+#[tauri::command]
+fn sync_open(app: tauri::AppHandle, hub: State<sync::net::Hub>) -> Res<sync::net::Status> {
+    // Tests run without announcing on the network (a device test can still announce from a copy of the data)
+    hub.open(SyncHost(app), 0, std::env::var_os("LOOM_NO_MDNS").is_none())
+}
+
+#[tauri::command]
+fn sync_close(hub: State<sync::net::Hub>) {
+    hub.close()
+}
+
+/// The user's picks on the conflict screen: conflict id -> "phone" | "laptop" | "both"
+#[tauri::command]
+fn sync_choose(hub: State<sync::net::Hub>, choices: std::collections::HashMap<usize, String>) -> Res<()> {
+    hub.choose(choices)
+}
+
+#[tauri::command]
+fn sync_unpair(app: tauri::AppHandle, hub: State<sync::net::Hub>) -> Res<()> {
+    hub.unpair(&SyncHost(app))
+}
+
+/// Tests only: a stand-in phone (in this app) syncs with the open Sync window
+#[tauri::command]
+async fn test_fake_phone(port: u16, code: Option<String>, pairing: Option<(String, String)>, data: Map<String, Value>) -> Res<Value> {
+    if !test_mode() {
+        return Err("only in tests".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let pairing = pairing.map(|(id, key)| sync::net::fake_phone::Pairing { id, key: sync::crypto::unhex(&key).unwrap_or_default() });
+        let (p, out) = sync::net::fake_phone::run(&format!("127.0.0.1:{port}"), code.as_deref(), pairing.as_ref(), &data, "test-phone", &[])?;
+        Ok(serde_json::json!({"pairing": [p.id, sync::crypto::hex(&p.key)], "data": out.data, "summary": out.summary}))
+    })
+    .await
+    .map_err(db::e)?
 }
 
 /// Where Loom keeps its data on this computer (Settings ▸ About).
@@ -397,6 +464,7 @@ pub fn run() {
             // Photos are shown straight from the media folder (wherever the data folder is)
             app.asset_protocol_scope().allow_directory(&media_dir, false)?;
             app.manage(App { db: Mutex::new(conn), media_dir, backups_dir: dir.join("backups") });
+            app.manage(sync::net::Hub::default());
             // Weekly automatic backup: checked a minute after start, then every six hours
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -453,7 +521,13 @@ pub fn run() {
             cli_installed,
             install_cli,
             test_mode,
-            test_resize
+            test_resize,
+            sync_info,
+            sync_open,
+            sync_close,
+            sync_choose,
+            sync_unpair,
+            test_fake_phone
         ])
         .run(tauri::generate_context!())
         .expect("error while running Loom");

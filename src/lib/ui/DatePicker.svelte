@@ -14,9 +14,26 @@
     value = "",
     /** "HH:MM" to also pick a time */
     time = null,
+    /** Show a Jalali / Gregorian switch (starting on `jalali`) */
+    switchable = false,
+    /** Days before this ("YYYY-MM-DD") can't be picked */
+    min = "",
     onpick,
     onclose,
-  }: { open?: boolean; title?: string; jalali: boolean; value?: string; time?: string | null; onpick: (day: string, time: string | null) => void; onclose?: () => void } = $props();
+  }: {
+    open?: boolean;
+    title?: string;
+    jalali: boolean;
+    value?: string;
+    time?: string | null;
+    switchable?: boolean;
+    min?: string;
+    onpick: (day: string, time: string | null) => void;
+    onclose?: () => void;
+  } = $props();
+
+  let sys = $state(false);
+  const j = $derived(switchable ? sys : jalali);
 
   let day = $state("");
   let at = $state("09:00");
@@ -27,16 +44,22 @@
     untrack(() => {
       day = value || clock.today;
       at = time ?? "09:00";
+      sys = jalali;
       offset = monthOffsetOf(clock.today, day, jalali);
     });
   });
-  const month = $derived(visibleMonth(clock.today, offset, jalali));
+  function switchSystem() {
+    sys = !sys;
+    // The same day stays in view in the other calendar
+    offset = monthOffsetOf(clock.today, day || clock.today, sys);
+  }
+  const month = $derived(visibleMonth(clock.today, offset, j));
   const start = $derived(weekStartDay());
   const lead = $derived((parseDateId(month.from).getDay() - start + 7) % 7);
   const names = $derived(
     Array.from({ length: 7 }, (_, i) => {
       const d = (start + i) % 7;
-      return jalali ? persianWeekdayLetters[d] : new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday: "narrow" });
+      return j ? persianWeekdayLetters[d] : new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday: "narrow" });
     }),
   );
   const cells = $derived([...Array<string | null>(lead).fill(null), ...daysOf(month)]);
@@ -46,18 +69,24 @@
   <div class="picker">
     <div class="head">
       <button type="button" class="icon-btn mini" aria-label="Previous month" onclick={() => offset--}>‹</button>
-      <b class="spacer" dir={jalali ? "rtl" : "auto"}>{month.title}</b>
+      <b class="spacer" dir={j ? "rtl" : "auto"}>{month.title}</b>
       <button type="button" class="icon-btn mini" aria-label="Next month" onclick={() => offset++}>›</button>
     </div>
     <div class="grid names" aria-hidden="true">{#each names as n}<span>{n}</span>{/each}</div>
     <div class="grid" role="grid" aria-label={month.title}>
       {#each cells as id, i (id ?? `x${i}`)}
         {#if id}
-          <button type="button" class={["day", { on: id === day, today: id === clock.today }]} aria-label={yearDateLabel(id, jalali)} aria-pressed={id === day} onclick={() => (day = id)}>{dayLabel(id, jalali)}</button>
+          <button type="button" class={["day", { on: id === day, today: id === clock.today }]} data-day={id} disabled={!!min && id < min} aria-label={yearDateLabel(id, j)} aria-pressed={id === day} onclick={() => (day = id)}>{dayLabel(id, j)}</button>
         {:else}<span></span>{/if}
       {/each}
     </div>
-    <p class="small muted picked">{day ? yearDateLabel(day, jalali, true) : ""}</p>
+    <p class="small muted picked">{day ? yearDateLabel(day, j, true) : ""}</p>
+    {#if switchable}
+      <div class="system" role="radiogroup" aria-label="Calendar">
+        <button type="button" role="radio" class={["chip", { selected: j }]} aria-checked={j} onclick={() => !j && switchSystem()}>Jalali</button>
+        <button type="button" role="radio" class={["chip", { selected: !j }]} aria-checked={!j} onclick={() => j && switchSystem()}>Gregorian</button>
+      </div>
+    {/if}
     {#if time !== null}
       <label class="time">Time <input class="field" type="time" aria-label="Time" bind:value={at} /></label>
     {/if}
@@ -103,6 +132,17 @@
   .day.on {
     background: var(--primary);
     color: var(--on-primary);
+  }
+  .day:disabled {
+    opacity: 0.35;
+    cursor: default;
+    background: transparent;
+  }
+  .system {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 6px;
   }
   .picked {
     text-align: center;

@@ -7,7 +7,7 @@ in a light window that shares its data with the Loom Android app.
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.4.1-6B8E76)
+![Version](https://img.shields.io/badge/version-0.5.0-6B8E76)
 ![Offline](https://img.shields.io/badge/works-offline-555)
 ![Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20Svelte-24C8DB?logo=tauri&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -155,6 +155,13 @@ macOS 13 (Ventura) or newer; check under  ▸ About This Mac.
 ### Bring your phone's data over
 On the phone, **Settings ▸ Export data**; on the computer, **Settings ▸ Backup & restore ▸ Import data**
 and pick the ZIP. Uninstalling Loom keeps your data.
+
+### Sync with your phone over Wi-Fi
+**Settings ▸ Sync with your phone** on the computer, **Settings ▸ Laptop ▸ Sync with laptop** on the
+phone (needs the phone app with sync). The first time, type the 6-digit code the computer shows; after
+that, press Sync on both. New things, edits and deletions go both ways; if the same thing changed on
+both, the computer asks which to keep. It runs only over your local network (or the phone's hotspot),
+encrypted, and only while the Sync window is open. Settings and goals stay on each device.
 
 ## The `loom` command
 
