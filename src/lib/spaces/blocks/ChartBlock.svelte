@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../../ui/rightClick.svelte";
   // Chart: bars, a line or a pie from "Label: value" lines (the block's text, as on the phone), with a
   // list of data points to edit below. Drawn as SVG.
   import type { Block } from "../../data/spaces";
@@ -84,7 +85,7 @@
   {/if}
   <p class="small muted head">Data Points</p>
   {#each points as [l, v], i}
-    <div class="pointrow">
+    <div class="pointrow" {@attach rightClick(() => locked ? [] : [{ label: "Remove point", danger: true, run: () => save(points.filter((_, j) => j !== i)) }], `Point ${i + 1} options`)}>
       <input class="field" aria-label="Label {i + 1}" value={l} readonly={locked} dir="auto" oninput={(e) => save(points.map((p, j) => (j === i ? [e.currentTarget.value.replace(/[:,\n]/g, " "), p[1]] : p)))} />
       <input class="field num" aria-label="Value {i + 1}" inputmode="decimal" value={fmt(v)} readonly={locked} oninput={(e) => {
         const n = number(e.currentTarget.value);

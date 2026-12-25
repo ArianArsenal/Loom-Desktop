@@ -10,6 +10,7 @@
   import DateSystemToggle from "../DateSystemToggle.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Icon from "../../ui/Icon.svelte";
+  import { rightClick } from "../../ui/rightClick.svelte";
   import MediaImage from "../../ui/MediaImage.svelte";
   import { snackbar } from "../../ui/snackbar.svelte";
   import { useEditor } from "../editorState.svelte";
@@ -82,7 +83,10 @@
   {#if block.galleryItems.length}
     <div class="grid">
       {#each block.galleryItems as item, i (item.id)}
-        <div class="tile">
+        <div class="tile" {@attach rightClick(() => [
+          { label: "View", run: () => (lightbox = i) },
+          !locked && { label: "Remove", danger: true, run: () => remove(item) },
+        ], `${item.title || `Photo ${i + 1}`} options`)}>
           <button type="button" class="view" aria-label="View {item.title || `photo ${i + 1}`}" onclick={() => (lightbox = i)}>
             {#if isColor(item.url)}<span class="solid" style:background={item.url}></span>{:else}<MediaImage url={item.url} alt={item.title} />{/if}
           </button>

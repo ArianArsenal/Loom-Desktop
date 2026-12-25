@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // Birthdays (the phone's sheet): everyone by how soon their birthday comes, add / edit / delete
   // with Undo. Each birthday keeps its own calendar (Gregorian or Jalali).
   import {
@@ -61,7 +62,10 @@
     <p class="small muted">Click a birthday to edit it.</p>
     {#each people as u (u.birthday.id)}
       {@const b = u.birthday}
-      <div class="row person">
+      <div class="row person" {@attach rightClick(() => [
+        { label: "Edit", run: () => openEditor(b) },
+        { label: "Delete", danger: true, run: () => del(b) },
+      ], `${b.name} options`)}>
         <button class="entry" onclick={() => openEditor(b)}>
           <span class="emoji" aria-hidden="true">{u.daysLeft === 0 ? "🎉" : "🎂"}</span>
           <span class="spacer">

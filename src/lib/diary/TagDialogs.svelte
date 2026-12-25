@@ -1,28 +1,52 @@
 <script lang="ts">
-  // New tag (name and colour) and delete-tag confirmation, shared by the entry list and the editor.
-  // Deleting moves the tag's entries to "Personal"; Undo brings both back.
-  import { addTag, deleteTag, DEFAULT_TAG, restoreTag, type DiaryNote } from "../data/journal";
-  import { list } from "../data/live.svelte";
+  // New tag, edit tag (name and colour) and delete-tag confirmation, for one part of Loom (Spaces, Tasks or
+  // Diary keep their own tags). Deleting takes the tag off what uses it there (diary entries move to
+  // "Personal"); Undo brings it all back.
+  import { createTag, deleteTag, editTag, namesIn, type TagScope } from "../data/tags";
   import type { NoteTag } from "../home/homeData.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
 
+  let { scope }: { scope: TagScope } = $props();
   const SWATCHES = ["#4CAF50", "#2196F3", "#9C27B0", "#F44336", "#FF9800", "#6C98C6", "#009688", "#795548"];
 
-  // ---- New tag
-  let newOpen = $state(false);
+  // ---- New or edit
+  let formOpen = $state(false);
+  let editing = $state<NoteTag | null>(null);
   let name = $state("");
   let color = $state(SWATCHES[1]);
   let existing = $state<string[]>([]);
-  let created: ((name: string) => void) | undefined;
+  let done: ((name: string) => void) | undefined;
   export async function openNew(oncreated?: (name: string) => void) {
-    created = oncreated;
+    done = oncreated;
+    editing = null;
     name = "";
     color = SWATCHES[1];
-    existing = (await list<NoteTag>("note_tags")).map((t) => t.name.toLowerCase());
-    newOpen = true;
+    existing = await namesIn(scope);
+    formOpen = true;
+  }
+  export async function openEdit(tag: NoteTag, onedited?: (name: string) => void) {
+    done = onedited;
+    editing = tag;
+    name = tag.name;
+    color = /^#[0-9a-f]{6}$/i.test(tag.colorHex) ? tag.colorHex : SWATCHES[1];
+    existing = (await namesIn(scope)).filter((n) => n !== tag.name.toLowerCase());
+    formOpen = true;
   }
   const clash = $derived(existing.includes(name.trim().toLowerCase()));
+  async function submit() {
+    const n = name.trim();
+    formOpen = false;
+    if (!editing) {
+      await createTag(scope, n, color.toUpperCase());
+      done?.(n);
+      return;
+    }
+    const was = editing;
+    const undo = await editTag(scope, was, n, color.toUpperCase());
+    done?.(n);
+    snackbar.undo("Tag saved", undo);
+  }
 
   // ---- Delete
   let delOpen = $state(false);
@@ -38,26 +62,25 @@
   async function doDelete() {
     const tag = toDelete!;
     delOpen = false;
-    const affected = await deleteTag(tag, await list<DiaryNote>("diary_notes"));
+    const undo = await deleteTag(scope, tag);
     deleted?.();
     const back = restored;
     snackbar.undo("Tag deleted", async () => {
-      await restoreTag(tag, affected);
+      await undo();
       back?.();
     });
   }
+  const whatKeeps = $derived(
+    scope === "diary" ? 'Entries with this tag keep their text and move to "Personal".' : scope === "space" ? "Spaces with this tag keep everything else; only the tag comes off." : "Tasks with this tag keep everything else; only the tag comes off.",
+  );
 </script>
 
 <Dialog
-  bind:open={newOpen}
-  title="Create Custom Tag"
-  confirmText="Create"
+  bind:open={formOpen}
+  title={editing ? "Edit Tag" : "Create Custom Tag"}
+  confirmText={editing ? "Save" : "Create"}
   confirmEnabled={!!name.trim() && !clash}
-  onconfirm={async () => {
-    await addTag(name, color.toUpperCase());
-    created?.(name.trim());
-    newOpen = false;
-  }}>
+  onconfirm={submit}>
   <label class="field-label" for="tag-name">Tag Name</label>
   <input id="tag-name" class="field" bind:value={name} dir="auto" />
   {#if clash}<p class="error-text">You already have this tag</p>{/if}
@@ -72,7 +95,7 @@
 </Dialog>
 
 <Dialog bind:open={delOpen} title={`Delete tag "${toDelete?.name ?? ""}"?`} confirmText="Delete" destructive onconfirm={doDelete}>
-  <p>Entries with this tag keep their text and move to "{DEFAULT_TAG}".</p>
+  <p>{whatKeeps}</p>
 </Dialog>
 
 <style>

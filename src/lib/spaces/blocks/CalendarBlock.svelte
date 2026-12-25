@@ -13,6 +13,7 @@
   import Dialog from "../../ui/Dialog.svelte";
   import MediaImage from "../../ui/MediaImage.svelte";
   import { snackbar } from "../../ui/snackbar.svelte";
+  import { rightClick } from "../../ui/rightClick.svelte";
   import { useEditor } from "../editorState.svelte";
 
   let { block }: { block: Block } = $props();
@@ -106,7 +107,7 @@
   {#if !events.length}<p class="muted">No cards for this day.</p>{/if}
   {#each events as ev (ev.id)}
     <div class="ev">
-      <div class="ev-head">
+      <div class="ev-head" {@attach rightClick(() => locked ? [] : [{ label: "Remove card", danger: true, run: () => removeEvent(ev) }], `${ev.title || "Card"} options`)}>
         <span class="kind small">{ev.type}</span>
         {#if !locked}<button type="button" class="icon-btn mini" aria-label="Remove card" onclick={() => removeEvent(ev)}>✕</button>{/if}
       </div>

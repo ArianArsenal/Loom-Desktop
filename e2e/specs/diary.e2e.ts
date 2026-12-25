@@ -128,7 +128,9 @@ describe("Diary", () => {
     await btn(d, "Create").click();
     await browser.waitUntil(async () => (await todays()).tag === "Thesis");
     await expect(editor().$(`.//button[contains(@class,"tag") and normalize-space()="Thesis"]`)).toHaveAttribute("aria-pressed", "true");
+    // Right-click a tag: its menu (Edit, Delete)
     await editor().$(`.//button[contains(@class,"tag") and normalize-space()="Thesis"]`).click({ button: "right" });
+    await btn($('div[role="menu"][aria-label="Tag Thesis"]'), "Delete").click();
     await btn(await topDialog(), "Delete").click();
     await browser.waitUntil(async () => (await todays()).tag === "Personal");
     await $("div.snack button").click();
@@ -219,6 +221,27 @@ describe("Diary", () => {
     await expect(entryRows()).toBeElementsArrayOfSize(3);
     await $("div.snack button").click();
     await browser.waitUntil(async () => (await todays())?.title === "A good Monday");
+  });
+
+  it("right-click an entry in the list: pin, favourite, delete with Undo", async () => {
+    const row = () => entryRows()[0];
+    const m = $('div[role="menu"][aria-label="Entry options"]');
+    const first = async () => (await rows("diary_notes")).find((n: any) => n.title === "A good Monday");
+    await browser.waitUntil(async () => !!(await first()));
+    const target = listing().$(`.//button[contains(@class,"entry")][.//*[normalize-space()="A good Monday"]]`);
+    const pinnedBefore = (await first()).isPinned;
+    await target.click({ button: "right" });
+    await btn(m, pinnedBefore ? "Unpin" : "Pin").click();
+    await browser.waitUntil(async () => (await first()).isPinned === !pinnedBefore);
+    await target.click({ button: "right" });
+    await btn(m, pinnedBefore ? "Pin" : "Unpin").click();
+    await browser.waitUntil(async () => (await first()).isPinned === pinnedBefore);
+    await target.click({ button: "right" });
+    await btn(m, "Delete").click();
+    await browser.waitUntil(async () => !(await first()));
+    await $("div.snack button").click();
+    await browser.waitUntil(async () => !!(await first()));
+    void row;
   });
 
   it("keeps tags on one line that scrolls sideways (wheel too), the ⋮ staying in view", async () => {

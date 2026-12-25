@@ -11,6 +11,10 @@
   import Icon from "../ui/Icon.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
   import { home } from "./homeData.svelte";
+  import { createTag } from "../data/tags";
+  import TagDialogs from "../diary/TagDialogs.svelte";
+  import { rightClick } from "../ui/rightClick.svelte";
+  import type { NoteTag } from "./homeData.svelte";
 
   let { open = $bindable(false), task = null }: { open?: boolean; task?: Task | null } = $props();
 
@@ -79,9 +83,15 @@
     newSectionOpen = false;
     newSectionName = "";
   }
+  // Right-click or hold a tag to edit or delete it (Tasks keep their own tags)
+  let tagDialogs: TagDialogs;
+  const tagItems = (g: NoteTag) => [
+    { label: "Edit", run: () => tagDialogs.openEdit(g, (to: string) => (tags = tags.map((x) => (x === g.name ? to : x)))) },
+    { label: "Delete", danger: true, run: () => tagDialogs.confirmDelete(g, () => (tags = tags.filter((x) => x !== g.name))) },
+  ];
   async function addTag() {
     const name = newTagName.trim();
-    await save("note_tags", { name, colorHex: newTagColor.toUpperCase() });
+    await createTag("task", name, newTagColor.toUpperCase());
     tags = [...tags, name];
     newTagOpen = false;
     newTagName = "";
@@ -148,12 +158,15 @@
         <button
           type="button"
           class={["chip", { selected: tags.includes(g.name) }]}
+          title="Right-click or hold to edit or delete"
+          {@attach rightClick(() => tagItems(g), `Tag ${g.name}`)}
           onclick={() => (tags = tags.includes(g.name) ? tags.filter((x) => x !== g.name) : [...tags, g.name])}>
           <span class="dot" style:background={g.colorHex}></span>{g.name}
         </button>
       {/each}
       <button type="button" class="chip" onclick={() => (newTagOpen = true)}>+ New tag</button>
     </div>
+
   </div>
 
   <div>
@@ -229,6 +242,8 @@
   <input class="field" placeholder="Tag name" bind:value={newTagName} dir="auto" />
   <label class="row">Colour <input type="color" bind:value={newTagColor} /></label>
 </Dialog>
+
+<TagDialogs scope="task" bind:this={tagDialogs} />
 
 <style>
   .two {

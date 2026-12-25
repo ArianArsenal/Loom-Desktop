@@ -8,7 +8,10 @@
   import { laptop, prefs } from "$lib/prefs.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { clock } from "$lib/dates.svelte";
-  import { applyTheme } from "$lib/theme";
+  import { applyTheme, festiveOn } from "$lib/theme";
+  import FestiveLights from "$lib/festive/FestiveLights.svelte";
+  import ContextMenu from "$lib/ui/ContextMenu.svelte";
+  import { contextMenu } from "$lib/ui/rightClick.svelte";
   import { setupAutostartOnce, watchLaunches } from "$lib/launch";
   import Icon, { type IconName } from "$lib/ui/Icon.svelte";
   import SnackbarHost from "$lib/ui/SnackbarHost.svelte";
@@ -47,6 +50,7 @@
     prefs.str("app_theme");
     prefs.int("accent_color");
     prefs.bool("amoled_black");
+    laptop.bool("festive");
     applyTheme();
   });
 
@@ -125,6 +129,8 @@
       <span class="label">Settings</span>
     </a>
   </nav>
+  <ContextMenu at={contextMenu.at} items={contextMenu.items} label={contextMenu.label} onclose={contextMenu.close} />
+  {#if festiveOn()}<FestiveLights snow={laptop.bool("festive_snow", true)} />{/if}
   <main>
     {#if ready && !(lock.onStart && !lock.unlocked)}
       {@render children()}

@@ -6,6 +6,7 @@
   import Card from "../ui/Card.svelte";
   import CheckRow from "../ui/CheckRow.svelte";
   import { home } from "./homeData.svelte";
+  import { habitItems } from "./itemMenus";
 
   const today = $derived(habitsToday(home.habits, home.checks, clock.today));
   const done = $derived(today.filter((h) => h.done).length);
@@ -43,6 +44,7 @@
               .join(" · ")}
             hint={linkOf(h.habit.id) ? LINK_LABELS[linkOf(h.habit.id)!] : undefined}
             done={h.done}
+            menu={() => habitItems(h.habit, h.done, () => toggle(h.habit.id, h.done))}
             ontoggle={() => toggle(h.habit.id, h.done)} />
         {/each}
       {/if}

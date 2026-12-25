@@ -111,7 +111,7 @@
       {/if}
     </div>
     {#each sessions as s (s.key)}
-      <div class="session-head">
+      <div class="session-head" data-menu-row>
         <span class="session-name">{s.name ?? "Single exercises"}</span>
         <span class="muted small">{s.list.filter((e) => e.isCompleted).length}/{s.list.length}</span>
         {#if s.name}

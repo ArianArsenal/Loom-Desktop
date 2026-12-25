@@ -5,6 +5,7 @@
   import { untrack } from "svelte";
   import EntryEditor from "$lib/diary/EntryEditor.svelte";
   import TagDialogs from "$lib/diary/TagDialogs.svelte";
+  import { placeTags, scoped } from "$lib/data/tags";
   import { list, versions } from "$lib/data/live.svelte";
   import {
     deleteEntry, entryDateLabel, entryPreview, filterEntries, isSealed, moodFace, moodLabel, newEntry, restoreEntry, sortEntries,
@@ -17,9 +18,11 @@
   import { sideScroll } from "$lib/ui/sideScroll";
   import { snackbar } from "$lib/ui/snackbar.svelte";
   import { lock } from "$lib/security/lock.svelte";
+  import { rightClick } from "$lib/ui/rightClick.svelte";
 
   let notes = $state<DiaryNote[]>([]);
-  let tags = $state<NoteTag[]>([]);
+  let tagRows = $state<NoteTag[]>([]);
+  const tags = $derived(scoped(tagRows, "diary"));
   let loaded = $state(false);
   $effect(() => {
     versions.of("diary_notes");
@@ -30,7 +33,10 @@
   });
   $effect(() => {
     versions.of("note_tags");
-    list<NoteTag>("note_tags").then((t) => (tags = t));
+    list<NoteTag>("note_tags").then((t) => {
+      tagRows = t;
+      placeTags(t);
+    });
   });
 
   let query = $state("");
@@ -70,6 +76,24 @@
   }
   let tagDialogs: TagDialogs;
   const jalali = $derived(isJalali());
+
+  // ---- Right-click (or hold) an entry or a tag
+  async function patchEntry(n: DiaryNote, p: Partial<DiaryNote>) {
+    const next = { ...n, ...p };
+    await restoreEntry(next);
+    if (isOpen(n)) show(next);
+  }
+  const entryItems = (n: DiaryNote) => [
+    { label: "Open", run: () => show(n, true) },
+    { label: n.isPinned ? "Unpin" : "Pin", run: () => patchEntry(n, { isPinned: !n.isPinned }) },
+    { label: n.isFavorite ? "Remove favourite" : "Favourite", run: () => patchEntry(n, { isFavorite: !n.isFavorite }) },
+    !n.isPrivate && { label: "Make private", run: () => { lock.allow(n.id); patchEntry(n, { isPrivate: true }); } },
+    { label: "Delete", danger: true, run: () => remove(n) },
+  ];
+  const tagItems = (t: NoteTag) => [
+    { label: "Edit", run: () => tagDialogs.openEdit(t, (to) => { if (tagFilter === t.name) tagFilter = to; }) },
+    { label: "Delete", danger: true, run: () => tagDialogs.confirmDelete(t, () => { if (tagFilter === t.name) tagFilter = null; }) },
+  ];
 </script>
 
 <div class="diary">
@@ -86,6 +110,8 @@
           class={["chip", "tag", { selected: tagFilter === t.name }]}
           style:--tag={tagColor(t.name)}
           aria-pressed={tagFilter === t.name}
+          title="Right-click or hold to edit or delete"
+          {@attach rightClick(() => tagItems(t), `Tag ${t.name}`)}
           onclick={() => (tagFilter = tagFilter === t.name ? null : t.name)}>{t.name}</button>
       {/each}
       </div>
@@ -117,6 +143,7 @@
               style:--tag={tagColor(n.tag)}
               aria-current={isOpen(n)}
               aria-label="{entryDateLabel(n.dateId, jalali)}{moodLabel(n.mood) ? `, mood ${moodLabel(n.mood)}` : ''}{n.isPrivate ? ', private' : ''}"
+              {@attach rightClick(() => entryItems(n), "Entry options")}
               onclick={() => show(n, true)}>
               <span class="top">
                 {#if n.isPinned}<Icon name="pin" size={14} />{/if}
@@ -152,7 +179,7 @@
   {/if}
 </div>
 
-<TagDialogs bind:this={tagDialogs} />
+<TagDialogs scope="diary" bind:this={tagDialogs} />
 
 <style>
   .diary {

@@ -4,6 +4,7 @@
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { backupApi } from "../api";
   import type { NoteBlock } from "../data/journal";
+  import { rightClick } from "../ui/rightClick.svelte";
 
   let {
     block,
@@ -41,7 +42,12 @@
 
 <div class={["photo", (block.alignment ?? "Center").toLowerCase()]}>
   <div class={["frame", { selected }]} style:width="{width}px" style:height="{height}px">
-    <button type="button" class="pick" aria-label="Photo" aria-pressed={selected} onclick={onselect}>
+    <button type="button" class="pick" aria-label="Photo" aria-pressed={selected} onclick={onselect}
+      {@attach rightClick(() => [
+        !first && { label: "Move up", run: () => onmove(-1) },
+        !last && { label: "Move down", run: () => onmove(1) },
+        { label: "Remove photo", danger: true, run: ondelete },
+      ], "Photo options")}>
       {#if src}
         <img {src} alt="" style:object-fit={block.isCropped === false ? "contain" : "cover"} />
       {:else if missing}

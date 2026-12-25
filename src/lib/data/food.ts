@@ -106,7 +106,15 @@ export function changeServings(log: ConsumedFoodLog, servings: number, dateId = 
   });
 }
 
-export const searchFoods = (text: string) => foods.search(text, 30) as Promise<FoodItem[]>;
+export type FoodLang = "all" | "en" | "fa";
+/** One result per food (its servings show once it's picked); lang keeps to English or Persian names. */
+export async function searchFoods(text: string, lang: FoodLang = "all"): Promise<FoodItem[]> {
+  const found = (await foods.search(text, 90, lang)) as FoodItem[];
+  const seen = new Set<string>();
+  return found.filter((f) => !seen.has(f.name) && seen.add(f.name)).slice(0, 30);
+}
+const PERSIAN = /[\u0600-\u06FF]/;
+export const isPersianFood = (name: string) => PERSIAN.test(name);
 
 /** Variants of one food (same name, different serving units). */
 export const variantsOf = (name: string) => list<FoodItem>("food_items", { eq: { name } });

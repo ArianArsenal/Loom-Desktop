@@ -38,6 +38,37 @@ describe("Settings", () => {
     await browser.waitUntil(async () => (await cssVar("--background")) === "#262626");
   });
 
+  it("turns on the festive look: Christmas colours, lights, snow and the cozy corner on Home", async () => {
+    await go("/settings");
+    await $('input[aria-label="Festive theme"]').click();
+    await browser.waitUntil(async () => (await pref("festive", "laptop")) === "true");
+    expect(await cssVar("--primary")).toMatch(/#B3261E|#E0605A/i);
+    await expect($("div.festive .bulb")).toBeExisting();
+    await expect($("div.festive .flake")).toBeExisting();
+    // Snow can be turned off on its own
+    await $('input[aria-label="Falling snow"]').click();
+    await expect($("div.festive .flake")).not.toBeExisting();
+    await $('input[aria-label="Falling snow"]').click();
+    await go("/");
+    await expect($('div.scene[aria-label="Merry Christmas"]')).toBeDisplayed();
+    if (process.env.SHOTS) {
+      await browser.pause(800);
+      await browser.saveScreenshot(path.join(process.env.SHOTS, "festive-light.png"));
+      await call("pref_set", { store: "prefs", key: "app_theme", kind: "string", value: "Dark" });
+      await reload();
+      await browser.pause(800);
+      await browser.saveScreenshot(path.join(process.env.SHOTS, "festive-dark.png"));
+      await call("pref_set", { store: "prefs", key: "app_theme", kind: "string", value: "Light" });
+      await reload();
+    }
+    // Off again: the usual colours, nothing festive left
+    await go("/settings");
+    await $('input[aria-label="Festive theme"]').click();
+    await expect($("div.festive")).not.toBeExisting();
+    await go("/");
+    await expect($("div.scene")).not.toBeExisting();
+    await go("/settings");
+  });
   it("applies every accent colour", async () => {
     const accents: [string, string][] = [
       ["Blue", "#5B7FA6"], ["Purple", "#8E6BA8"], ["Terracotta", "#C0705A"], ["Gold", "#C49A3A"], ["Teal", "#4E9A9A"], ["Sage", "#6B8E76"],

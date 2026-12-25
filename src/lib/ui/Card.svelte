@@ -1,13 +1,15 @@
 <script lang="ts">
   // The phone's HomeCard: rounded container, quiet title, one action on the right.
   import type { Snippet } from "svelte";
-  let { title, action, children, wide = false }: { title?: string; action?: Snippet; children: Snippet; wide?: boolean } =
+  import { rightClick, type MenuItem } from "./rightClick.svelte";
+  /** `menu`: right-click (or hold) on the title bar shows these actions */
+  let { title, action, children, wide = false, menu }: { title?: string; action?: Snippet; children: Snippet; wide?: boolean; menu?: () => (MenuItem | false)[] } =
     $props();
 </script>
 
 <section class={["card", { wide }]}>
   {#if title || action}
-    <header>
+    <header {@attach menu && rightClick(menu, `${title ?? "Card"} options`)}>
       {#if title}<h2>{title}</h2>{/if}
       <div class="spacer"></div>
       {@render action?.()}

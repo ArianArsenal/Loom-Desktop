@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // Log a workout: one exercise (pre-filled from last time), or a routine — pick, build, edit, log.
   import { untrack } from "svelte";
   import {
@@ -172,7 +173,12 @@
     <div class="entries">
       {#if !entries.length}<p class="muted small pad">No exercises yet. Add them below.</p>{/if}
       {#each entries as ex, i (i + ex.name)}
-        <div class="entry">
+        <div class="entry" {@attach rightClick(() => [
+          { label: "Edit", run: () => editEntry(i) },
+          i > 0 && { label: "Move up", run: () => move(i, -1) },
+          i < entries.length - 1 && { label: "Move down", run: () => move(i, 1) },
+          { label: "Remove", danger: true, run: () => setEntries(entries.filter((_, j) => j !== i)) },
+        ], `${ex.name} options`)}>
           <button type="button" class="entry-body" onclick={() => editEntry(i)}>
             <span class="entry-name" dir="auto">{ex.name}</span>
             <span class="muted small">{ex.sets} × {setSummary(planOf(ex), ex.isTimeBased)}</span>

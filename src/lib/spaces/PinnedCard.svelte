@@ -37,10 +37,18 @@
   $effect(() => {
     editor.readOnly = pin.card.isLocked;
   });
+  async function unpin() {
+    const blocks = await loadBlocks(pin.space.id);
+    await saveBlocks(pin.space.id, update(blocks, pin.card.id, { pinnedTab: "" }));
+    await saveSpace({ ...pin.space, updatedAt: Date.now() });
+  }
 </script>
 
 <div class="pinned" data-pinned={pin.card.id}>
-  <Card title={pin.card.content || "Untitled"}>
+  <Card title={pin.card.content || "Untitled"} menu={() => [
+    { label: "Open in Spaces", run: () => goto(`/spaces?id=${pin.space.id}`) },
+    { label: `Unpin from ${pin.card.pinnedTab || "Home"}`, run: unpin },
+  ]}>
     {#snippet action()}
       <a class="btn text small-btn" href="/spaces?id={pin.space.id}" title="Open “{pin.space.title || 'Untitled'}”">Open in Spaces</a>
     {/snippet}

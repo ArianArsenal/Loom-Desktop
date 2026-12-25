@@ -12,7 +12,9 @@
   import { productNames, roster, setRoutineDone, stepId, supplementScheduled, toggleStep, toggleSupplement, type SkincareRoutine } from "../data/routines";
   import { products as productsOf } from "../data/skincare";
   import { timeRank } from "../data/supplements";
-  import type { Task } from "../data/tasks";
+  import { deleteTask, restoreTask, toggleDone, type Task } from "../data/tasks";
+  import { rightClick } from "../ui/rightClick.svelte";
+  import TaskEditor from "../home/TaskEditor.svelte";
   import { FIELDS, unitOf } from "../data/trends";
   import { deleteExercise, fmtWeight, restoreExercises, setSummary, setsOf, toggleCompletion, whole, type Exercise } from "../data/workouts";
   import { formatClock, homeDateLabel, isJalali } from "../dates.svelte";
@@ -77,6 +79,8 @@
   let mealOpen = $state(false);
   let details = $state<ConsumedFoodLog | null>(null);
   let detailsOpen = $state(false);
+  let editTask = $state<Task | null>(null);
+  let taskOpen = $state(false);
   async function delMeal(m: ConsumedFoodLog) {
     const day = dateId;
     detailsOpen = false;
@@ -167,7 +171,10 @@
     <div class="sec">
       <div class="row"><span class="label spacer">Nutrition</span><button class="btn text small-btn" onclick={() => (mealOpen = true)}>+ Add Food</button></div>
       {#each meals as m (m.id)}
-        <div class="row line">
+        <div class="row line" {@attach rightClick(() => [
+          { label: "Details", run: () => { details = m; detailsOpen = true; } },
+          { label: "Remove", danger: true, run: () => delMeal(m) },
+        ], `${m.foodName} options`)}>
           <button class="entry" onclick={() => { details = m; detailsOpen = true; }}>
             <span aria-hidden="true">{m.emoji}</span>
             <span class="spacer ellipsis" dir="auto">{m.foodName}</span>
@@ -185,7 +192,11 @@
       <div class="row"><span class="label spacer">Supplements</span><button class="btn text small-btn" onclick={() => suppDialogs.openStack()}>Manage</button></div>
       {#each supplements as s (s.id)}
         {@const done = taken.has(s.id)}
-        <button class={["tick", { done }]} role="checkbox" aria-checked={done} onclick={() => toggleSupplement(s.id, dateId)}>
+        <button class={["tick", { done }]} role="checkbox" aria-checked={done} onclick={() => toggleSupplement(s.id, dateId)}
+          {@attach rightClick(() => [
+            { label: done ? "Mark not taken" : "Mark taken", run: () => toggleSupplement(s.id, dateId) },
+            { label: "Edit", run: () => suppDialogs.openEditor(s) },
+          ], `${s.name} options`)}>
           <Icon name={done ? "checkCircle" : "circle"} size={16} />
           <span class="spacer" dir="auto">{s.dosage ? `${s.name} · ${s.dosage}` : s.name}</span>
           {#if s.timeOfUse !== "Anytime"}<span class="small muted">{s.timeOfUse}</span>{/if}
@@ -199,7 +210,10 @@
       <div class="row"><span class="label spacer">Workouts</span><button class="btn text small-btn" onclick={() => (workoutOpen = true)}>+ Log Exercise</button></div>
       {#each exercises as e (e.id)}
         {@const sets = setsOf(e)}
-        <div class="row line">
+        <div class="row line" {@attach rightClick(() => [
+          { label: e.isCompleted ? "Mark not done" : "Mark done", run: () => toggleCompletion(e) },
+          { label: "Delete", danger: true, run: () => delExercise(e) },
+        ], `${e.exerciseName} options`)}>
           <button class={["tick", { done: e.isCompleted }]} role="checkbox" aria-checked={e.isCompleted} onclick={() => toggleCompletion(e)}>
             <Icon name={e.isCompleted ? "checkCircle" : "circle"} size={16} />
             <span class="spacer" dir="auto">{e.exerciseName} · {setSummary(sets, e.isTimeBased)}{sets.length ? ` · ${sets.filter((x) => x.done).length}/${sets.length} sets` : ""}</span>
@@ -227,7 +241,7 @@
       </div>
       {#each dayRoutines as r (r.id)}
         {@const names = productNames(r.productsJson)}
-        <div class="row">
+        <div class="row" data-menu-row>
           <span class="small muted spacer">{r.name}</span>
           <Menu label="Options for {r.name}">
             {#snippet items(close)}
@@ -251,7 +265,7 @@
 
     <div class="sec">
       <span class="label">Daily Metrics</span>
-      <button class="metric" onclick={() => metrics.openSleep(record)}>
+      <button class="metric" onclick={() => metrics.openSleep(record)} {@attach rightClick(() => [{ label: record.sleepHours > 0 ? "Edit sleep" : "Log sleep", run: () => metrics.openSleep(record) }], "Sleep options")}>
         <span aria-hidden="true">🌙</span>
         {#if record.sleepHours > 0}
           <span class="spacer">Sleep · {record.sleepHours.toFixed(1)}h</span>
@@ -260,7 +274,7 @@
           {/if}
         {:else}<span class="spacer link">Log Sleep...</span>{/if}
       </button>
-      <button class="metric" onclick={() => metrics.openWeight(record)}>
+      <button class="metric" onclick={() => metrics.openWeight(record)} {@attach rightClick(() => [{ label: record.weightLogKg > 0 ? "Edit weight" : "Log weight", run: () => metrics.openWeight(record) }], "Weight options")}>
         <span aria-hidden="true">⚖️</span>
         {#if record.weightLogKg > 0}<span class="spacer">Weight · {fmtWeight(record.weightLogKg)} kg</span>{:else}<span class="spacer link">Log Weight...</span>{/if}
       </button>
@@ -273,7 +287,12 @@
     <div class="sec">
       <span class="label">Tasks</span>
       {#each dayTasks as t (t.id)}
-        <div class={["tick", "static", { done: t.isCompleted }]} role="checkbox" aria-checked={t.isCompleted} aria-readonly="true">
+        <div class={["tick", "static", { done: t.isCompleted }]} role="checkbox" aria-checked={t.isCompleted} aria-readonly="true"
+          {@attach rightClick(() => [
+            { label: "Edit", run: () => { editTask = t; taskOpen = true; } },
+            { label: t.isCompleted ? "Mark not done" : "Mark done", run: () => toggleDone(t) },
+            { label: "Delete", danger: true, run: async () => { await deleteTask(t); snackbar.undo(`Deleted “${t.title}”`, () => restoreTask(t)); } },
+          ], `${t.title} options`)}>
           <Icon name={t.isCompleted ? "checkCircle" : "circle"} size={16} />
           <span class="spacer" dir="auto">{t.title}</span>
         </div>
@@ -297,6 +316,7 @@
 <LogWorkoutDialog bind:open={workoutOpen} {dateId} />
 <MeasurementsDialog bind:open={measureOpen} {dateId} title="Measurements" />
 <SkincareEditor bind:this={skincare} />
+<TaskEditor bind:open={taskOpen} task={editTask} />
 <SupplementDialogs bind:this={suppDialogs} />
 <DayMetricsDialogs bind:this={metrics} {dateId} />
 

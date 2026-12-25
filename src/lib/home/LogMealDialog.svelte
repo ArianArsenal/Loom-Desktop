@@ -1,7 +1,7 @@
 <script lang="ts">
   // Log Meal: search the pantry (favourites and recent foods when empty) or enter macros by hand.
-  import { addToPantry, fmtNum, logFood, logManual, quickFoods, searchFoods, toggleFavorite, variantsOf, type FoodItem } from "../data/food";
-  import { prefs } from "../prefs.svelte";
+  import { addToPantry, fmtNum, isPersianFood, logFood, logManual, quickFoods, searchFoods, toggleFavorite, variantsOf, type FoodItem, type FoodLang } from "../data/food";
+  import { laptop, prefs } from "../prefs.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
 
@@ -24,12 +24,18 @@
     return Number.isFinite(n) && n >= 0 ? n : NaN;
   };
 
+  // English or Persian foods only, or both (remembered on this laptop)
+  const lang = $derived(laptop.str("food_lang", "all") as FoodLang);
+  const LANGS: [FoodLang, string][] = [["all", "All"], ["en", "English"], ["fa", "فارسی"]];
+  const keep = (f: FoodItem) => lang === "all" || (lang === "fa") === isPersianFood(f.name);
+
   // Debounced search; empty shows favourites + recently eaten foods
   $effect(() => {
     const q = query.trim();
+    const l = lang;
     if (!open) return;
     const t = setTimeout(async () => {
-      const found = q ? await searchFoods(q) : await quickFoods();
+      const found = q ? await searchFoods(q, l) : (await quickFoods()).filter(keep);
       if (query.trim() === q) {
         results = found;
         resultsFor = q;
@@ -130,6 +136,11 @@
       </div>
     {:else}
       <!-- svelte-ignore a11y_autofocus -->
+      <div class="chips langs" role="radiogroup" aria-label="Foods">
+        {#each LANGS as [k, label]}
+          <button type="button" role="radio" aria-checked={lang === k} class={["chip", { selected: lang === k }]} onclick={() => laptop.set("food_lang", "string", k)}>{label}</button>
+        {/each}
+      </div>
       <input class="field" placeholder="Search foods…" bind:value={query} autofocus dir="auto" />
       <div class="results">
         {#if !query.trim() && results.length}

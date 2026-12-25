@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // Last night's sleep: hours (half-hour steps, 1–16 h) and how rested you feel, plus the 7-day average.
   import { clock } from "../dates.svelte";
   import { editRecord } from "../data/records";
@@ -45,7 +46,10 @@
     <button class="btn" onclick={openDialog}>{hours > 0 ? "Edit" : "+ Log"}</button>
   {/snippet}
   {#if hours > 0}
-    <div class="row">
+    <div class="row" {@attach rightClick(() => [
+      { label: "Edit", run: openDialog },
+      { label: "Remove", danger: true, run: removeSleep },
+    ], "Sleep options")}>
       <div class="spacer">
         <p class="hours">{hoursText(hours)}</p>
         {#if rating > 0}

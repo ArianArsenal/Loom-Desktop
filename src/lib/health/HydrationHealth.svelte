@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // Hydration on Health: goal (manual or from weight), container tiles, big log button, today's logs.
   import { clock, formatClock } from "../dates.svelte";
   import {
@@ -78,7 +79,11 @@
   </div>
   <div class="tiles" role="radiogroup" aria-label="Container">
     {#each list as c (c.id)}
-      <button role="radio" aria-checked={c.id === selected?.id} class={["tile", { on: c.id === selected?.id }]} onclick={() => chooseContainer(c)}>
+      <button role="radio" aria-checked={c.id === selected?.id} class={["tile", { on: c.id === selected?.id }]} onclick={() => chooseContainer(c)}
+        {@attach rightClick(() => [
+          { label: `Log ${effectiveMl(c)}ml`, run: () => logContainer(c) },
+          { label: "Edit containers…", run: () => { draft = containers().map((x) => ({ ...x })); setupOpen = true; } },
+        ], `${c.name} options`)}>
         <b>{effectiveMl(c)}ml</b>
         <span class="small">{c.name}{c.hydrationFactor !== 1 ? ` ×${fmtWeight(c.hydrationFactor)}` : ""}</span>
       </button>
@@ -90,7 +95,7 @@
   {#if logs.length}
     <p class="small logs-title">Today's Logs</p>
     {#each logs as l (l.id)}
-      <div class="row log">
+      <div class="row log" {@attach rightClick(() => [{ label: "Remove", danger: true, run: () => remove(l) }], `${l.containerName} options`)}>
         <span aria-hidden="true">{iconOf(l.emoji)}</span>
         <span class="spacer"><b>{l.containerName}</b><span class="small muted block">{formatClock(l.timestamp)}</span></span>
         <span class="plus">+{effectiveMl(l)} ml{l.hydrationFactor !== 1 ? ` (${l.amountMl} × ${fmtWeight(l.hydrationFactor)})` : ""}</span>
@@ -127,7 +132,10 @@
     setupOpen = false;
   }}>
   {#each draft as c (c.id)}
-    <div class="row">
+    <div class="row" {@attach rightClick(() => [
+      { label: "Edit", run: () => editContainer(c) },
+      { label: "Remove", danger: true, run: () => (draft = draft.filter((x) => x.id !== c.id)) },
+    ], `${c.name} options`)}>
       <button type="button" class="entry" onclick={() => editContainer(c)}>
         <span aria-hidden="true">{iconOf(c.iconEmoji)}</span>
         <span><b>{c.name}</b><span class="small muted block">{c.volumeMl} ml{c.hydrationFactor !== 1 ? ` × ${fmtWeight(c.hydrationFactor)} = ${effectiveMl(c)} ml counted` : ""}</span></span>

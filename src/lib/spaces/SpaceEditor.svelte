@@ -3,6 +3,7 @@
   // last block to keep writing. Also the keyboard (Undo/Redo, Ctrl+A, copy, cut, paste, delete and
   // duplicate whole blocks) and picking whole blocks by dragging across them. With a timeline event's
   // canvas open, the same editor shows that event's blocks instead.
+  import { backupApi } from "../api";
   import { newBlock, TEXT_TYPES } from "../data/spaces";
   import { snackbar } from "../ui/snackbar.svelte";
   import BlockList from "./BlockList.svelte";
@@ -100,6 +101,18 @@
     const line = lineOf(e.target);
     // In a cell, code or another field (not a line): its own paste
     if (isField(e.target) && !line) return;
+    // A picture (a screenshot, a copied image) on a line or the page: it becomes an image block there.
+    // Blocks that take pictures themselves (an image, a gallery) keep their own paste.
+    const img = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+    if (img && (line || !(e.target instanceof Element && e.target.closest("[data-row-id]")))) {
+      const at = line ?? editor.selected.at(-1) ?? null;
+      if (at && editor.isReadOnly(at)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      editor.clearSelection();
+      pasteImage(img, at);
+      return;
+    }
     const blocks = readBlocks(e.clipboardData);
     if (!blocks) return; // plain text: the line pastes it as lines
     const after = line ?? editor.selected.at(-1) ?? null;
@@ -108,6 +121,16 @@
     e.stopPropagation();
     editor.clearSelection();
     editor.pasteBlocks(blocks, after);
+  }
+
+  async function pasteImage(f: File, after: string | null) {
+    try {
+      const ext = (f.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+      const url = await backupApi.mediaAddKindBytes([...new Uint8Array(await f.arrayBuffer())], ext, "image");
+      editor.pasteBlocks([{ ...newBlock("IMAGE"), url }], after);
+    } catch (err) {
+      snackbar.show(String(err));
+    }
   }
 
   // ---- Picking whole blocks by dragging across them

@@ -19,7 +19,8 @@ export const db = {
 };
 
 export const foods = {
-  search: (text: string, limit = 30) => invoke<Row[]>("foods_search", { text, limit }),
+  /** lang: "all" | "en" | "fa" (names with Persian letters) */
+  search: (text: string, limit = 30, lang = "all") => invoke<Row[]>("foods_search", { text, limit, lang }),
 };
 
 export interface Pref {

@@ -9,6 +9,7 @@
   import DateSystemToggle from "../DateSystemToggle.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import { snackbar } from "../../ui/snackbar.svelte";
+  import { rightClick } from "../../ui/rightClick.svelte";
   import { useEditor } from "../editorState.svelte";
   import { dayLabels, hhmm, lanes, timelineMeta, timelineSettings, type TimelineMeta, type TimelineSettings } from "../dataBlocks";
 
@@ -53,6 +54,7 @@
     e.stopPropagation();
     const sx = e.clientX;
     const sy = e.clientY;
+    const t0 = Date.now();
     let moved = false;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
@@ -64,7 +66,8 @@
       removeEventListener("pointerup", up);
       const l = live;
       live = null;
-      if (!moved || !l) return resize ? undefined : openEdit(id);
+      // (a long press opens the event's menu instead)
+      if (!moved || !l) return resize || Date.now() - t0 > 450 ? undefined : openEdit(id);
       const m = metas[id];
       const minutes = Math.round(((l.dx / HOUR) * 60) / step) * step;
       if (resize) {
@@ -100,8 +103,7 @@
     saveMeta(editId!, { ...m, dayIndex: form.day, startTimeMin: mins(form.start), durationMin: mins(form.end) - mins(form.start), colorHex: form.color.toUpperCase() }, { content: form.title });
     editId = null;
   }
-  function deleteEvent() {
-    const id = editId!;
+  function deleteEvent(id = editId!) {
     const name = block.children.find((c) => c.id === id)?.content || "Event";
     editId = null;
     snackbar.undo(`“${name}” deleted`, ed.removeWithUndo(id));
@@ -158,7 +160,12 @@
               style:background={m.colorHex}
               style:color={textOn(m.colorHex)}
               onpointerdown={(e) => drag(e, ev.id, false)}
-              onkeydown={(e) => e.key === "Enter" && openEdit(ev.id)}>
+              onkeydown={(e) => e.key === "Enter" && openEdit(ev.id)}
+              {@attach rightClick(() => locked ? [] : [
+                { label: "Edit", run: () => openEdit(ev.id) },
+                { label: "Open its canvas", run: () => ed.openCanvas(ev.id) },
+                { label: "Delete", danger: true, run: () => deleteEvent(ev.id) },
+              ], `${ev.content || "Event"} options`)}>
               <span class="ev-t">{ev.content || "Event"}</span>
               {#if !locked}<span class="grip" role="presentation" onpointerdown={(e) => drag(e, ev.id, true)}></span>{/if}
             </div>
@@ -187,7 +194,7 @@
       <input type="color" aria-label="Custom colour" bind:value={form.color} />
     </div>
     {#snippet extra()}
-      <button type="button" class="btn text danger" onclick={deleteEvent}>Delete</button>
+      <button type="button" class="btn text danger" onclick={() => deleteEvent()}>Delete</button>
       <button type="button" class="btn text" onclick={() => { const id = editId!; editId = null; ed.openCanvas(id); }}>Open Canvas</button>
     {/snippet}
   </Dialog>

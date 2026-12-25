@@ -33,7 +33,7 @@
     {@const count = names.filter((n) => steps.has(stepId(r.name, n))).length}
     {@const allDone = names.length ? count === names.length : doneNames.includes(r.name)}
     <div class="routine">
-      <div class="head">
+      <div class="head" data-menu-row>
         <label class="check">
           <input type="checkbox" checked={allDone} onchange={(e) => setRoutineDone(r.name, names, e.currentTarget.checked)} aria-label="{r.name} done" />
           <span class={["rname", { done: allDone }]}>{r.name}</span>

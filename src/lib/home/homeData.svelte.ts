@@ -2,6 +2,7 @@
 import { addDays, clock } from "../dates.svelte";
 import { checksByHabit, type Habit, type HabitCheck } from "../data/habits";
 import { list, versions } from "../data/live.svelte";
+import { placeTags, scoped } from "../data/tags";
 import { getRecord, emptyRecord, type DailyRecord } from "../data/records";
 import { pinnedRoutines, type SkincareRoutine } from "../data/routines";
 import type { Task, TaskSection } from "../data/tasks";
@@ -19,7 +20,9 @@ class HomeData {
   tasks = $state<Task[]>([]);
   sections = $state<TaskSection[]>([]);
   routines = $state<SkincareRoutine[]>([]);
-  tags = $state<NoteTag[]>([]);
+  tagRows = $state<NoteTag[]>([]);
+  /** The Tasks tags (Spaces and Diary keep their own) */
+  tags = $derived(scoped(this.tagRows, "task"));
   birthdays = $state<Birthday[]>([]);
 
   /** Starts the reloads; call once from a component (effects need a component to live in). */
@@ -54,7 +57,8 @@ class HomeData {
         ([t, s, g]) => {
           this.tasks = t;
           this.sections = s;
-          this.tags = g;
+          this.tagRows = g;
+          placeTags(g);
         },
       );
     });

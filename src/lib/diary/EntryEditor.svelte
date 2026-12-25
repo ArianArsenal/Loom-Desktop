@@ -21,6 +21,7 @@
   import { sideScroll } from "../ui/sideScroll";
   import { snackbar } from "../ui/snackbar.svelte";
   import PhotoBlock from "./PhotoBlock.svelte";
+  import { rightClick } from "../ui/rightClick.svelte";
   import TagDialogs from "./TagDialogs.svelte";
 
   let {
@@ -295,21 +296,15 @@
           class={["chip", "tag", { selected: note.tag === t.name }]}
           style:--tag={tagColor(t)}
           aria-pressed={note.tag === t.name}
-          title="Right-click to delete"
+          title="Right-click or hold to edit or delete"
           onclick={() => (note.tag = t.name)}
-          oncontextmenu={(e) => {
-            e.preventDefault();
-            const had = note.tag === t.name;
-            tagDialogs.confirmDelete(
-              t,
-              () => {
-                if (had) note.tag = DEFAULT_TAG;
-              },
-              () => {
-                if (had) note.tag = t.name;
-              },
-            );
-          }}>{t.name}</button>
+          {@attach rightClick(() => [
+            { label: "Edit", run: () => tagDialogs.openEdit(t, (to) => { if (note.tag === t.name) note.tag = to; }) },
+            { label: "Delete", danger: true, run: () => {
+              const had = note.tag === t.name;
+              tagDialogs.confirmDelete(t, () => { if (had) note.tag = DEFAULT_TAG; }, () => { if (had) note.tag = t.name; });
+            } },
+          ], `Tag ${t.name}`)}>{t.name}</button>
       {/each}
     </div>
     <hr />
@@ -363,7 +358,7 @@
   {/if}
 </section>
 
-<TagDialogs bind:this={tagDialogs} />
+<TagDialogs scope="diary" bind:this={tagDialogs} />
 
 <Dialog
   bind:open={otherOpen}

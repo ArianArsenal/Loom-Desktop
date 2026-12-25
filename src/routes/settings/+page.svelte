@@ -211,6 +211,16 @@
       <span>Pure black in dark mode</span>
       <input type="checkbox" checked={prefs.bool("amoled_black")} onchange={(e) => prefs.set("amoled_black", "bool", e.currentTarget.checked)} />
     </label>
+    <label class="switch-row">
+      <span>Festive (Christmas)<span class="muted small sub">Red, green and gold, twinkling lights, and a cozy corner on Home</span></span>
+      <input type="checkbox" aria-label="Festive theme" checked={laptop.bool("festive")} onchange={(e) => laptop.set("festive", "bool", e.currentTarget.checked)} />
+    </label>
+    {#if laptop.bool("festive")}
+      <label class="switch-row">
+        <span>Falling snow</span>
+        <input type="checkbox" aria-label="Falling snow" checked={laptop.bool("festive_snow", true)} onchange={(e) => laptop.set("festive_snow", "bool", e.currentTarget.checked)} />
+      </label>
+    {/if}
     <p class="muted small">Accent colour</p>
     <div class="swatches">
       {#each ACCENTS as [argb, label]}

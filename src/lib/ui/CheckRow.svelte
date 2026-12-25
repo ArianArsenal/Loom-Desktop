@@ -1,5 +1,7 @@
 <script lang="ts">
-  // A tickable row: emoji, title, optional subtitle, circle check on the right.
+  // A tickable row: emoji (or doodle / icon), title, optional subtitle, circle check on the right.
+  import Glyph from "./Glyph.svelte";
+  import { rightClick, type MenuItem } from "./rightClick.svelte";
   let {
     emoji,
     title,
@@ -7,11 +9,12 @@
     done,
     ontoggle,
     hint,
-  }: { emoji?: string; title: string; subtitle?: string; done: boolean; ontoggle?: () => void; hint?: string } = $props();
+    menu,
+  }: { emoji?: string; title: string; subtitle?: string; done: boolean; ontoggle?: () => void; hint?: string; menu?: () => (MenuItem | false | null | undefined)[] } = $props();
 </script>
 
-<button class={["check-row", { done }]} role="checkbox" aria-checked={done} onclick={ontoggle} disabled={!ontoggle} title={hint}>
-  {#if emoji}<span class="emoji" aria-hidden="true">{emoji}</span>{/if}
+<button class={["check-row", { done }]} role="checkbox" aria-checked={done} onclick={ontoggle} disabled={!ontoggle} title={hint} {@attach menu && rightClick(menu, `${title} options`)}>
+  {#if emoji}<span class="emoji" aria-hidden="true"><Glyph value={emoji} size={22} /></span>{/if}
   <span class="text">
     <span class="title" dir="auto">{title}</span>
     {#if subtitle}<span class="sub" dir="auto">{subtitle}</span>{/if}
@@ -49,9 +52,10 @@
     cursor: default;
   }
   .emoji {
-    font-size: 1.25rem;
     width: 28px;
-    text-align: center;
+    display: flex;
+    justify-content: center;
+    flex: none;
   }
   .text {
     flex: 1;

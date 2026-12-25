@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
+  import { snackbar as snack } from "../ui/snackbar.svelte";
+  import { deleteItem as removeItem, restoreItem as putBack } from "../data/supplements";
   // The supplement editor (dose, category, when, how, how often), My stack and Categories, shared by
   // Health's Supplements card and Calendar's "Manage".
   import { clock } from "../dates.svelte";
@@ -115,7 +118,11 @@
   {#each [...new Set(items.map((i) => i.category))] as cat}
     <p class="time">{cat}</p>
     {#each items.filter((i) => i.category === cat).sort((a, b) => timeRank(a.timeOfUse) - timeRank(b.timeOfUse)) as i (i.id)}
-      <div class="row stack-row">
+      <div class="row stack-row" {@attach rightClick(() => [
+        { label: "Edit", run: () => openEditor(i) },
+        { label: i.isActive ? "Pause (keep in stack)" : "Turn on", run: () => toggleActive(i) },
+        { label: "Delete", danger: true, run: async () => { await removeItem(i.id); snack.undo(`Removed ${i.name}`, () => putBack(i)); } },
+      ], `${i.name} options`)}>
         <button type="button" class="entry" onclick={() => openEditor(i)}>
           <b dir="auto">{i.name}</b>
           <span class="small muted">{i.dosage || "No dose"} · {i.timeOfUse} · {scheduleText(i)}</span>
@@ -138,7 +145,7 @@
 
 <Dialog bind:open={catsOpen} title="Categories" confirmText="Add" confirmEnabled={!!newCat.trim() && !catExists} onconfirm={async () => { await addCategory(newCat); newCat = ""; }}>
   {#each cats as c (c)}
-    <div class="row stack-row">
+    <div class="row stack-row" {@attach rightClick(() => [{ label: "Delete", danger: true, run: () => { deletingCat = c; deleteCatOpen = true; } }], `${c} options`)}>
       <span class="spacer">{c}</span>
       <button type="button" class="icon-btn" aria-label="Delete {c}" onclick={() => { deletingCat = c; deleteCatOpen = true; }}><Icon name="delete" /></button>
     </div>

@@ -3,7 +3,8 @@
   import { clock, shortDateLabel } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { decodeList, remove, save } from "../data/live.svelte";
-  import { quickAdd, setStatus, STATUSES, taskOrder, toggleDone, toggleSubtask, visibleToday, type SubTask, type Task, type TaskSection } from "../data/tasks";
+  import { deleteTask, quickAdd, restoreTask, setStatus, STATUSES, taskOrder, toggleDone, toggleSubtask, visibleToday, type SubTask, type Task, type TaskSection } from "../data/tasks";
+  import { rightClick } from "../ui/rightClick.svelte";
   import Card from "../ui/Card.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -53,6 +54,25 @@
   /** A task's tags with their colours (a tag deleted since shows grey) */
   const tagsOf = (task: Task) =>
     decodeList<string>(task.tagsJson).map((name) => ({ name, color: home.tags.find((g) => g.name === name)?.colorHex ?? "var(--outline)" }));
+  // ---- Right-click (or hold) a task or a section
+  async function removeTask(t: Task) {
+    await deleteTask(t);
+    snackbar.undo(`Deleted “${t.title}”`, () => restoreTask(t));
+  }
+  const taskItems = (t: Task) => [
+    { label: "Edit", run: () => edit(t) },
+    { label: t.isCompleted ? "Mark not done" : "Mark done", run: () => tick(t) },
+    ...STATUSES.filter((s) => s !== t.status).map((s) => ({ label: `Move to ${s[0] + s.slice(1).toLowerCase()}`, run: () => setStatus(t, s) })),
+    { label: "Duplicate", run: async () => { await save("tasks", { ...t, id: 0, title: `${t.title} (copy)` }); snackbar.show("Task duplicated"); } },
+    { label: "Delete", danger: true, run: () => removeTask(t) },
+  ];
+  let renaming = $state<TaskSection | null>(null);
+  let newName = $state("");
+  const sectionItems = (s: TaskSection) => [
+    { label: collapsed.includes(s.id) ? "Unfold" : "Fold", run: () => (collapsed = collapsed.includes(s.id) ? collapsed.filter((x) => x !== s.id) : [...collapsed, s.id]) },
+    s.id !== UNSECTIONED && { label: "Rename", run: () => { newName = s.name; renaming = s; } },
+    s.id !== UNSECTIONED && { label: "Delete", danger: true, run: () => { deleteSection = s; deleteOpen = true; } },
+  ];
   const nextStatus = (s: string) => (s === "TO DO" ? "IN PROGRESS" : s === "IN PROGRESS" ? "DONE" : "TO DO");
 </script>
 
@@ -83,7 +103,7 @@
   {#each groups as { section, tasks: list } (section.id)}
     {@const folded = collapsed.includes(section.id)}
     <div class="section">
-      <div class="section-head">
+      <div class="section-head" {@attach rightClick(() => sectionItems(section), `Section ${section.name}`)}>
         <button
           class="fold"
           aria-expanded={!folded}
@@ -111,7 +131,7 @@
               <div class="column">
                 <p class="small muted col-title">{status}</p>
                 {#each list.filter((t) => t.status === status) as t (t.id)}
-                  <div class="kcard">
+                  <div class="kcard" {@attach rightClick(() => taskItems(t), "Task options")}>
                     <button class="ktitle" onclick={() => edit(t)} dir="auto">{t.title}</button>
                     {#if t.targetDate}<p class="small muted">{shortDateLabel(t.targetDate)}</p>{/if}
                     {@render tagRow(t)}
@@ -130,7 +150,7 @@
         {:else}
           {#each list as t (t.id)}
             {@const subs = decodeList<SubTask>(t.subtasksJson)}
-            <div class={["task", { done: t.isCompleted }]}>
+            <div class={["task", { done: t.isCompleted }]} {@attach rightClick(() => taskItems(t), "Task options")}>
               <span class="prio" style:background={PRIORITY_COLORS[t.priority] ?? "var(--outline)"}></span>
               <button class="body" onclick={() => edit(t)}>
                 <span class="title" dir="auto">{t.title}</span>
@@ -182,6 +202,13 @@
 {/snippet}
 
 <TaskEditor bind:open={editorOpen} task={editing} />
+
+{#if renaming}
+  <Dialog open title="Rename section" confirmText="Save" confirmEnabled={!!newName.trim() && newName.trim() !== renaming.name} onclose={() => (renaming = null)}
+    onconfirm={async () => { await save("task_sections", { ...renaming!, name: newName.trim() }); renaming = null; }} width={380}>
+    <input class="field" aria-label="Section name" bind:value={newName} dir="auto" />
+  </Dialog>
+{/if}
 
 <Dialog bind:open={deleteOpen} title="Delete section?" confirmText="Delete" destructive onconfirm={confirmDeleteSection}>
   <p>“{deleteSection?.name}” is removed. Its tasks are kept and show under “Unsectioned”.</p>

@@ -12,6 +12,18 @@
   import CheckRow from "../ui/CheckRow.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
   import { home } from "./homeData.svelte";
+  import { habitItems } from "./itemMenus";
+  import { deleteItem, restoreItem, toggleActive } from "../data/supplements";
+  import { deleteTask, restoreTask } from "../data/tasks";
+  import type { MenuItem } from "../ui/rightClick.svelte";
+  import SupplementDialogs from "../health/SupplementDialogs.svelte";
+  import SkincareEditor from "../health/SkincareEditor.svelte";
+  import TaskEditor from "./TaskEditor.svelte";
+
+  let suppDialogs: SupplementDialogs;
+  let skincare: SkincareEditor;
+  let taskOpen = $state(false);
+  let task = $state<Task | null>(null);
 
   type Slot = "Morning" | "Afternoon" | "Evening" | "Anytime";
   const SLOTS: Slot[] = ["Morning", "Afternoon", "Evening", "Anytime"];
@@ -23,6 +35,7 @@
     subtitle: string;
     done: boolean;
     toggle?: () => void;
+    menu?: () => (MenuItem | false)[];
     hint?: string;
   }
 
@@ -47,6 +60,7 @@
         key: `habit-${h.habit.id}`, slot: slotFor(h.habit.timeOfDay), emoji: h.habit.emoji, title: h.habit.name,
         subtitle: [h.streak.current > 0 ? `🔥 ${h.streak.current}` : "", linkOf(h.habit.id) ? "🔗 auto" : ""].filter(Boolean).join(" · "),
         done: h.done, toggle: () => toggleHabit(h.habit.id, h.done),
+        menu: () => habitItems(h.habit, h.done, () => toggleHabit(h.habit.id, h.done)),
         hint: linkOf(h.habit.id) ? LINK_LABELS[linkOf(h.habit.id)!] : undefined,
       });
     }
@@ -55,6 +69,12 @@
       out.push({
         key: `supp-${s.id}`, slot: slotFor(s.timeOfUse), emoji: "💊", title: s.name, subtitle: s.dosage,
         done: supps.includes(s.id), toggle: () => toggleSupplement(s.id),
+        menu: () => [
+          { label: supps.includes(s.id) ? "Mark not taken" : "Mark taken", run: () => toggleSupplement(s.id) },
+          { label: "Edit", run: () => suppDialogs.openEditor(s) },
+          { label: "Pause (keep in stack)", run: () => toggleActive(s) },
+          { label: "Delete", danger: true, run: async () => { await deleteItem(s.id); snackbar.undo(`Removed ${s.name}`, () => restoreItem(s)); } },
+        ],
       });
     }
     const routinesDone = decodeList(rec.completedSkincareRoutinesJson);
@@ -67,6 +87,11 @@
         key: `skin-${r.id}`, slot: routineSlot(r.name), emoji: "🧴", title: r.name,
         subtitle: products.length ? `${doneCount}/${products.length} steps` : "", done,
         toggle: () => setRoutineDone(r.name, products, !done),
+        menu: () => [
+          { label: done ? "Mark not done" : "Mark done", run: () => setRoutineDone(r.name, products, !done) },
+          { label: "Edit routine", run: () => skincare.openEditor(r) },
+          { label: "Delete routine", danger: true, run: () => skincare.confirmDelete(r) },
+        ],
       });
     }
     for (const t of home.tasks.filter((t) => t.targetDate && t.targetDate <= today && visibleToday(t))) {
@@ -74,6 +99,11 @@
         key: `task-${t.id}`, slot: "Anytime", emoji: "📌", title: t.title,
         subtitle: t.targetDate < today ? `Overdue · ${shortDateLabel(t.targetDate)}` : "Due today", done: t.isCompleted,
         toggle: () => tickTask(t),
+        menu: () => [
+          { label: t.isCompleted ? "Mark not done" : "Mark done", run: () => tickTask(t) },
+          { label: "Edit", run: () => { task = t; taskOpen = true; } },
+          { label: "Delete", danger: true, run: async () => { await deleteTask(t); snackbar.undo(`Deleted “${t.title}”`, () => restoreTask(t)); } },
+        ],
       });
     }
     const start = prefs.int("fasting_start_time", 0);
@@ -119,6 +149,7 @@
               subtitle={r.subtitle}
               done={r.done}
               hint={r.hint}
+              menu={r.menu}
               ontoggle={() => {
                 // Keep this part open while working in it, even once everything is ticked
                 opened[slot] = true;
@@ -130,6 +161,10 @@
     {/each}
   {/if}
 </Card>
+
+<SupplementDialogs bind:this={suppDialogs} />
+<SkincareEditor bind:this={skincare} />
+<TaskEditor bind:open={taskOpen} {task} />
 
 <style>
   .progress {

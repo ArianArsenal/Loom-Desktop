@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   import { formatClock } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { changeServings, fmtNum, removeMeal, restoreMeal, type ConsumedFoodLog } from "../data/food";
@@ -39,12 +40,15 @@
     if (details && newServings > 0 && newServings !== details.servings) await changeServings(details, newServings);
     detailsOpen = false;
   }
-  async function deleteMeal() {
-    const m = details!;
+  async function deleteMeal(m = details!) {
     detailsOpen = false;
     await removeMeal(m.id);
     snackbar.undo(`Removed ${m.foodName}`, () => restoreMeal(m));
   }
+  const mealItems = (m: ConsumedFoodLog) => [
+    { label: "Edit servings", run: () => openDetails(m) },
+    { label: "Delete", danger: true, run: () => deleteMeal(m) },
+  ];
 </script>
 
 <Card title="Nutrition Log">
@@ -78,7 +82,7 @@
     <p class="muted">No meals logged yet.</p>
   {:else}
     {#each showAll ? meals : meals.slice(0, 5) as m (m.id)}
-      <button class="meal" onclick={() => openDetails(m)}>
+      <button class="meal" onclick={() => openDetails(m)} {@attach rightClick(() => mealItems(m), `${m.foodName} options`)}>
         <span class="emoji" aria-hidden="true">{m.emoji}</span>
         <span class="spacer text">
           <span dir="auto" class="name">{m.foodName}{m.servings !== 1 ? ` ×${fmtNum(m.servings)}` : ""}</span>
@@ -103,7 +107,7 @@
   confirmEnabled={newServings > 0}
   onconfirm={saveServings}>
   {#snippet extra()}
-    <button type="button" class="btn text danger" onclick={deleteMeal}>Delete</button>
+    <button type="button" class="btn text danger" onclick={() => deleteMeal()}>Delete</button>
   {/snippet}
   {#if details}
     <div class="detail-macros">

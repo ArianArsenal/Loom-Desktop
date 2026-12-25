@@ -264,6 +264,14 @@ describe("Calendar", () => {
       await expect(snackbarText()).toHaveText("Ali removed");
       await $("div.snack button").click();
       await browser.waitUntil(async () => (await rows("birthdays")).length === 2);
+      // Right-click a birthday (inside this window): Edit / Delete
+      await panel().$(`.//div[contains(@class,"person")][.//*[normalize-space()="Ali"]]`).click({ button: "right" });
+      const m = $('div[role="menu"][aria-label="Ali options"]');
+      await expect(m).toBeDisplayed();
+      await btn(m, "Edit").click();
+      const e = await topDialog();
+      await expect(e.$("#b-name")).toHaveValue("Ali");
+      await btn(e, "Cancel").click();
       await panel().$('button[aria-label="Close"]').click();
     });
   });

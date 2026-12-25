@@ -7,7 +7,7 @@ in a light window that shares its data with the Loom Android app.
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.5.0-6B8E76)
+![Version](https://img.shields.io/badge/version-0.5.3-6B8E76)
 ![Offline](https://img.shields.io/badge/works-offline-555)
 ![Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20Svelte-24C8DB?logo=tauri&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -48,8 +48,8 @@ Today's plan by time of day (habits, supplements, skincare and tasks), habits wi
 water and cards you pin from Spaces. Choose and order the cards with the button at the top right.
 
 ### Health
-Workouts with routines, sets, a rest timer, personal records and medals; nutrition with a built-in food
-database; supplements, skincare, water, sleep, body and measurements; trends and streaks over 7, 30 or
+Workouts with routines, sets, a rest timer, personal records and medals; nutrition with built-in Persian
+and English food databases (pick All, English or فارسی); supplements, skincare, water, sleep, body and measurements; trends and streaks over 7, 30 or
 90 days.
 
 ![Health](docs/screenshots/health.png)
@@ -73,7 +73,8 @@ skincare, sleep and weight, editable for past days too. Month overview and upcom
 
 ### Habits and Diary
 Habits by area and time of day, with streaks, week scores and 12 weeks of history; a habit can tick
-itself when you finish your water, skincare or supplements. The diary keeps one entry a day with mood,
+itself when you finish your water, skincare or supplements. Its icon can be any emoji, a hand-drawn doodle
+or one of 7,000+ icons, in any colour, all searchable. The diary keeps one entry a day with mood,
 feelings, tags, photos and checklists, and shows that day's workouts, food, water and habits.
 
 <table>
@@ -88,7 +89,11 @@ Pages for everything else, nested inside each other. Type <kbd>/</kbd> for any o
 headings, to-dos, toggles, callouts, cards, images, video, audio (record from the microphone), files and
 PDFs, links, code, math and sketches; tables, databases with formulas, kanban boards, charts, progress
 bars, calendars, a weekly timeline, a Pomodoro timer with ambient sounds, and countdowns. Pin a card to
-Home or Health, start from a layout, copy a page as Markdown.
+Home or Health, start from a layout, copy a page as Markdown, paste a screenshot straight in. Spaces have
+their own tags (rename, recolour, delete), the list can be grouped by tag with folding groups, and a space
+can be hidden from the list while still showing where it's linked.
+
+Everywhere in Loom, right-click (or press and hold) an item to edit or delete it.
 
 ![Spaces](docs/screenshots/spaces.png)
 
@@ -100,7 +105,8 @@ Home or Health, start from a layout, copy a page as Markdown.
 </table>
 
 ### Settings
-Your profile, theme, date and time (including the Solar Hijri calendar and the hour a new day starts),
+Your profile, theme (with a festive Christmas look: twinkling lights, snow and a cozy corner on Home),
+date and time (including the Solar Hijri calendar and the hour a new day starts),
 starting with Windows, a weekly automatic backup to a folder you choose, backups to and from the phone,
 and erasing everything.
 
@@ -215,4 +221,7 @@ database, which were made for Loom.
 The hand-drawn space icons come from [Doodle icons](https://khushmeen.gumroad.com/l/doodleicons) by
 Khushmeen, which is free for personal and commercial use with no attribution required. Thank you! They
 keep their own terms and aren't covered by Loom's MIT licence. The block icons in Spaces' menus are from
-[Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0).
+[Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0); the whole pack is
+offered for habit icons. The English food database is built from the USDA's
+[FoodData Central](https://fdc.nal.usda.gov/) survey foods (FNDDS, public domain), and emoji names come
+from Unicode's emoji data.

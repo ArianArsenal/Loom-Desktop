@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // Fasting: start, ring with elapsed time and goal, change start time, goal choices, end (saved)
   // or discard, recent fasts with Undo, and the fasting streak.
   import { remove, save } from "../data/live.svelte";
@@ -129,7 +130,7 @@
   {#if health.fasts.length}
     <p class="recent">Recent fasts</p>
     {#each showAll ? health.fasts.slice(0, 10) : health.fasts.slice(0, 3) as s (s.id)}
-      <div class="row fast">
+      <div class="row fast" {@attach rightClick(() => [{ label: "Remove", danger: true, run: () => delFast(s) }], "Fast options")}>
         <span aria-hidden="true">{reachedGoal(s) ? "✅" : "⏳"}</span>
         <span class="spacer">
           <b>{formatDuration(s.endMillis - s.startMillis)}</b>

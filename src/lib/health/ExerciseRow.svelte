@@ -47,7 +47,7 @@
 </script>
 
 <div class={["exercise", { done: exercise.isCompleted }]}>
-  <div class="head">
+  <div class="head" data-menu-row>
     <button
       class="icon-btn check"
       role="checkbox"

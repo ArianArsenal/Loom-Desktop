@@ -14,6 +14,8 @@
   import Masonry from "$lib/ui/Masonry.svelte";
   import PinnedCard from "$lib/spaces/PinnedCard.svelte";
   import { pinned } from "$lib/spaces/pinned.svelte";
+  import HomeScene from "$lib/festive/HomeScene.svelte";
+  import { festiveOn } from "$lib/theme";
 
   home.track();
   pinned.track();
@@ -25,6 +27,7 @@
 
 <div class="home">
   <HomeHeader oncustomize={() => (customizing = true)} />
+  {#if festiveOn()}<HomeScene />{/if}
   {#if cards.length === 0}
     <p class="muted">All cards are hidden. Use Customize Home (top right) to show them again.</p>
   {/if}

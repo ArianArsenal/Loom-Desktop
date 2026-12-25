@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // Body & Goals: profile, phase progress, energy and daily targets (with calorie cycling), weight log.
   import { ACTIVITIES, activityFactor, bio, bmiLabel, bmrOf, DIETS, GOALS, logWeight, profileSet, removeTodayWeight, restoreWeight, saveBio } from "../data/body";
   import { amount, fmtWeight, whole } from "../data/workouts";
@@ -117,7 +118,10 @@
     </div>
 
     {#if logged > 0}
-      <div class="today-weight">
+      <div class="today-weight" {@attach rightClick(() => [
+        { label: "Edit", run: openWeight },
+        { label: "Remove", danger: true, run: removeWeight },
+      ], "Weight options")}>
         <div class="spacer">
           <b>Today {fmtWeight(logged)} kg</b>
           {#if startWeight}

@@ -11,6 +11,7 @@
     saveSpace, tagsOf, trashSpace, type Block, type Space,
   } from "$lib/data/spaces";
   import TagDialogs from "$lib/diary/TagDialogs.svelte";
+  import { colorOf, placeTags, scoped } from "$lib/data/tags";
   import type { NoteTag } from "$lib/home/homeData.svelte";
   import { templates } from "$lib/prefs.svelte";
   import SpaceEditor from "$lib/spaces/SpaceEditor.svelte";
@@ -27,11 +28,14 @@
   import { snackbar } from "$lib/ui/snackbar.svelte";
   import { saveLayout } from "$lib/spaces/layouts";
   import { lock } from "$lib/security/lock.svelte";
+  import { laptop } from "$lib/prefs.svelte";
+  import { rightClick, type MenuItem } from "$lib/ui/rightClick.svelte";
 
   // ---- All spaces and their blocks (for search and the nesting of linked spaces)
   let spaces = $state<Space[]>([]);
   let blocksOf = $state(new Map<string, Block[]>());
-  let tags = $state<NoteTag[]>([]);
+  let tagRows = $state<NoteTag[]>([]);
+  const tags = $derived(scoped(tagRows, "space"));
   let loaded = $state(false);
   $effect(() => {
     versions.of("notion_spaces");
@@ -50,7 +54,10 @@
   });
   $effect(() => {
     versions.of("note_tags");
-    list<NoteTag>("note_tags").then((t) => (tags = t));
+    list<NoteTag>("note_tags").then((t) => {
+      tagRows = t;
+      placeTags(t);
+    });
   });
   templates.load();
 
@@ -62,10 +69,46 @@
   const filtering = $derived(!!query.trim() || !!tagFilter);
   const shown = $derived(filterSpaces(live, blocksOf, query, tagFilter, sort));
   const children = $derived(linkedChildren(spaces, blocksOf));
+  // Hidden spaces (a laptop setting) leave the list but still show under spaces that link them, and in search
+  const hiddenIds = $derived(new Set(laptop.json<string[]>("hidden_spaces", [])));
+  const hidden = $derived(live.filter((s) => hiddenIds.has(s.id)));
+  function setHidden(s: Space, hide: boolean) {
+    const next = [...hiddenIds].filter((id) => id !== s.id && spaces.some((x) => x.id === id));
+    laptop.setJson("hidden_spaces", hide ? [...next, s.id] : next);
+    if (hide) snackbar.undo(`“${s.title || "Untitled"}” hidden from the list`, () => setHidden(s, false));
+  }
+  let showHidden = $state(false);
   // Every space is listed on its own; spaces linked from another one are also shown under it
-  const roots = $derived(shown);
+  const roots = $derived(query.trim() ? shown : shown.filter((s) => !hiddenIds.has(s.id)));
+  // Grouped by tag (a laptop setting): a space with two tags shows under both; "No tag" last
+  const grouped = $derived(laptop.bool("spaces_group_by_tag"));
+  const groups = $derived.by(() => {
+    if (!grouped || filtering) return null;
+    const out = usedTags.toSorted((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+      .map((t) => ({ tag: t as string | null, items: roots.filter((s) => tagsOf(s).includes(t)) }))
+      .filter((g) => g.items.length);
+    const none = roots.filter((s) => !tagsOf(s).length);
+    if (none.length) out.push({ tag: null, items: none });
+    return out;
+  });
+  // ---- Editing and deleting tags (right-click or hold a tag)
+  const tagItems = (n: string): MenuItem[] => [
+    { label: "Edit", run: () => editTagNamed(n) },
+    { label: "Delete", danger: true, run: () => deleteTagNamed(n) },
+  ];
+  const tagByName = (n: string) => tags.find((t) => t.name === n) ?? { name: n, colorHex: "" };
+  function editTagNamed(n: string) {
+    tagDialogs.openEdit(tagByName(n), (to) => {
+      if (tagFilter === n) tagFilter = to;
+    });
+  }
+  function deleteTagNamed(n: string) {
+    tagDialogs.confirmDelete(tagByName(n), () => {
+      if (tagFilter === n) tagFilter = null;
+    });
+  }
   const usedTags = $derived([...new Set(live.flatMap(tagsOf))]);
-  const tagColor = (name: string) => tags.find((t) => t.name === name && /^#[0-9a-f]{6}$/i.test(t.colorHex))?.colorHex ?? "var(--primary)";
+  const tagColor = (name: string) => colorOf(tags, name);
   let expanded = $state<Record<string, boolean>>({});
   let showTrash = $state(false);
 
@@ -187,13 +230,41 @@
 
   // ---- Private: asks for the in-app password to open (set in Settings ▸ Privacy)
   let needPassword = $state(false);
-  function togglePrivate() {
-    if (!space) return;
-    if (space.isPrivate) return patchSpace({ isPrivate: false }, true);
+  async function togglePrivate(s: Space | null = space) {
+    if (!s) return;
+    if (s.isPrivate) {
+      // Only someone who can open it may make it not private
+      if (!(await mayOpen(s.id))) return;
+      return saveSpace({ ...s, isPrivate: false });
+    }
     if (!lock.hasPassword) return void (needPassword = true);
-    lock.allow(space.id); // stays open for you until Loom closes
-    patchSpace({ isPrivate: true }, true);
+    lock.allow(s.id); // stays open for you until Loom closes
+    await saveSpace({ ...s, isPrivate: true });
     snackbar.show("Private: it asks for your password next time Loom opens");
+  }
+  async function duplicate(s: Space) {
+    await flush();
+    const c = await duplicateSpace(s, s.id === openId && editor ? editor.blocks : (blocksOf.get(s.id) ?? (await loadBlocks(s.id))));
+    snackbar.show("Duplicated");
+    goto(`/spaces?id=${c.id}`);
+  }
+
+  // ---- Right-click (or hold) a space in the list: its options
+  const spaceItems = (s: Space): MenuItem[] => [
+    { label: "Open", run: () => goto(`/spaces?id=${s.id}`) },
+    { label: s.isPinned ? "Unpin" : "Pin to the top", run: () => saveSpace({ ...s, isPinned: !s.isPinned }) },
+    { label: hiddenIds.has(s.id) ? "Show in the list" : "Hide from the list", run: () => setHidden(s, !hiddenIds.has(s.id)) },
+    { label: s.isPrivate ? "Make not private" : "Make private", run: () => togglePrivate(s) },
+    { label: "Duplicate Space", run: () => duplicate(s) },
+    { label: "Move to Trash", danger: true, run: () => toTrash(s) },
+  ];
+  // Folded tag groups (a laptop setting; "" = No tag)
+  const folded = $derived(new Set(laptop.json<string[]>("spaces_folded_tags", [])));
+  function toggleFold(tag: string) {
+    const next = new Set(folded);
+    if (next.has(tag)) next.delete(tag);
+    else next.add(tag);
+    laptop.setJson("spaces_folded_tags", [...next]);
   }
 
   // ---- New, duplicate, trash
@@ -260,9 +331,13 @@
       <div class="tag-row" {@attach sideScroll}>
         <button class={["chip", { selected: !tagFilter }]} onclick={() => (tagFilter = null)}>All</button>
         {#each usedTags as t (t)}
-          <button class={["chip", "tag", { selected: tagFilter === t }]} style:--tag={tagColor(t)} aria-pressed={tagFilter === t} onclick={() => (tagFilter = tagFilter === t ? null : t)}>{t}</button>
+          <button class={["chip", "tag", { selected: tagFilter === t }]} style:--tag={tagColor(t)} aria-pressed={tagFilter === t} title="Right-click or hold to edit or delete"
+            {@attach rightClick(() => tagItems(t), `Tag ${t}`)}
+            onclick={() => (tagFilter = tagFilter === t ? null : t)}>{t}</button>
         {/each}
       </div>
+      <button class={["icon-btn", "group-btn", { on: grouped }]} aria-label="Group by tag" aria-pressed={grouped} title={grouped ? "Stop grouping by tag" : "Group by tag"}
+        onclick={() => laptop.set("spaces_group_by_tag", "bool", !grouped)}><Icon name="label" size={20} /></button>
       <select class="field sort" aria-label="Sort spaces" bind:value={sort}>
         <option value="LATEST">Latest</option>
         <option value="OLDEST">Oldest</option>
@@ -282,11 +357,13 @@
           {#if kids.length}
             <button class={["fold", { open: expanded[s.id] }]} aria-label={expanded[s.id] ? "Hide linked spaces" : "Show linked spaces"} aria-expanded={!!expanded[s.id]} onclick={() => (expanded[s.id] = !expanded[s.id])}>▶</button>
           {:else}<span class="fold-gap"></span>{/if}
-          <a href="/spaces?id={s.id}" class={["item", { sel: s.id === openId }]} aria-current={s.id === openId ? "page" : undefined}>
+          <a href="/spaces?id={s.id}" class={["item", { sel: s.id === openId }]} aria-current={s.id === openId ? "page" : undefined}
+            {@attach rightClick(() => spaceItems(s), "Space options")}>
             <SpaceIcon icon={s.icon} size={20} />
             <span class="name" dir="auto">{s.title || "Untitled"}</span>
             {#if s.isPrivate}<span class="mark" title="Private"><Icon name="lock" size={13} /></span>{/if}
             {#if s.isPinned}<span class="mark" title="Pinned"><Icon name="pin" size={13} /></span>{/if}
+            {#if hiddenIds.has(s.id)}<span class="mark" title="Hidden from the list"><Icon name="hidden" size={13} /></span>{/if}
           </a>
         </div>
         {#if expanded[s.id]}
@@ -296,11 +373,47 @@
           {/each}
         {/if}
       {/snippet}
-      {#each roots as s (s.id)}
-        {@render item(s, 0, new Set([s.id]))}
-      {/each}
+      {#if groups}
+        {#each groups as g (g.tag ?? "")}
+          {@const shut = folded.has(g.tag ?? "")}
+          <button type="button" class={["group-head", { shut }]} aria-label={g.tag ?? "No tag"} aria-expanded={!shut} title={shut ? "Show these spaces" : "Fold these spaces"}
+            style:--tag={g.tag ? tagColor(g.tag) : "var(--outline)"} onclick={() => toggleFold(g.tag ?? "")}>
+            <span class="caret">▶</span><span class="dot"></span><span class="small" dir="auto">{g.tag ?? "No tag"}</span>
+            {#if shut}<span class="small muted">{g.items.length}</span>{/if}<span class="line"></span>
+          </button>
+          {#if !shut}
+            {#each g.items as s (s.id)}
+              {@render item(s, 0, new Set([s.id]))}
+            {/each}
+          {/if}
+        {/each}
+      {:else}
+        {#each roots as s (s.id)}
+          {@render item(s, 0, new Set([s.id]))}
+        {/each}
+      {/if}
     </nav>
 
+    {#if hidden.length}
+      <button class="trash-toggle" aria-expanded={showHidden} onclick={() => (showHidden = !showHidden)}>
+        <Icon name="hidden" size={18} /><span class="spacer">Hidden</span><span class="small muted">{hidden.length}</span>
+      </button>
+      {#if showHidden}
+        <div class="trash" aria-label="Hidden spaces">
+          <p class="small muted">Hidden spaces stay under the spaces that link to them, and search still finds them.</p>
+          {#each hidden as s (s.id)}
+            <div class="trash-row" {@attach rightClick(() => [
+              { label: "Open", run: () => goto(`/spaces?id=${s.id}`) },
+              { label: "Unhide", run: () => setHidden(s, false) },
+            ], `${s.title || "Untitled"} options`)}>
+              <SpaceIcon icon={s.icon} size={18} />
+              <a class="name spacer" dir="auto" href="/spaces?id={s.id}">{s.title || "Untitled"}</a>
+              <button class="btn text tiny" onclick={() => setHidden(s, false)}>Unhide</button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/if}
     <button class="trash-toggle" aria-expanded={showTrash} onclick={() => (showTrash = !showTrash)}>
       <Icon name="delete" size={18} /><span class="spacer">Trash</span><span class="small muted">{trash.length}</span>
     </button>
@@ -311,7 +424,10 @@
         {:else}
           <p class="small muted">Spaces in the trash are deleted for good after 30 days.</p>
           {#each trash as s (s.id)}
-            <div class="trash-row">
+            <div class="trash-row" {@attach rightClick(() => [
+              { label: "Restore", run: () => restoreSpace(s) },
+              { label: "Delete forever", danger: true, run: () => (forever = s) },
+            ], `${s.title || "Untitled"} options`)}>
               <SpaceIcon icon={s.icon} size={18} />
               <span class="name spacer" dir="auto">{s.title || "Untitled"}</span>
               <button class="btn text tiny" onclick={() => restoreSpace(s)}>Restore</button>
@@ -345,11 +461,12 @@
           <button class="icon-btn" aria-label="Undo" title="Undo" disabled={!editor.canUndo} onclick={() => editor!.undo()}><Icon name="undo" size={20} /></button>
           <button class="icon-btn flip" aria-label="Redo" title="Redo" disabled={!editor.canRedo} onclick={() => editor!.redo()}><Icon name="undo" size={20} /></button>
           <button class={["icon-btn", { on: space.isPinned }]} aria-label={space.isPinned ? "Unpin" : "Pin"} aria-pressed={space.isPinned} title={space.isPinned ? "Unpin" : "Pin to the top"} onclick={() => patchSpace({ isPinned: !space.isPinned }, true)}><Icon name="pin" size={20} /></button>
-          <button class={["icon-btn", { on: space.isPrivate }]} aria-label={space.isPrivate ? "Make not private" : "Make private"} aria-pressed={space.isPrivate} title={space.isPrivate ? "Private: hidden from search" : "Make private"} onclick={togglePrivate}><Icon name="lock" size={20} /></button>
+          <button class={["icon-btn", { on: space.isPrivate }]} aria-label={space.isPrivate ? "Make not private" : "Make private"} aria-pressed={space.isPrivate} title={space.isPrivate ? "Private: hidden from search" : "Make private"} onclick={() => togglePrivate()}><Icon name="lock" size={20} /></button>
           <Menu label="Space options">
             {#snippet items(close)}
-              <button onclick={async () => { close(); await flush(); const c = await duplicateSpace(space, editor!.blocks); snackbar.show("Duplicated"); goto(`/spaces?id=${c.id}`); }}>Duplicate Space</button>
+              <button onclick={() => { close(); duplicate(space); }}>Duplicate Space</button>
               <button onclick={() => { close(); layoutName = space.title; saveLayoutOpen = true; }}>Save as a layout…</button>
+              <button onclick={() => { close(); setHidden(space, !hiddenIds.has(space.id)); }}>{hiddenIds.has(space.id) ? "Show in the list" : "Hide from the list"}</button>
               <button onclick={() => { close(); copyMarkdown(); }}>Copy as Markdown</button>
               <button onclick={() => { close(); mdText = ""; mdOpen = true; }}>Import Markdown…</button>
               <button class="danger" onclick={() => { close(); toTrash(space); }}>Move to Trash</button>
@@ -389,11 +506,13 @@
 {#if space}
   <IconPicker bind:open={iconOpen} icon={space.icon} onpick={(i) => patchPage({ icon: i })} />
   <Dialog bind:open={tagsOpen} title="Edit Space Tags" confirmText={null} dismissText="Done">
-    <p class="small muted">Click a tag to add or remove it.</p>
+    <p class="small muted">Click a tag to add or remove it. Right-click or hold a tag to edit or delete it.</p>
     <div class="tag-pick">
       {#each tags as t (t.name)}
         {@const on = tagsOf(space).includes(t.name)}
-        <button class={["chip", "tag", { selected: on }]} style:--tag={tagColor(t.name)} aria-pressed={on} onclick={() => setTags(on ? tagsOf(space).filter((x) => x !== t.name) : [...tagsOf(space), t.name])}>{t.name}</button>
+        <button class={["chip", "tag", { selected: on }]} style:--tag={tagColor(t.name)} aria-pressed={on}
+          {@attach rightClick(() => tagItems(t.name), `Tag ${t.name}`)}
+          onclick={() => setTags(on ? tagsOf(space).filter((x) => x !== t.name) : [...tagsOf(space), t.name])}>{t.name}</button>
       {/each}
     </div>
     <button class="btn text" onclick={() => tagDialogs.openNew((name) => setTags([...tagsOf(space), name]))}>+ Create New Tag</button>
@@ -413,7 +532,7 @@
 </Dialog>
 
 <LayoutsDialog bind:open={layoutsOpen} onpick={(blocks, l) => newSpace(blocks, { title: l.id === "empty" ? "" : l.name, icon: l.icon })} />
-<TagDialogs bind:this={tagDialogs} />
+<TagDialogs scope="space" bind:this={tagDialogs} />
 
 <Dialog open={forever !== null} onclose={() => (forever = null)} title="Delete Permanently?" confirmText="Delete Permanently" destructive onconfirm={async () => { const s = forever!; forever = null; await deleteForever(s); }}>
   <p>“{forever?.title || "Untitled"}” and everything in it will be gone for good.</p>
@@ -550,6 +669,55 @@
   .mark {
     display: flex;
     color: var(--on-surface-variant);
+  }
+  .group-btn {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+  }
+  .group-btn.on {
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 6px 2px;
+    color: var(--on-surface-variant);
+  }
+  .group-head {
+    width: 100%;
+    border: none;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+  .group-head:hover {
+    color: var(--on-surface);
+  }
+  .group-head .caret {
+    font-size: 0.6rem;
+    transform: rotate(90deg);
+    transition: transform 0.15s;
+  }
+  .group-head.shut .caret {
+    transform: none;
+  }
+  .group-head .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--tag);
+    flex: none;
+  }
+  .group-head .line {
+    flex: 1;
+    height: 1px;
+    background: color-mix(in srgb, var(--on-surface) 12%, transparent);
   }
   .trash-toggle {
     display: flex;

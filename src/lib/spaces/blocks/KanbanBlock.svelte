@@ -3,6 +3,7 @@
   // to another column or place; click it to edit. Saved in kanbanColumns, the phone's shape.
   import type { Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
+  import { rightClick } from "../../ui/rightClick.svelte";
   import { useEditor } from "../editorState.svelte";
   import { kanbanColumns, moveCard, newCard, newColumn, PRIORITY_COLORS, type KanbanCard, type KanbanColumn } from "../dataBlocks";
 
@@ -20,6 +21,7 @@
   function down(e: PointerEvent, id: string) {
     if (locked || e.button !== 0 || (e.target as Element).closest("button")) return;
     start = { x: e.clientX, y: e.clientY };
+    const t0 = Date.now();
     const move = (ev: PointerEvent) => {
       if (!dragging && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
       dragging = id;
@@ -35,7 +37,8 @@
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
       if (dragging && target) save(moveCard(cols, dragging, target.col, target.at));
-      else if (!dragging) editing = structuredClone($state.snapshot(cols.flatMap((c) => c.cards).find((k) => k.id === id)!)) as KanbanCard;
+      // (a long press opens the card's menu instead)
+      else if (!dragging && Date.now() - t0 < 450) editing = structuredClone($state.snapshot(cols.flatMap((c) => c.cards).find((k) => k.id === id)!)) as KanbanCard;
       dragging = null;
       target = null;
     };
@@ -55,6 +58,22 @@
   }
   let askDelCard = $state<string | null>(null);
   let askDelCol = $state<string | null>(null);
+  const openCard = (card: KanbanCard) => (editing = structuredClone($state.snapshot(card)) as KanbanCard);
+  const cardItems = (card: KanbanCard, col: KanbanColumn) =>
+    locked
+      ? []
+      : [
+          { label: "Edit", run: () => openCard(card) },
+          ...cols.filter((c) => c.id !== col.id).map((c) => ({ label: `Move to ${c.title || "untitled"}`, run: () => save(moveCard(cols, card.id, c.id, c.cards.length)) })),
+          { label: "Delete", danger: true, run: () => (askDelCard = card.id) },
+        ];
+  const colItems = (col: KanbanColumn) =>
+    locked
+      ? []
+      : [
+          { label: "Add card", run: () => { const card = newCard("New task"); save(cols.map((c) => (c.id === col.id ? { ...c, cards: [...c.cards, card] } : c))); editing = structuredClone(card); } },
+          { label: "Delete column", danger: true, run: () => (askDelCol = col.id) },
+        ];
   const draggedCard = $derived(dragging ? cols.flatMap((c) => c.cards).find((k) => k.id === dragging) : null);
 </script>
 
@@ -62,7 +81,7 @@
   <div class="board">
     {#each cols as col (col.id)}
       <div class={["col", { over: target?.col === col.id }]} data-kcol={col.id} role="group" aria-label="Column {col.title || 'untitled'}">
-        <div class="col-head">
+        <div class="col-head" {@attach rightClick(() => colItems(col), `Column ${col.title || "untitled"} options`)}>
           <input class="col-title" aria-label="Column name" placeholder="COLUMN NAME" value={col.title} readonly={locked} dir="auto"
             oninput={(e) => save(cols.map((c) => (c.id === col.id ? { ...c, title: e.currentTarget.value } : c)), `kcol:${col.id}`)} />
           <span class="count">{col.cards.length}</span>
@@ -71,6 +90,7 @@
         {#each col.cards as card, i (card.id)}
           {#if target?.col === col.id && target.at === i && dragging}<div class="drop"></div>{/if}
           <div class={["kcard", { lifted: dragging === card.id }]} data-kcard={card.id} role="button" tabindex="0" aria-label="Card {card.text || 'Untitled'}" onpointerdown={(e) => down(e, card.id)}
+            {@attach rightClick(() => cardItems(card, col), `Card ${card.text || "Untitled"} options`)}
             onkeydown={(e) => e.key === "Enter" && !locked && (editing = structuredClone($state.snapshot(card)) as KanbanCard)}>
             <span class="prio" style:background={PRIORITY_COLORS[card.priority] ?? PRIORITY_COLORS[1]} title="Priority {card.priority}"></span>
             <div class="spacer">

@@ -52,8 +52,8 @@ fn db_delete(app: State<App>, table: String, eq: Map<String, Value>) -> Res<usiz
 }
 
 #[tauri::command]
-fn foods_search(app: State<App>, text: String, limit: Option<i64>) -> Res<Vec<Value>> {
-    db::search_foods(&lock(&app), &text, limit.unwrap_or(30))
+fn foods_search(app: State<App>, text: String, limit: Option<i64>, lang: Option<String>) -> Res<Vec<Value>> {
+    db::search_foods(&lock(&app), &text, limit.unwrap_or(30), lang.as_deref().unwrap_or("all"))
 }
 
 #[tauri::command]

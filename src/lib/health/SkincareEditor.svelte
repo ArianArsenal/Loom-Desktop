@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // The skincare routine editor (name, show on Home, products in order from the library, each
   // product's details) and its delete confirmation, shared by Health and Calendar.
   import { untrack } from "svelte";
@@ -100,7 +101,12 @@
   <p class="section">Products, in the order you apply them</p>
   <div class="plist">
     {#each list as pr, i (pr.name)}
-      <div class="row">
+      <div class="row" {@attach rightClick(() => [
+        { label: "Edit", run: () => openProduct(i) },
+        i > 0 && { label: "Move up", run: () => move(i, -1) },
+        i < list.length - 1 && { label: "Move down", run: () => move(i, 1) },
+        { label: "Remove", danger: true, run: () => (list = list.filter((_, j) => j !== i)) },
+      ], `${pr.name} options`)}>
         <button type="button" class="entry" onclick={() => openProduct(i)}>
           <span aria-hidden="true">{pr.timeOfUseEmoji}</span>
           <span><b dir="auto">{pr.name}</b>{#if pr.brand || pr.details}<span class="small muted block">{[pr.brand, pr.details].filter(Boolean).join(" · ")}</span>{/if}</span>

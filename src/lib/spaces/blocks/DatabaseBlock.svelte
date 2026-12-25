@@ -12,6 +12,7 @@
   import Dialog from "../../ui/Dialog.svelte";
   import MediaImage from "../../ui/MediaImage.svelte";
   import { snackbar } from "../../ui/snackbar.svelte";
+  import { rightClick } from "../../ui/rightClick.svelte";
   import { useEditor } from "../editorState.svelte";
   import { calculate, dbDate, DEFAULT_STATUSES, fmt, FORMULA_KEY, formulaValue, getSchema, newProperty, PROPERTY_TYPES, rowOrder, type Property, type PropertyType, type Schema } from "../dataBlocks";
 
@@ -128,7 +129,8 @@
         <tr>
           {#each schema.properties as p, i (p.id)}
             <th style:min-width="{Math.max(110, block.colWidths[i] ?? 150)}px">
-              <button type="button" class="th" disabled={locked} onclick={() => editProperty(i)} title="Edit property"><span class="ti">{TYPE_ICON[p.type] ?? "Aa"}</span> {p.name}</button>
+              <button type="button" class="th" disabled={locked} onclick={() => editProperty(i)} title="Edit property"
+                {@attach rightClick(() => locked ? [] : [{ label: "Edit property", run: () => editProperty(i) }], `${p.name} options`)}><span class="ti">{TYPE_ICON[p.type] ?? "Aa"}</span> {p.name}</button>
             </th>
           {/each}
           {#if !locked}<th class="addcol"><button type="button" class="th muted" onclick={addProperty}>+ New Property</button></th>{/if}
@@ -137,7 +139,10 @@
       </thead>
       <tbody>
         {#each order as r (r)}
-          <tr>
+          <tr {@attach rightClick(() => locked ? [] : [
+            { label: "Duplicate row", run: () => ed.update(block.id, { tableData: [...rows.slice(0, r + 1), [...rows[r]], ...rows.slice(r + 1)] }) },
+            { label: "Delete row", danger: true, run: () => deleteRow(r) },
+          ], `Row ${r + 1} options`)}>
             {#each schema.properties as p, c (p.id)}
               {@const v = rows[r][c] ?? ""}
               <td>

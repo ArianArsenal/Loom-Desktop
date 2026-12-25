@@ -1,4 +1,4 @@
-import { $, $$, browser, call, card, checkRow, columnLayout, expectColumnsFilled, dayOffset, dialog, expect, expectChecked, linkedFixture, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
+import { $, $$, browser, call, card, checkRow, go, columnLayout, expectColumnsFilled, dayOffset, dialog, expect, expectChecked, linkedFixture, loadFixture, reload, resize, rows, snackbarText, today } from "../helpers";
 
 const record = async () => (await rows("daily_records", { eq: { dateId: today() } }))[0];
 const btn = (scope: any, text: string) => scope.$(`.//button[normalize-space()="${text}"]`);
@@ -341,6 +341,29 @@ describe("Home", () => {
       await d.$$(".result .pick")[0].click();
       await expect(d.$("#servings")).toBeExisting();
       await btn(d, "Change").click();
+      await btn(d, "Cancel").click();
+    });
+
+    it("finds English foods, one result per food, and keeps to English or Persian by the chips", async () => {
+      await btn(card("Nutrition Log"), "+ Log Meal").click();
+      const d = dialog();
+      const names = () => browser.execute(() => [...document.querySelectorAll("dialog[open] .result .pick span:first-child")].map((e) => e.textContent!.trim()));
+      await d.$('input[placeholder="Search foods…"]').setValue("egg fried");
+      await browser.waitUntil(async () => (await names()).some((n) => n.startsWith("Egg, whole, fried")), { timeoutMsg: "no English results" });
+      const list = await names();
+      expect(new Set(list).size).toBe(list.length);
+      // Picking shows its servings
+      await d.$$(".result .pick")[0].click();
+      await expect(btn(d, "100 g")).toBeExisting();
+      await btn(d, "Change").click();
+      // فارسی: no English names; English: no Persian ones; remembered
+      await btn(d, "فارسی").click();
+      await d.$('input[placeholder="Search foods…"]').setValue("مرغ");
+      await browser.waitUntil(async () => (await names()).length > 0 && (await names()).every((n) => /[\u0600-\u06FF]/.test(n)));
+      await btn(d, "English").click();
+      await browser.waitUntil(async () => (await names()).every((n) => !/[\u0600-\u06FF]/.test(n)));
+      await browser.waitUntil(async () => (await call<any[]>("prefs_all", { store: "laptop" })).find((p) => p.key === "food_lang")?.value === "en");
+      await btn(d, "All").click();
       await btn(d, "Cancel").click();
     });
 
@@ -715,6 +738,49 @@ describe("Home", () => {
       const y = dayOffset(-1);
       await browser.waitUntil(async () => (await rows("habit_checks", { eq: { habitId: 1, dateId: y } })).length === 1);
       expect((await rows("habit_checks", { eq: { habitId: 1, dateId: today() } })).length).toBe(0);
+    });
+  });
+
+  describe("right-click menus", () => {
+    before(() => loadFixture());
+    const menu = (label: string) => $(`div[role="menu"][aria-label="${label}"]`);
+    const taskRow = (title: string) => card("Tasks & Deadlines").$(`.//div[contains(@class,"task")][.//span[contains(@class,"title") and normalize-space()="${title}"]]`);
+
+    it("a task offers its actions: status, delete with Undo", async () => {
+      await taskRow("Someday idea").click({ button: "right" });
+      await expect(menu("Task options")).toBeDisplayed();
+      await expect(menu("Task options")).toHaveText(expect.stringContaining("Edit"));
+      await btn(menu("Task options"), "Move to In progress").click();
+      await browser.waitUntil(async () => (await rows("tasks", { eq: { title: "Someday idea" } }))[0].status === "IN PROGRESS");
+      await taskRow("Someday idea").click({ button: "right" });
+      await btn(menu("Task options"), "Delete").click();
+      await browser.waitUntil(async () => !(await rows("tasks", { eq: { title: "Someday idea" } })).length);
+      await $('.//div[contains(@class,"snack")]//button[normalize-space()="Undo"]').click();
+      await browser.waitUntil(async () => (await rows("tasks", { eq: { title: "Someday idea" } })).length === 1);
+    });
+
+    it("a section can be renamed from its menu", async () => {
+      const head = card("Tasks & Deadlines").$(".section-head");
+      const name = (await head.$(".name").getText()).trim();
+      await head.click({ button: "right" });
+      await btn($(`div[role="menu"][aria-label="Section ${name}"]`), "Rename").click();
+      await dialog().$('input[aria-label="Section name"]').setValue(`${name} 2`);
+      await btn(dialog(), "Save").click();
+      await browser.waitUntil(async () => (await rows("task_sections")).some((x: any) => x.name === `${name} 2`));
+      await call("db_upsert", { table: "task_sections", row: { ...(await rows("task_sections")).find((x: any) => x.name === `${name} 2`), name } });
+    });
+
+    it("a habit on Home opens its editor on the Habits page; Esc closes the menu", async () => {
+      await checkRow(card("Habits"), "Read 20 min").click({ button: "right" });
+      await browser.keys("Escape");
+      await expect(menu("Read 20 min options")).not.toBeDisplayed();
+      await checkRow(card("Habits"), "Read 20 min").click({ button: "right" });
+      await btn(menu("Read 20 min options"), "Edit").click();
+      await browser.waitUntil(async () => (await browser.getUrl()).includes("/habits"));
+      await expect(dialog()).toHaveText(expect.stringContaining("Edit Habit"));
+      await expect(dialog().$("#h-name")).toHaveValue("Read 20 min");
+      await btn(dialog(), "Cancel").click();
+      await go("/");
     });
   });
 });

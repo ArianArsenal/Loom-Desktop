@@ -1,5 +1,5 @@
 // Colour roles from the phone's ui/theme/Theme.kt, as CSS variables on <html>.
-import { prefs } from "./prefs.svelte";
+import { laptop, prefs } from "./prefs.svelte";
 
 const SAGE = "#6B8E76";
 const ACCENT_WARM = "#DDBEA9";
@@ -66,14 +66,40 @@ function dark(p: string, amoled: boolean): Record<string, string> {
 
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
+/** The Christmas look (a laptop setting, on top of Light/Dark): red, pine green and gold, warm backgrounds. */
+export const festiveOn = () => laptop.bool("festive");
+function festive(roles: Record<string, string>, isDark: boolean): Record<string, string> {
+  const red = isDark ? "#E0605A" : "#B3261E";
+  const pine = isDark ? "#5FA37A" : "#2E6B47";
+  const gold = "#D9A441";
+  return {
+    ...roles,
+    primary: red, "on-primary": "#FFFFFF",
+    "primary-container": isDark ? "#4A1714" : "#F9DEDA", "on-primary-container": isDark ? "#FFDAD5" : "#5C110D",
+    secondary: pine, "secondary-container": isDark ? "#1F3A2A" : "#DCEFE2", "on-secondary-container": isDark ? "#CDEBD7" : "#123222",
+    tertiary: gold, "tertiary-container": isDark ? "#4A3812" : "#FBEBC8",
+    ...(isDark
+      ? {
+          background: "#15201A", surface: "#1C2721", "surface-variant": "#223029",
+          "surface-container-low": "#19241E", "surface-container": "#202C25", "surface-container-high": "#26332B", "surface-container-highest": "#2D3B32",
+        }
+      : {
+          background: "#FBF5EC", surface: "#FFFDF9", "surface-variant": "#F1E8DA",
+          "surface-container-low": "#FAF3E8", "surface-container": "#F5ECDF", "surface-container-high": "#F0E6D7", "surface-container-highest": "#EADFCD",
+        }),
+  };
+}
+
 export function applyTheme() {
   const mode = prefs.str("app_theme", "System");
   const isDark = mode === "Dark" || (mode === "System" && systemDark.matches);
   const p = accentHex(prefs.int("accent_color", 0));
-  const roles = isDark ? dark(p, prefs.bool("amoled_black")) : light(p);
+  const base = isDark ? dark(p, prefs.bool("amoled_black")) : light(p);
+  const roles = festiveOn() ? festive(base, isDark) : base;
   const root = document.documentElement;
   for (const [k, v] of Object.entries(roles)) root.style.setProperty(`--${k}`, v);
   root.style.colorScheme = isDark ? "dark" : "light";
   root.dataset.theme = isDark ? "dark" : "light";
+  root.dataset.festive = festiveOn() ? "on" : "off";
 }
 systemDark.addEventListener("change", applyTheme);

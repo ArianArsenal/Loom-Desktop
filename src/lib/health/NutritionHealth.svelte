@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "../ui/rightClick.svelte";
   // Nutrition on Health: macro ring, macro lines, calories bar and every meal (servings / delete),
   // plus shortcuts: copy yesterday's meals and meal templates. Logging uses Home's Log Meal dialog.
   import { addDays, clock, formatClock } from "../dates.svelte";
@@ -118,7 +119,10 @@
 
   <p class="meals-title">Meals today</p>
   {#each meals as m (m.id)}
-    <button class="meal" onclick={() => openMeal(m)}>
+    <button class="meal" onclick={() => openMeal(m)} {@attach rightClick(() => [
+      { label: "Edit servings", run: () => openMeal(m) },
+      { label: "Delete", danger: true, run: () => del(m) },
+    ], `${m.foodName} options`)}>
       <span class="emoji" aria-hidden="true">{m.emoji}</span>
       <span class="spacer text">
         <span class="row name-row"><span class="serving">{fmtNum(m.servings)} × {m.servingUnit || "serving"}</span><b class="name" dir="auto">{m.foodName}</b></span>
@@ -168,7 +172,10 @@
     if (ok) newTemplate = "";
   }}>
   {#each templates as tp (tp.name)}
-    <div class="row">
+    <div class="row" {@attach rightClick(() => [
+      { label: "Log", run: async () => { await applyMealTemplate(tp); snackbar.show(`Logged ${tp.name}`); templatesOpen = false; } },
+      { label: "Delete", danger: true, run: () => { deletingTemplate = tp.name; deleteTemplateOpen = true; } },
+    ], `${tp.name} options`)}>
       <span class="spacer"><b dir="auto">{tp.name}</b><span class="small muted block">{tp.logs.length} items · {tp.logs.reduce((a, l) => a + l.calories, 0)} kcal</span></span>
       <button
         type="button"

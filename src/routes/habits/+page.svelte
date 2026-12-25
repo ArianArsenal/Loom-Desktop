@@ -11,6 +11,12 @@
   import Dialog from "$lib/ui/Dialog.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
+  import GlyphPicker from "$lib/ui/GlyphPicker.svelte";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import { untrack } from "svelte";
+  import { rightClick } from "$lib/ui/rightClick.svelte";
+  import Glyph from "$lib/ui/Glyph.svelte";
 
   let habits = $state<Habit[]>([]);
   let checks = $state<HabitCheck[]>([]);
@@ -34,6 +40,7 @@
   const weekTotal = $derived(active.reduce((a, s) => a + s.scheduledThisWeek, 0));
   const links = $derived(habitLinks());
   let showArchived = $state(false);
+  let emojiOpen = $state(false);
 
   // The heat map: one column per week, one row per weekday; blank cells line the first column up
   const lead = $derived((new Date(addDays(clock.today, -(HISTORY_DAYS - 1)) + "T00:00").getDay() - start + 7) % 7);
@@ -52,6 +59,21 @@
   let editOpen = $state(false);
   let f = $state<Habit>({ id: 0, name: "", emoji: "✅", area: "Body", timeOfDay: "Anytime", daysOfWeek: "", orderIndex: 0, archived: false, createdAt: 0 });
   let link = $state<LinkKind | "">("");
+  // From Home's right-click: /habits?edit=ID opens the editor, ?delete=ID asks to delete
+  $effect(() => {
+    const edit = Number(page.url.searchParams.get("edit"));
+    const del = Number(page.url.searchParams.get("delete"));
+    const h = habits.find((x) => x.id === (edit || del));
+    if (!h) return;
+    untrack(() => {
+      if (edit) openEditor(h);
+      else {
+        toDelete = h;
+        deleteOpen = true;
+      }
+      goto("/habits", { replaceState: true, keepFocus: true, noScroll: true });
+    });
+  });
   function openEditor(h: Habit | null) {
     f = h ? { ...h } : { id: 0, name: "", emoji: "✅", area: AREAS[0], timeOfDay: "Anytime", daysOfWeek: "", orderIndex: 0, archived: false, createdAt: 0 };
     link = h ? (links[String(h.id)] ?? "") : "";
@@ -69,7 +91,9 @@
   const dayName = (code: string) => (isJalali() ? persianWeekdayLetters[DAY_CODES.indexOf(code)] : code[0] + code.slice(1).toLowerCase());
   async function save() {
     if (!f.name.trim()) return;
-    const saved = await saveHabit({ ...f, emoji: [...f.emoji.trim()].slice(0, 4).join("") }, habits);
+    // An emoji is kept short; a doodle or icon ("name|#colour") as it is
+    const emoji = f.emoji.includes("|") ? f.emoji.trim() : [...f.emoji.trim()].slice(0, 4).join("");
+    const saved = await saveHabit({ ...f, emoji }, habits);
     await setLink(saved.id, link || null);
     editOpen = false;
   }
@@ -92,10 +116,10 @@
   <div class="grid">
     {#each active as s (s.habit.id)}
       {@const h = s.habit}
-      <section class="card" aria-label={h.name}>
+      <section class="card" aria-label={h.name} data-menu-row>
         <div class="row top">
           <button class="open" onclick={() => openEditor(h)} aria-label="Edit {h.name}">
-            <span class="emoji" aria-hidden="true">{h.emoji}</span>
+            <span class="emoji" aria-hidden="true"><Glyph value={h.emoji} size={28} /></span>
             <span class="spacer">
               <b dir="auto">{h.name}</b>
               <span class="small muted block">{h.area} · {h.timeOfDay} · {daysText(h)}</span>
@@ -107,6 +131,7 @@
               <button onclick={() => { close(); move(h, -1); }}>Move up</button>
               <button onclick={() => { close(); move(h, 1); }}>Move down</button>
               <button onclick={() => { close(); setArchived(h, true); }}>Archive</button>
+              <button class="danger" onclick={() => { close(); toDelete = h; deleteOpen = true; }}>Delete</button>
             {/snippet}
           </Menu>
         </div>
@@ -128,8 +153,12 @@
     {#if showArchived}
       <div class="grid">
         {#each archived as s (s.habit.id)}
-          <section class="card row arch" aria-label="{s.habit.name} (archived)">
-            <span class="spacer" dir="auto">{s.habit.emoji}  {s.habit.name}</span>
+          <section class="card row arch" aria-label="{s.habit.name} (archived)"
+            {@attach rightClick(() => [
+              { label: "Restore", run: () => setArchived(s.habit, false) },
+              { label: "Delete…", danger: true, run: () => { toDelete = s.habit; deleteOpen = true; } },
+            ], `${s.habit.name} options`)}>
+            <span class="spacer row-name" dir="auto"><Glyph value={s.habit.emoji} size={18} /> {s.habit.name}</span>
             <button class="btn text" onclick={() => setArchived(s.habit, false)}>Restore</button>
             <button class="btn text danger" onclick={() => { toDelete = s.habit; deleteOpen = true; }}>Delete</button>
           </section>
@@ -143,7 +172,7 @@
   <div class="row names">
     <div class="icon-field">
       <label class="field-label" for="h-emoji">Icon</label>
-      <input id="h-emoji" class="field" bind:value={f.emoji} />
+      <button id="h-emoji" type="button" class="field emoji-pick" aria-label="Icon {f.emoji}" title="Choose an icon" onclick={() => (emojiOpen = true)}><Glyph value={f.emoji || "✅"} size={24} /></button>
     </div>
     <div class="spacer">
       <label class="field-label" for="h-name">Habit</label>
@@ -170,6 +199,8 @@
   </div>
   {#if link}<p class="small muted">{LINK_LABELS[link]}. You can still tick or untick it by hand.</p>{/if}
 </Dialog>
+
+<GlyphPicker bind:open={emojiOpen} value={f.emoji} onpick={(e) => (f.emoji = e)} title="Habit Icon" />
 
 <Dialog
   bind:open={deleteOpen}
@@ -228,8 +259,19 @@
   .open:hover {
     background: color-mix(in srgb, var(--on-surface) 5%, transparent);
   }
+  .emoji-pick {
+    font-size: 1.3rem;
+    text-align: center;
+    cursor: pointer;
+  }
   .emoji {
-    font-size: 1.6rem;
+    display: flex;
+    align-items: center;
+  }
+  .row-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
   .block {
     display: block;

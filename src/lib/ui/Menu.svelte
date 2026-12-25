@@ -1,7 +1,10 @@
 <script lang="ts">
   // A small ⋮ menu: the button opens a list of actions next to it; clicking outside or Esc closes it.
+  // Inside an element marked data-menu-row, right-click (or press and hold) on that row opens the same
+  // menu at the pointer.
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
+  import { holdMenu } from "./hold";
 
   /** `text`: show a text button instead of the ⋮ icon */
   let { label, items, text }: { label: string; items: Snippet<[() => void]>; text?: string } = $props();
@@ -19,6 +22,16 @@
     open = !open;
   }
   const close = () => (open = false);
+  function openAt(x: number, y: number) {
+    pos = { top: Math.max(8, Math.min(y, innerHeight - 220)), left: Math.max(8, Math.min(x, innerWidth - 210)) };
+    open = true;
+  }
+  // The row this menu belongs to answers right-click
+  $effect(() => {
+    const row = btn?.parentElement?.closest<HTMLElement>("[data-menu-row]");
+    if (!row) return;
+    return holdMenu((x, y) => openAt(x, y))(row);
+  });
 
   $effect(() => {
     if (!open) return;

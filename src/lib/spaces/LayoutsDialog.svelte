@@ -6,6 +6,7 @@
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
+  import { rightClick } from "../ui/rightClick.svelte";
   import { activeLayouts, deleteLayoutForever, layoutBlocks, restoreLayout, trashedLayouts, trashLayout, type Layout } from "./layouts";
 
   let { open = $bindable(false), onpick }: { open?: boolean; onpick: (blocks: Block[], layout: Layout) => void } = $props();
@@ -25,7 +26,10 @@
     {#if (group as Layout[]).length}
       <p class="group">{label}</p>
       {#each group as Layout[] as l (l.id + l.name)}
-        <div class="layout">
+        <div class="layout" {@attach rightClick(() => [
+          { label: "Use this layout", run: () => { open = false; onpick(layoutBlocks(l), l); } },
+          l.id !== "empty" && { label: "Move to Trash", danger: true, run: () => trash(l) },
+        ], `${l.name} options`)}>
           <button
             type="button"
             class="pick"
@@ -45,7 +49,10 @@
   <button type="button" class="btn text" aria-expanded={showTrash} onclick={() => (showTrash = !showTrash)}>Trashed Layouts ({lists.trash.length})</button>
   {#if showTrash}
     {#each lists.trash as l (l.id + l.name)}
-      <div class="layout">
+      <div class="layout" {@attach rightClick(() => [
+        { label: "Restore", run: () => restoreLayout(l) },
+        { label: "Delete forever", danger: true, run: () => deleteLayoutForever(l) },
+      ], `${l.name} options`)}>
         <span class="ic" aria-hidden="true">{l.icon}</span>
         <span class="spacer">{l.name}</span>
         <button type="button" class="btn text tiny" onclick={() => restoreLayout(l)}>Restore</button>

@@ -86,6 +86,7 @@
             style:min-height="{Math.round(heights[r] * SCALE)}px"
             style:background={v.colorHex || undefined}
             style:color={v.isDeleted ? undefined : textOn(v.colorHex)}
+            data-own-menu
             oncontextmenu={(e) => {
               if (locked) return;
               e.preventDefault();

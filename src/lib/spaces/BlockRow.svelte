@@ -3,6 +3,7 @@
   // duplicate, move, indent, colour, delete with Undo), and the block itself.
   import { TEXT_TYPES, toggleFormat, type Block } from "../data/spaces";
   import { snackbar } from "../ui/snackbar.svelte";
+  import { holdMenu } from "../ui/hold";
   import { CHOICES, labelOf, LINE_TYPES } from "./blockTypes";
   import BlockIcon from "./BlockIcon.svelte";
   import { useEditor } from "./editorState.svelte";
@@ -41,6 +42,11 @@
   function openMenu() {
     const r = handle!.getBoundingClientRect();
     menuPos = { top: Math.min(r.bottom + 4, innerHeight - 420), left: Math.max(8, Math.min(r.left, innerWidth - 250)) };
+    menuOpen = true;
+  }
+  /** Right-click (or hold) on the block: the same menu, at the pointer */
+  function openMenuAt(x: number, y: number) {
+    menuPos = { top: Math.max(8, Math.min(y, innerHeight - 420)), left: Math.max(8, Math.min(x, innerWidth - 250)) };
     menuOpen = true;
   }
   $effect(() => {
@@ -115,7 +121,8 @@
 
 <div
   class={["row", { dragging, picked: ed.selected.includes(block.id), "drop-before": ed.dropAt?.id === block.id && !ed.dropAt.after, "drop-after": ed.dropAt?.id === block.id && ed.dropAt.after }]}
-  data-row-id={block.id}>
+  data-row-id={block.id}
+  {@attach !fixed && holdMenu((x, y) => openMenuAt(x, y))}>
   {#if !fixed}
     <button
       bind:this={handle}

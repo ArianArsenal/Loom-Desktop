@@ -339,9 +339,16 @@ describe("Spaces", () => {
       await browser.waitUntil(async () => (await spaceRow("A")).title === "Cook Book");
       await pageCard().$('button[aria-label="Change icon"]').click();
       let d = await topDialog();
-      await d.$('input[aria-label="Emoji"]').setValue("🍳");
-      await btn(d, "Use emoji").click();
+      // A colour recolours the drawing already in use, straight away
+      await d.$('button[aria-label="Colour #1E88E5"]').click();
+      await browser.waitUntil(async () => (await spaceRow("A")).icon === "dish|#1E88E5");
+      // The emoji comes from the same picker as callouts
+      await btn(d, "🙂 Choose an emoji…").click();
+      d = await topDialog();
+      await d.$('input[aria-label="Type an emoji"]').setValue("🍳");
+      await btn(d, "Use it").click();
       await browser.waitUntil(async () => (await spaceRow("A")).icon === "🍳");
+      await expect($("dialog[open]")).not.toBeExisting();
       await btn(pageCard(), "Remove Cover").click();
       await browser.waitUntil(async () => (await spaceRow("A")).bannerUrl === "");
       await btn(pageCard(), "Add Cover").click();
@@ -979,6 +986,160 @@ describe("Spaces", () => {
       await browser.keys("Enter");
       await expect($('div[aria-label="Loom is locked"]')).not.toBeExisting();
       await browser.execute(() => (window as any).__loomLock.removePassword());
+    });
+  });
+
+  describe("List tools and tags", () => {
+    const listCount = (title: string) => $$(`.//nav[@aria-label="Spaces"]//a[.//span[normalize-space()="${title}"]]`);
+    const tagScopes = async () => JSON.parse((await call<any[]>("prefs_all", { store: "laptop" })).find((p) => p.key === "tag_scopes")?.value ?? "{}");
+    const snackUndo = () => $('.//div[contains(@class,"snack")]//button[normalize-space()="Undo"]');
+    before(async () => {
+      await call("db_upsert", { table: "note_tags", row: { name: "Work", colorHex: "#2196F3" } });
+      for (const [id, title, tags, bs] of [
+        ["H", "Hidden one", '["Work"]', [block("TEXT", { content: "tucked away" })]],
+        ["L", "Linker", "[]", [block("SPACE", { url: "H" }), block("TEXT", { id: "dz", content: "Drop here" })]],
+      ] as [string, string, string, any[]][]) {
+        await call("db_upsert", { table: "notion_spaces", row: { id, title, icon: "📄", bannerUrl: "", updatedAt: Date.now(), isPinned: false, tagsJson: tags, isPrivate: false, isDeleted: false, deletedAt: 0 } });
+        await call("space_blocks_set", { spaceId: id, blocks: bs });
+      }
+      await browser.execute(() => {
+        (window as any).__loom.versions.bump("notion_spaces");
+        (window as any).__loom.versions.bump("note_tags");
+      });
+      await go("/spaces?id=H");
+      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Hidden one");
+    });
+
+    it("hides a space from the list; it stays under the space linking it, in search, and under Hidden", async () => {
+      await expect(listCount("Hidden one")).toBeElementsArrayOfSize(1);
+      await pageCard().$('button[aria-label="Space options"]').click();
+      await btn($('div[role="menu"]'), "Hide from the list").click();
+      await expect(listCount("Hidden one")).toBeElementsArrayOfSize(0);
+      // Still under Linker
+      await $(`.//div[contains(@class,"item-row")][.//span[normalize-space()="Linker"]]//button[@aria-label="Show linked spaces"]`).click();
+      await expect(listCount("Hidden one")).toBeElementsArrayOfSize(1);
+      // Search finds it
+      const search = $('input[aria-label="Search spaces"]');
+      await search.setValue("tucked");
+      await expect($$("nav.tree a.item")).toBeElementsArrayOfSize(1);
+      await search.click();
+      await browser.keys(["Control", "a"]);
+      await browser.keys(["Backspace"]);
+      // Unhide from the Hidden row
+      await $(`.//button[contains(@class,"trash-toggle")][.//span[normalize-space()="Hidden"]]`).click();
+      await btn($('div[aria-label="Hidden spaces"]'), "Unhide").click();
+      await expect(listCount("Hidden one")).toBeElementsArrayOfSize(2);
+      await expect($('div[aria-label="Hidden spaces"]')).not.toBeExisting();
+    });
+
+    it("groups the list by tag with dividers, and back", async () => {
+      await $('button[aria-label="Group by tag"]').click();
+      await expect($('nav.tree .group-head[aria-label="Work"]')).toBeExisting();
+      await expect($('nav.tree .group-head[aria-label="No tag"]')).toBeExisting();
+      // Hidden one sits under Work
+      const order = await browser.execute(() => [...document.querySelectorAll("nav.tree .group-head, nav.tree a.item .name")].map((e) => e.getAttribute("aria-label") ?? e.textContent));
+      expect(order[order.indexOf("Work") + 1]).toBe("Hidden one");
+      // A group folds and unfolds, and stays folded
+      // (Linker's linked spaces are still open from the last test, so Hidden one shows under it too)
+      await $('nav.tree .group-head[aria-label="Work"]').click();
+      await expect(listCount("Hidden one")).toBeElementsArrayOfSize(1);
+      await browser.waitUntil(async () => JSON.parse((await call<any[]>("prefs_all", { store: "laptop" })).find((p) => p.key === "spaces_folded_tags")?.value ?? "[]").includes("Work"));
+      await $('nav.tree .group-head[aria-label="Work"]').click();
+      await expect(listCount("Hidden one")).toBeElementsArrayOfSize(2);
+      await $('button[aria-label="Group by tag"]').click();
+      await expect($("nav.tree .group-head")).not.toBeExisting();
+    });
+
+    it("right-click on a space in the list shows its options", async () => {
+      await listItem("Linker").click({ button: "right" });
+      const m = $('div[role="menu"][aria-label="Space options"]');
+      await expect(m).toBeDisplayed();
+      await btn(m, "Pin to the top").click();
+      await browser.waitUntil(async () => (await spaceRow("L")).isPinned);
+      await expect(m).not.toBeDisplayed();
+      await listItem("Linker").click({ button: "right" });
+      await btn(m, "Hide from the list").click();
+      await expect(listCount("Linker")).toBeElementsArrayOfSize(0);
+      await snackUndo().click();
+      await expect(listCount("Linker")).toBeElementsArrayOfSize(1);
+      await listItem("Linker").click({ button: "right" });
+      await btn(m, "Unpin").click();
+      await browser.waitUntil(async () => !(await spaceRow("L")).isPinned);
+      // Esc closes it
+      await listItem("Linker").click({ button: "right" });
+      await browser.keys("Escape");
+      await expect(m).not.toBeDisplayed();
+    });
+
+    it("keeps Spaces tags apart, and edits and deletes them with Undo", async () => {
+      await btn(pageCard(), "Edit tags").click();
+      let d = await topDialog();
+      await btn(d, "+ Create New Tag").click();
+      d = await topDialog();
+      await d.$("#tag-name").setValue("Reading");
+      await btn(d, "Create").click();
+      await browser.waitUntil(async () => (await tagScopes()).Reading !== undefined);
+      expect(Object.keys((await tagScopes()).Reading)).toEqual(["space"]);
+      // Rename Work (right-click) → Job: the space follows
+      d = await topDialog();
+      await btn(d, "Work").click({ button: "right" });
+      await btn($(`div[role="menu"]`), "Edit").click();
+      d = await topDialog();
+      await d.$("#tag-name").setValue("Job");
+      await btn(d, "Save").click();
+      await browser.waitUntil(async () => JSON.parse((await spaceRow("H")).tagsJson).includes("Job"));
+      expect(JSON.parse((await spaceRow("H")).tagsJson)).not.toContain("Work");
+      // Delete Job: it comes off, and Undo brings it back
+      d = await topDialog();
+      await btn(d, "Job").click({ button: "right" });
+      await btn($(`div[role="menu"]`), "Delete").click();
+      d = await topDialog();
+      await btn(d, "Delete").click();
+      await browser.waitUntil(async () => !JSON.parse((await spaceRow("H")).tagsJson).includes("Job"));
+      await snackUndo().click();
+      await browser.waitUntil(async () => JSON.parse((await spaceRow("H")).tagsJson).includes("Job"));
+      await browser.waitUntil(async () => (await call<any[]>("db_list", { table: "note_tags" })).some((t) => t.name === "Job"));
+    });
+
+    it("pastes a screenshot on a line as an image block", async () => {
+      await go("/spaces?id=L");
+      await expect(line("Drop here")).toBeExisting();
+      await browser.execute(() => {
+        const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], "image.png", { type: "image/png" }));
+        document.querySelector('[data-block-text="dz"]')!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await browser.waitUntil(async () => !!(await findBlock("L", (b) => b.type === "IMAGE" && /files\/media_\d+\.png$/.test(b.url))));
+      const order = (await blocks("L")).map((b) => b.type);
+      expect(order).toEqual(["SPACE", "TEXT", "IMAGE"]);
+    });
+
+    it("right-click on a block shows its menu, but selected text keeps the system's menu", async () => {
+      await line("Drop here").click({ button: "right" });
+      const menu = $("div.row-menu");
+      await expect(menu).toBeDisplayed();
+      await btn(menu, "Duplicate").click();
+      await browser.waitUntil(async () => (await blocks("L")).filter((b) => b.type === "TEXT" && b.content === "Drop here").length === 2);
+      await pageCard().$('button[aria-label="Undo"]').click();
+      await browser.waitUntil(async () => (await blocks("L")).filter((b) => b.type === "TEXT" && b.content === "Drop here").length === 1);
+      // With text selected, no block menu
+      await browser.execute(() => {
+        const el = document.querySelector('[data-block-text="dz"]') as HTMLElement;
+        el.focus();
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        getSelection()!.removeAllRanges();
+        getSelection()!.addRange(r);
+      });
+      const shown = await browser.execute(() => {
+        const el = document.querySelector('[data-block-text="dz"]')!;
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 300 });
+        el.dispatchEvent(ev);
+        return { prevented: ev.defaultPrevented };
+      });
+      expect(shown.prevented).toBe(false);
+      await expect($("div.row-menu")).not.toBeExisting();
     });
   });
 });

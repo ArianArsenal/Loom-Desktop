@@ -211,6 +211,17 @@ describe("Health", () => {
       await expect(exRow("Lateral Raises")).toBeExisting();
     });
 
+    it("right-click on an exercise opens the same menu as its ⋮", async () => {
+      const row = exRow("Lateral Raises");
+      await row.$(".name").click({ button: "right" });
+      const m = $(`.//div[@role="menu"][.//button[normalize-space()="Delete"]]`);
+      await expect(m).toBeDisplayed();
+      await btn(m, "Delete").click();
+      await expect(row).not.toBeExisting();
+      await $("div.snack button").click();
+      await expect(exRow("Lateral Raises")).toBeExisting();
+    });
+
     it("rest timer: length is remembered, and the end chimes", async () => {
       await browser.execute(() => (window as any).__loomRest.stop());
       await workouts().$('select[aria-label="Rest length"]').selectByAttribute("value", "120");

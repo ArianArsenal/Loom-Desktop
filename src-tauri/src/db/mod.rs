@@ -78,7 +78,36 @@ pub fn open(path: &Path, foods_seed: &[u8]) -> Result<Connection, String> {
         tx.commit().map_err(e)?;
         seed_foods(&conn, path, foods_seed)?;
     }
+    seed_english_foods(&conn, path)?;
     Ok(conn)
+}
+
+/// English foods (USDA FNDDS, built by scripts/foods_en.py), ids from 1,000,000. Added once, also to a
+/// database made before they existed. Laptop only for now: built-in foods never go into backups or sync.
+const FOODS_EN: &[u8] = include_bytes!("../../resources/foods_en.db");
+pub const ENGLISH_FOODS_FROM: i64 = 1_000_000;
+fn seed_english_foods(conn: &Connection, db_path: &Path) -> Result<(), String> {
+    let have: i64 = conn
+        .query_row("SELECT count(*) FROM food_items WHERE id >= ?1 AND isUserCreated = 0", [ENGLISH_FOODS_FROM], |r| r.get(0))
+        .map_err(e)?;
+    if have > 0 {
+        return Ok(());
+    }
+    let tmp = db_path.with_file_name("foods_en_seed.db");
+    std::fs::write(&tmp, FOODS_EN).map_err(e)?;
+    let result = (|| {
+        conn.execute("ATTACH DATABASE ?1 AS seed_en", [tmp.to_string_lossy()]).map_err(e)?;
+        let r = conn.execute_batch(
+            "BEGIN;
+             INSERT OR IGNORE INTO food_items (id, name, servingUnit, calories, protein, carbs, fats, isUserCreated)
+             SELECT id, name, servingUnit, calories, protein, carbs, fats, 0 FROM seed_en.food_items;
+             COMMIT;",
+        );
+        let _ = conn.execute_batch("DETACH DATABASE seed_en;");
+        r.map_err(e)
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    result
 }
 
 /// The phone ships ~7,300 foods in its asset database; the laptop gets the same list.
@@ -255,7 +284,13 @@ pub fn delete(conn: &Connection, table_name: &str, eq: &Map<String, Value>) -> R
 }
 
 /// Food search like the phone: full-text prefix match on every word first, then plain "contains".
-pub fn search_foods(conn: &Connection, text: &str, limit: i64) -> Result<Vec<Value>, String> {
+/// lang: "en" = names without Persian letters, "fa" = names with them, anything else = all
+pub fn search_foods(conn: &Connection, text: &str, limit: i64, lang: &str) -> Result<Vec<Value>, String> {
+    let filter = match lang {
+        "fa" => " AND food_items.name GLOB '*[\u{0600}-\u{06FF}]*'",
+        "en" => " AND NOT food_items.name GLOB '*[\u{0600}-\u{06FF}]*'",
+        _ => "",
+    };
     let t = table("food_items")?;
     let words: Vec<String> = text
         .split_whitespace()
@@ -269,15 +304,17 @@ pub fn search_foods(conn: &Connection, text: &str, limit: i64) -> Result<Vec<Val
     let mut found = rows(
         conn,
         t,
-        "SELECT food_items.* FROM food_items JOIN food_items_fts ON food_items.rowid = food_items_fts.rowid
-         WHERE food_items_fts MATCH ? ORDER BY food_items.isUserCreated DESC, length(food_items.name) LIMIT ?",
+        &format!(
+            "SELECT food_items.* FROM food_items JOIN food_items_fts ON food_items.rowid = food_items_fts.rowid
+             WHERE food_items_fts MATCH ?{filter} ORDER BY food_items.isUserCreated DESC, length(food_items.name) LIMIT ?"
+        ),
         vec![Sql::Text(words.join(" ")), Sql::Integer(limit)],
     )?;
     if (found.len() as i64) < limit {
         let more = rows(
             conn,
             t,
-            "SELECT * FROM food_items WHERE name LIKE '%' || ? || '%' ORDER BY isUserCreated DESC, length(name) LIMIT ?",
+            &format!("SELECT * FROM food_items WHERE name LIKE '%' || ? || '%'{filter} ORDER BY isUserCreated DESC, length(name) LIMIT ?"),
             vec![Sql::Text(text.trim().to_string()), Sql::Integer(limit)],
         )?;
         for m in more {

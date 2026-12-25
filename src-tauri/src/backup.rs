@@ -408,7 +408,16 @@ mod tests {
         // Built-in foods stay, our food is searchable
         let n: i64 = conn.query_row("SELECT count(*) FROM food_items", [], |r| r.get(0)).unwrap();
         assert_eq!(n, builtin + 1);
-        assert_eq!(db::search_foods(&conn, "my sha", 5).unwrap()[0]["name"], "My shake");
+        assert_eq!(db::search_foods(&conn, "my sha", 5, "all").unwrap()[0]["name"], "My shake");
+
+        // English foods are there too, and the language filter keeps them apart
+        let en = db::search_foods(&conn, "egg fried", 10, "en").unwrap();
+        assert!(!en.is_empty() && en.iter().all(|f| f["id"].as_i64().unwrap() >= db::ENGLISH_FOODS_FROM), "{en:?}");
+        let fa = db::search_foods(&conn, "آب", 10, "fa").unwrap();
+        assert!(!fa.is_empty() && fa.iter().all(|f| f["id"].as_i64().unwrap() < db::ENGLISH_FOODS_FROM));
+        assert!(db::search_foods(&conn, "آب", 10, "en").unwrap().is_empty());
+        // Built-in English foods never go into a backup
+        assert!(build_json(&conn).unwrap()["foodItems"].as_array().unwrap().iter().all(|f| f["isUserCreated"] == json!(true)));
 
         // Importing again replaces, never duplicates
         import(&mut conn, &media, &src).unwrap();

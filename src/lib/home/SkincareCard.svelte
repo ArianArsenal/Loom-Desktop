@@ -8,6 +8,11 @@
   import CheckRow from "../ui/CheckRow.svelte";
   import Icon from "../ui/Icon.svelte";
   import { home } from "./homeData.svelte";
+  import { save } from "../data/live.svelte";
+  import SkincareEditor from "../health/SkincareEditor.svelte";
+  import { snackbar } from "../ui/snackbar.svelte";
+
+  let skincare: SkincareEditor;
 
   const steps = $derived(new Set(decodeList(home.record.completedSkincareStepsJson)));
   const routinesDone = $derived(decodeList(home.record.completedSkincareRoutinesJson));
@@ -38,6 +43,12 @@
               title={r.name}
               subtitle={products.length ? `${count}/${products.length} steps` : ""}
               {done}
+              menu={() => [
+                { label: done ? "Mark not done" : "Mark done", run: () => setRoutineDone(r.name, products, !done) },
+                { label: "Edit routine", run: () => skincare.openEditor(r) },
+                { label: "Unpin from Home", run: async () => { await save("skincare_routines", { ...r, isPinnedToHome: false }); snackbar.undo(`“${r.name}” unpinned`, () => save("skincare_routines", { ...r })); } },
+                { label: "Delete routine", danger: true, run: () => skincare.confirmDelete(r) },
+              ]}
               ontoggle={() => setRoutineDone(r.name, products, !done)} />
           </div>
           {#if products.length}
@@ -60,6 +71,8 @@
     {/each}
   {/if}
 </Card>
+
+<SkincareEditor bind:this={skincare} />
 
 <style>
   .routine + .routine {

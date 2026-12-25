@@ -128,15 +128,3 @@ export const restoreEntry = (n: DiaryNote) => save<DiaryNote>("diary_notes", { .
 /** The entry of a day, if it has one (one entry per day). */
 export const entryOn = async (dateId: string) => (await list<DiaryNote>("diary_notes", { eq: { dateId } })).sort((a, b) => b.timestamp - a.timestamp)[0] ?? null;
 
-export const addTag = (name: string, colorHex: string) => save("note_tags", { name: name.trim(), colorHex });
-/** Deletes a tag; its entries move to "Personal" (never deleted). Returns what Undo needs. */
-export async function deleteTag(tag: NoteTag, notes: DiaryNote[]): Promise<DiaryNote[]> {
-  const affected = notes.filter((n) => n.tag === tag.name);
-  for (const n of affected) await save("diary_notes", { ...n, tag: DEFAULT_TAG });
-  await remove("note_tags", { name: tag.name });
-  return affected;
-}
-export async function restoreTag(tag: NoteTag, affected: DiaryNote[]) {
-  await save("note_tags", { ...tag });
-  for (const n of affected) await save("diary_notes", { ...n });
-}

@@ -55,7 +55,7 @@
         <p class="time">{time}</p>
         {#each rows as s (s.id)}
           {@const done = taken.has(s.id)}
-          <div class={["item", { done }]}>
+          <div class={["item", { done }]} data-menu-row>
             <button class="tick" role="checkbox" aria-checked={done} onclick={() => toggleSupplement(s.id)}>
               <Icon name={done ? "checkCircle" : "circle"} />
               <span class="text">

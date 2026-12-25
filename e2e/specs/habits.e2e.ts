@@ -40,7 +40,12 @@ describe("Habits page", () => {
     const d = await topDialog();
     await expect(btn(d, "Save")).toBeDisabled();
     await d.$("#h-name").setValue("Drink water");
-    await d.$("#h-emoji").setValue("💧");
+    // The icon: emojis found by name
+    await d.$("#h-emoji").click();
+    const e = await topDialog();
+    await e.$('input[aria-label="Search icons"]').setValue("droplet");
+    await e.$('button[aria-label="Emoji 💧"]').click();
+    await expect(d.$("#h-emoji")).toHaveText("💧");
     await btn(d, "Body").click();
     await btn(d, "Morning").click();
     await btn(d, "Water goal reached").click();
@@ -101,5 +106,61 @@ describe("Habits page", () => {
     await btn(await topDialog(), "Delete").click();
     await browser.waitUntil(async () => (await rows("habit_checks", { eq: { habitId: 1 } })).length === 0);
     expect(dayOffset(0)).toBe(today());
+  });
+  it("picks a doodle or an icon from the pack for a habit, searched, in any colour", async () => {
+    await btn($("main"), "New habit").click();
+    const d = await topDialog();
+    await d.$("#h-name").setValue("Run");
+    await d.$("#h-emoji").click();
+    let p = await topDialog();
+    // Icons: the whole pack, searchable
+    await btn(p, "Icons").click();
+    await p.$('input[aria-label="Search icons"]').setValue("run fast");
+    await p.$('div[aria-label="Icons"] button[aria-label="run fast"]').click();
+    await expect(d.$("#h-emoji svg path")).toBeExisting();
+    // A colour recolours the chosen icon straight away
+    await d.$("#h-emoji").click();
+    p = await topDialog();
+    await expect(btn(p, "Icons")).toHaveAttribute("aria-selected", "true");
+    await p.$('button[aria-label="Colour #1E88E5"]').click();
+    await btn(p, "Done").click();
+    await btn(d, "Save").click();
+    await browser.waitUntil(async () => (await rows("habits")).find((x) => x.name === "Run")?.emoji === "mdi:run-fast|#1E88E5");
+    await expect(habitCard("Run").$("svg path")).toBeExisting();
+    // Doodles too
+    await menu("Run", "Edit");
+    const d2 = await topDialog();
+    await d2.$("#h-emoji").click();
+    p = await topDialog();
+    await btn(p, "Doodles").click();
+    await p.$('input[aria-label="Search icons"]').setValue("sun");
+    await p.$$('div[aria-label="Doodles"] button')[0].click();
+    await btn(d2, "Save").click();
+    await browser.waitUntil(async () => /^sun\w*\|#1E88E5$/.test((await rows("habits")).find((x) => x.name === "Run")?.emoji ?? ""));
+    await menu("Run", "Delete");
+    await btn(await topDialog(), "Delete").click();
+  });
+  it("right-click on a habit card opens its menu", async () => {
+    const first = (await $$("div.grid section.card b"))[0];
+    const name = await first.getText();
+    await habitCard(name).$("b").click({ button: "right" });
+    const m = $(`.//div[@role="menu"][.//button[normalize-space()="Archive"]]`);
+    await expect(m).toBeDisplayed();
+    await expect(m).toHaveText(expect.stringContaining("Delete"));
+    await browser.keys("Escape");
+    await expect(m).not.toBeExisting();
+  });
+  it("deletes a habit straight from its menu, without archiving first", async () => {
+    await btn($("main"), "New habit").click();
+    const n = await topDialog();
+    await n.$("#h-name").setValue("Short lived");
+    await btn(n, "Save").click();
+    await expect(habitCard("Short lived")).toBeExisting();
+    await menu("Short lived", "Delete");
+    const d = await topDialog();
+    await expect(d).toHaveText(expect.stringContaining("all its history and streaks will be deleted"));
+    await btn(d, "Delete").click();
+    await browser.waitUntil(async () => !(await rows("habits")).some((x) => x.name === "Short lived"));
+    await expect(habitCard("Short lived")).not.toBeExisting();
   });
 });

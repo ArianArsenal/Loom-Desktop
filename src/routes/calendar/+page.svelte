@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rightClick } from "$lib/ui/rightClick.svelte";
   // Calendar: the month (or week) on the left with each day shaded by how much was logged, and the
   // picked day on the right. With no day open, the month's overview shows instead.
   import { page } from "$app/state";
@@ -157,7 +158,10 @@
       </div>
       <div class="upcoming" aria-label="Upcoming birthdays">
         {#each upcoming as u (u.birthday.id)}
-          <button class="bday" onclick={() => pick(u.date, true)}>
+          <button class="bday" onclick={() => pick(u.date, true)} {@attach rightClick(() => [
+            { label: "Show the day", run: () => pick(u.date, true) },
+            { label: "Edit birthdays…", run: () => (birthdaysOpen = true) },
+          ], `${u.birthday.name} options`)}>
             <span aria-hidden="true">{u.daysLeft === 0 ? "🎉" : "🎂"}</span>
             <span dir="auto">{u.birthday.name}</span>
             <span class={["small", u.daysLeft <= 7 ? "soon" : "muted"]}>{daysLeftLabel(u.daysLeft)}</span>
