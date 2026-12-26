@@ -339,14 +339,25 @@ describe("Spaces", () => {
       await browser.waitUntil(async () => (await spaceRow("A")).title === "Cook Book");
       await pageCard().$('button[aria-label="Change icon"]').click();
       let d = await topDialog();
-      // A colour recolours the drawing already in use, straight away
+      // The picker shows the icon in use; a colour recolours it straight away, without picking it again
+      await expect(d.$('div[aria-label="Current icon"] .space-icon')).toBeExisting();
+      await expect(btn(d, "Doodles")).toHaveAttribute("aria-selected", "true");
       await d.$('button[aria-label="Colour #1E88E5"]').click();
       await browser.waitUntil(async () => (await spaceRow("A")).icon === "dish|#1E88E5");
-      // The emoji comes from the same picker as callouts
-      await btn(d, "🙂 Choose an emoji…").click();
+      // An icon from the pack, shown on the page and in the list
+      await btn(d, "Icons").click();
+      await d.$('input[aria-label="Search icons"]').setValue("chef hat");
+      await d.$('div[aria-label="Icons"] button[aria-label="chef hat"]').click();
+      await browser.waitUntil(async () => (await spaceRow("A")).icon === "mdi:chef-hat|#1E88E5");
+      await expect(pageCard().$('button[aria-label="Change icon"] svg path')).toBeExisting();
+      await pageCard().$('button[aria-label="Change icon"]').click();
       d = await topDialog();
-      await d.$('input[aria-label="Type an emoji"]').setValue("🍳");
-      await btn(d, "Use it").click();
+      await d.$('button[aria-label="Colour #E53935"]').click();
+      await browser.waitUntil(async () => (await spaceRow("A")).icon === "mdi:chef-hat|#E53935");
+      // Emojis: the same picker as habits and callouts, found by name
+      await btn(d, "Emojis").click();
+      await d.$('input[aria-label="Search icons"]').setValue("cooking");
+      await d.$('button[aria-label="Emoji 🍳"]').click();
       await browser.waitUntil(async () => (await spaceRow("A")).icon === "🍳");
       await expect($("dialog[open]")).not.toBeExisting();
       await btn(pageCard(), "Remove Cover").click();
@@ -542,8 +553,18 @@ describe("Spaces", () => {
       expect(await box.getAttribute("style")).toContain("#F44336");
       // (WebDriver can't type emoji)
       // The emoji: picked from the grid; the colour: from the palette
+      // Callouts take doodles and icons too
       await pageCard().$('button[aria-label^="Callout icon"]').click();
-      await (await topDialog()).$('button[aria-label="Emoji 💡"]').click();
+      let p = await topDialog();
+      await btn(p, "Icons").click();
+      await p.$('input[aria-label="Search icons"]').setValue("lightbulb");
+      await p.$('div[aria-label="Icons"] button[aria-label="lightbulb"]').click();
+      await browser.waitUntil(async () => /^mdi:lightbulb\|#/.test((await get("call")).icon));
+      await expect(pageCard().$('button[aria-label^="Callout icon"] svg path')).toBeExisting();
+      await pageCard().$('button[aria-label^="Callout icon"]').click();
+      p = await topDialog();
+      await btn(p, "Emojis").click();
+      await p.$('button[aria-label="Emoji 💡"]').click();
       await browser.waitUntil(async () => (await get("call")).icon === "💡");
       await box.moveTo();
       await pageCard().$('button[aria-label="Callout colour"]').click();

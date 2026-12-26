@@ -1,7 +1,7 @@
 <script lang="ts">
   // The festive theme's small cozy corner on Home: a fireplace with stockings, a garland, a little tree
   // with ornaments and a star, and red gifts. Drawn here (no pictures to load); the fire flickers and the
-  // tree lights twinkle unless the system asks for reduced motion.
+  // tree lights twinkle unless the system asks for reduced motion, and stand still while Loom isn't in use.
   const ornaments = [
     [50, 46, "#E53935"], [38, 62, "#FFD54A"], [62, 60, "#4FC3F7"], [44, 78, "#FF8AD8"],
     [58, 80, "#E53935"], [32, 92, "#FFD54A"], [50, 94, "#7CDB7C"], [68, 92, "#FFA94D"],
@@ -12,7 +12,9 @@
 </script>
 
 <div class="scene" aria-label="Merry Christmas" role="img">
-  <!-- Fireplace -->
+  <!-- Fireplace. What moves (the fire, the lights) is drawn on its own layers on top, which only move or
+       fade, so the drawing under them is never redrawn. -->
+  <div class="layers">
   <svg class="fireplace" viewBox="0 0 170 120">
     <rect x="10" y="24" width="150" height="96" rx="3" fill="#8D3B2B" />
     {#each [0, 1, 2, 3, 4] as r}
@@ -25,14 +27,10 @@
     <!-- logs and fire -->
     <rect x="58" y="108" width="54" height="8" rx="4" fill="#6D4C41" />
     <rect x="64" y="102" width="42" height="7" rx="3.5" fill="#795548" transform="rotate(-6 85 105)" />
-    <g class="fire">
-      <path d="M68 106 Q66 86 78 74 Q76 88 85 92 Q84 76 94 66 Q92 84 102 88 Q104 98 100 106 Z" fill="#FF7043" />
-      <path d="M74 106 Q74 92 82 86 Q82 96 88 98 Q88 88 94 82 Q96 96 96 106 Z" fill="#FFCA28" />
-    </g>
     <!-- garland with lights -->
     <path d="M4 18 Q45 34 85 18 Q125 34 166 18" fill="none" stroke="#2E7D32" stroke-width="5" stroke-linecap="round" />
-    {#each garland as [x, y, c], i}
-      <circle class="glow" cx={x} cy={y} r="2.6" fill={c} style:animation-delay="{i * 0.4}s" />
+    {#each garland as [x, y, c]}
+      <circle cx={x} cy={y} r="2.6" fill={c} opacity="0.5" />
     {/each}
     <!-- stockings -->
     {#each stockings as [x, c]}
@@ -42,10 +40,23 @@
       </g>
     {/each}
   </svg>
+  <svg class="over fire" viewBox="0 0 170 120">
+    <path d="M68 106 Q66 86 78 74 Q76 88 85 92 Q84 76 94 66 Q92 84 102 88 Q104 98 100 106 Z" fill="#FF7043" />
+    <path d="M74 106 Q74 92 82 86 Q82 96 88 98 Q88 88 94 82 Q96 96 96 106 Z" fill="#FFCA28" />
+  </svg>
+  {#each [0, 1] as set}
+    <svg class="over glow" viewBox="0 0 170 120" style:animation-delay="{-set}s">
+      {#each garland.filter((_, i) => i % 2 === set) as [x, y, c]}
+        <circle cx={x} cy={y} r="2.6" fill={c} />
+      {/each}
+    </svg>
+  {/each}
+  </div>
 
   <p class="greeting">Merry Christmas <span aria-hidden="true">✨</span></p>
 
   <!-- Tree and gifts -->
+  <div class="layers">
   <svg class="tree" viewBox="0 0 170 120">
     <rect x="46" y="104" width="10" height="12" fill="#6D4C41" />
     <path d="M51 22 L76 58 H62 L82 84 H66 L88 108 H14 L36 84 H20 L40 58 H26 Z" fill="#2E7D32" />
@@ -54,9 +65,6 @@
     {#each ornaments as [x, y, c]}
       <circle cx={x} cy={y} r="3.6" fill={c} />
       <circle cx={x - 1.1} cy={y - 1.2} r="1" fill="#fff" opacity="0.7" />
-    {/each}
-    {#each treeLights as [x, y], i}
-      <circle class="glow" cx={x} cy={y} r="1.6" fill="#FFF3B0" style:animation-delay="{(i % 4) * 0.5}s" />
     {/each}
     <!-- gifts -->
     <g transform="translate(92 86)">
@@ -76,6 +84,14 @@
       <rect x="8" y="2" width="4" height="16" fill="#FFD54A" />
     </g>
   </svg>
+  {#each [0, 1] as set}
+    <svg class="over glow" viewBox="0 0 170 120" style:animation-delay="{-set * 1.2}s">
+      {#each treeLights.filter((_, i) => i % 2 === set) as [x, y]}
+        <circle cx={x} cy={y} r="1.6" fill="#FFF3B0" />
+      {/each}
+    </svg>
+  {/each}
+  </div>
 </div>
 
 <style>
@@ -100,7 +116,8 @@
   }
   .greeting {
     flex: 1;
-    margin: 0 0 22px;
+    align-self: center;
+    margin: 0 0 6px; /* the scene's top padding, so it sits in the middle of the card */
     text-align: center;
     font-size: 1.35rem;
     font-weight: 600;
@@ -108,16 +125,33 @@
     letter-spacing: 0.02em;
     font-family: Georgia, "Times New Roman", serif;
   }
+  .layers {
+    position: relative;
+    flex: none;
+  }
+  .over {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  /* The fire's layer is scaled from the logs' middle (85,106 of 170×120) */
   .fire {
-    transform-origin: 85px 106px;
-    animation: flicker 0.9s ease-in-out infinite alternate;
+    transform-origin: 50% 88%;
+    will-change: transform;
+    animation: flicker 0.9s steps(9) infinite alternate;
   }
   @keyframes flicker {
     from { transform: scale(1, 1); opacity: 0.95; }
     to { transform: scale(1.06, 0.9); opacity: 1; }
   }
   .glow {
-    animation: glow 2s ease-in-out infinite;
+    will-change: opacity;
+    animation: glow 2s steps(10) infinite;
+  }
+  :global(html[data-festive-still]) .fire,
+  :global(html[data-festive-still]) .glow {
+    animation-play-state: paused;
   }
   @keyframes glow {
     0%, 100% { opacity: 1; }

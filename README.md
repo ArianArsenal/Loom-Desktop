@@ -7,7 +7,7 @@ in a light window that shares its data with the Loom Android app.
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.5.3-6B8E76)
+![Version](https://img.shields.io/badge/version-0.5.4-6B8E76)
 ![Offline](https://img.shields.io/badge/works-offline-555)
 ![Tauri](https://img.shields.io/badge/Tauri%202-Rust%20%2B%20Svelte-24C8DB?logo=tauri&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -91,7 +91,8 @@ PDFs, links, code, math and sketches; tables, databases with formulas, kanban bo
 bars, calendars, a weekly timeline, a Pomodoro timer with ambient sounds, and countdowns. Pin a card to
 Home or Health, start from a layout, copy a page as Markdown, paste a screenshot straight in. Spaces have
 their own tags (rename, recolour, delete), the list can be grouped by tag with folding groups, and a space
-can be hidden from the list while still showing where it's linked.
+can be hidden from the list while still showing where it's linked. A space's icon, like a callout's, can be
+any emoji, doodle or icon in any colour.
 
 Everywhere in Loom, right-click (or press and hold) an item to edit or delete it.
 
@@ -108,7 +109,7 @@ Everywhere in Loom, right-click (or press and hold) an item to edit or delete it
 Your profile, theme (with a festive Christmas look: twinkling lights, snow and a cozy corner on Home),
 date and time (including the Solar Hijri calendar and the hour a new day starts),
 starting with Windows, a weekly automatic backup to a folder you choose, backups to and from the phone,
-and erasing everything.
+and erasing everything. Settings ▸ Updates shows what's new in each version.
 
 ![Settings](docs/screenshots/settings.png)
 
@@ -222,6 +223,6 @@ The hand-drawn space icons come from [Doodle icons](https://khushmeen.gumroad.co
 Khushmeen, which is free for personal and commercial use with no attribution required. Thank you! They
 keep their own terms and aren't covered by Loom's MIT licence. The block icons in Spaces' menus are from
 [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache 2.0); the whole pack is
-offered for habit icons. The English food database is built from the USDA's
+offered for habit, space and callout icons. The English food database is built from the USDA's
 [FoodData Central](https://fdc.nal.usda.gov/) survey foods (FNDDS, public domain), and emoji names come
 from Unicode's emoji data.

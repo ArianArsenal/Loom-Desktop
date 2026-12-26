@@ -6,14 +6,24 @@
 </script>
 
 <script lang="ts">
-  // A space's icon: an emoji, or "iconName|#RRGGBB" (one of the phone's drawings in that colour).
+  // A space's icon: an emoji, "iconName|#RRGGBB" (one of the phone's drawings in that colour) or
+  // "mdi:name|#RRGGBB" (an icon from the Material Design pack, laptop only for now).
+  import { glyphKind, loadMdi } from "../ui/glyphs";
+
   let { icon, size = 24 }: { icon: string; size?: number } = $props();
-  const parts = $derived(icon.includes("|") ? icon.split("|") : null);
+  const mdi = $derived(glyphKind(icon) === "icon");
+  const parts = $derived(icon.includes("|") ? icon.replace(/^mdi:/, "").split("|") : null);
+  let path = $state<string | null>(null);
+  $effect(() => {
+    if (!mdi || !parts) return;
+    const name = parts[0];
+    loadMdi().then((m) => (path = m.MDI_ICONS[name] ?? null));
+  });
   let svg = $state<[string, string] | null>(null);
   const id = `si${++uid}`;
   $effect(() => {
     const name = parts?.[0];
-    if (!name) return;
+    if (!name || mdi) return;
     loadIcons().then((m) => {
       const found = m.ICONS[name];
       // Clip ids made unique, so two icons on one page don't share them
@@ -23,7 +33,11 @@
   const color = $derived(parts && /^#[0-9a-f]{6,8}$/i.test(parts[1] ?? "") ? parts[1] : "#808080");
 </script>
 
-{#if parts}
+{#if mdi}
+  <span class="space-icon" style:width="{size}px" style:height="{size}px" style:color aria-hidden="true">
+    <svg viewBox="0 0 24 24" width={size} height={size}><path d={path ?? ""} fill="currentColor" /></svg>
+  </span>
+{:else if parts}
   <span class="space-icon" style:width="{size}px" style:height="{size}px" style:color aria-hidden="true">
     {#if svg}
       <!-- The whole drawing at once, so it's parsed as SVG -->

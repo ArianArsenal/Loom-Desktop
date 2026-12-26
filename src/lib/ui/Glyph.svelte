@@ -1,17 +1,11 @@
 <script lang="ts" module>
-  // The icon pack is large: loaded once, the first time an icon from it shows.
-  let pack: Promise<typeof import("./mdiIcons")> | null = null;
-  export const loadMdi = () => (pack ??= import("./mdiIcons"));
-  /** "mdi:name|#RRGGBB" = from the icon pack, "name|#RRGGBB" = a doodle (the space icons), else an emoji */
-  export function glyphKind(v: string): "icon" | "doodle" | "emoji" {
-    if (v.startsWith("mdi:") && v.includes("|")) return "icon";
-    return v.includes("|") ? "doodle" : "emoji";
-  }
+  export { glyphKind, loadMdi } from "./glyphs";
 </script>
 
 <script lang="ts">
   // A habit's (or anything's) icon: an emoji, a doodle in its colour, or an icon from the pack in its colour.
   import SpaceIcon from "../spaces/SpaceIcon.svelte";
+  import { glyphKind, loadMdi } from "./glyphs";
 
   let { value, size = 20 }: { value: string; size?: number } = $props();
   const kind = $derived(glyphKind(value));

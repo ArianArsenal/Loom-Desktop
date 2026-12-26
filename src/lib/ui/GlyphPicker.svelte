@@ -7,7 +7,8 @@
   import { loadIcons } from "../spaces/SpaceIcon.svelte";
   import SpaceIcon from "../spaces/SpaceIcon.svelte";
   import Dialog from "./Dialog.svelte";
-  import { glyphKind, loadMdi } from "./Glyph.svelte";
+  import Glyph from "./Glyph.svelte";
+  import { glyphKind, loadMdi } from "./glyphs";
 
   let { open = $bindable(false), value, onpick, title = "Choose an Icon" }: { open?: boolean; value: string; onpick: (v: string) => void; title?: string } = $props();
 
@@ -82,6 +83,14 @@
 </script>
 
 <Dialog bind:open {title} confirmText={null} dismissText="Done" width={640}>
+  <!-- The icon in use, kept as it is: a colour only recolours it -->
+  <div class="now" role="status" aria-label="Current icon">
+    <span class="now-icon"><Glyph value={value || "✅"} size={30} /></span>
+    <span class="small muted">
+      {#if glyphKind(value) === "emoji"}Your current icon. Pick another below, or a doodle or icon to colour.
+      {:else}Your current icon. Click a colour to recolour it, or pick another below.{/if}
+    </span>
+  </div>
   <div class="chips tabs" role="tablist" aria-label="Icon sets">
     {#each TABS as [k, label]}
       <button type="button" role="tab" aria-selected={tab === k} class={["chip", { selected: tab === k }]} onclick={() => setTab(k)}>{label}</button>
@@ -150,6 +159,25 @@
 </Dialog>
 
 <style>
+  .now {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--primary) 8%, transparent);
+  }
+  .now-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--surface-container-highest);
+  }
   .tabs {
     display: flex;
     gap: 6px;

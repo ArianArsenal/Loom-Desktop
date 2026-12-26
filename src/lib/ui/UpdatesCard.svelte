@@ -3,7 +3,8 @@
   // new in a newer version, and updating in place.
   import { getVersion } from "@tauri-apps/api/app";
   import { invoke } from "@tauri-apps/api/core";
-  import { clock } from "../dates.svelte";
+  import { clock, yearDateLabel } from "../dates.svelte";
+  import { releasesUpTo, type Release } from "../whatsNew";
   import { updates } from "../updates.svelte";
   import Card from "./Card.svelte";
 
@@ -11,6 +12,9 @@
   getVersion().then((v) => (version = v));
   let installed = $state(true);
   invoke<boolean>("is_installed").then((v) => (installed = v));
+
+  // What's new in the version you have, and the ones before it
+  const shown = $derived(version ? releasesUpTo(version) : []);
 
   /** "just now", "5 minutes ago", "3 hours ago", "2 days ago" (refreshes with the clock) */
   const ago = (t: number) => {
@@ -93,10 +97,86 @@
       <span class="muted small spacer ver">This is Loom {version}</span>
     </div>
     {#if !installed}<p class="muted small">Updating works in the installed app.</p>{/if}
+
+    {#if shown.length}
+      <details class="whats-new" open>
+        <summary><b>What's new in Loom {shown[0].version}</b> <span class="muted small">· {yearDateLabel(shown[0].date)}</span></summary>
+        {@render release(shown[0])}
+        {#if shown.length > 1}
+          <details class="earlier">
+            <summary>Earlier versions</summary>
+            {#each shown.slice(1) as r (r.version)}
+              <h4>Loom {r.version} <span class="muted small">· {yearDateLabel(r.date)}</span></h4>
+              {@render release(r)}
+            {/each}
+          </details>
+        {/if}
+      </details>
+    {/if}
   </Card>
 </div>
 
+{#snippet release(r: Release)}
+  <p class="summary">{r.summary}</p>
+  <div class="groups">
+    {#each r.groups as g (g.title)}
+      <section class="group" aria-label={g.title}>
+        <span class="g-icon" aria-hidden="true">{g.icon}</span>
+        <div>
+          <b>{g.title}</b>
+          <ul>
+            {#each g.items as item}<li>{item}</li>{/each}
+          </ul>
+        </div>
+      </section>
+    {/each}
+  </div>
+{/snippet}
+
 <style>
+  .whats-new {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
+  }
+  summary {
+    cursor: pointer;
+    padding: 4px 0;
+  }
+  .summary {
+    margin: 6px 0 10px;
+  }
+  .groups {
+    display: grid;
+    gap: 8px;
+  }
+  .group {
+    display: flex;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+  }
+  .g-icon {
+    flex: none;
+    font-size: 1.3rem;
+    line-height: 1.2;
+  }
+  .group ul {
+    margin: 4px 0 0;
+    padding-left: 18px;
+    font-size: 0.9rem;
+  }
+  .group li + li {
+    margin-top: 3px;
+  }
+  .earlier {
+    margin-top: 12px;
+  }
+  .earlier h4 {
+    margin: 14px 0 0;
+    font-size: 0.95rem;
+  }
   /* As the other switches in Settings */
   .switch-row {
     display: flex;

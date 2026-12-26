@@ -122,7 +122,10 @@ describe("Habits page", () => {
     await d.$("#h-emoji").click();
     p = await topDialog();
     await expect(btn(p, "Icons")).toHaveAttribute("aria-selected", "true");
+    // The icon in use is shown, and a colour only recolours it
+    await expect(p.$('div[aria-label="Current icon"] svg path')).toBeExisting();
     await p.$('button[aria-label="Colour #1E88E5"]').click();
+    await expect(p.$('div[aria-label="Current icon"] svg')).toHaveAttribute("style", expect.stringMatching(/1E88E5|30, 136, 229/i));
     await btn(p, "Done").click();
     await btn(d, "Save").click();
     await browser.waitUntil(async () => (await rows("habits")).find((x) => x.name === "Run")?.emoji === "mdi:run-fast|#1E88E5");

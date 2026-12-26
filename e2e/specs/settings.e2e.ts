@@ -44,10 +44,10 @@ describe("Settings", () => {
     await browser.waitUntil(async () => (await pref("festive", "laptop")) === "true");
     expect(await cssVar("--primary")).toMatch(/#B3261E|#E0605A/i);
     await expect($("div.festive .bulb")).toBeExisting();
-    await expect($("div.festive .flake")).toBeExisting();
+    await expect($("div.festive .snow")).toBeExisting();
     // Snow can be turned off on its own
     await $('input[aria-label="Falling snow"]').click();
-    await expect($("div.festive .flake")).not.toBeExisting();
+    await expect($("div.festive .snow")).not.toBeExisting();
     await $('input[aria-label="Falling snow"]').click();
     await go("/");
     await expect($('div.scene[aria-label="Merry Christmas"]')).toBeDisplayed();
@@ -185,6 +185,19 @@ describe("Settings", () => {
     await browser.execute(() => (window as any).__loomUpdates.fake(null));
     await expect(dot()).not.toBeExisting();
     await go("/settings");
+  });
+
+  it("shows what's new in this version, and the earlier ones folded", async () => {
+    const box = $("#updates details.whats-new");
+    await expect(box).toHaveAttribute("open");
+    const version = (await $("#updates .ver").getText()).replace("This is Loom ", "");
+    await expect(box.$("summary")).toHaveText(expect.stringContaining(`What's new in Loom ${version}`));
+    await expect(box.$("section.group")).toBeDisplayed();
+    const earlier = box.$("details.earlier");
+    await expect(earlier.$("h4")).not.toBeDisplayed();
+    await earlier.$("summary").click();
+    await expect(earlier).toHaveText(expect.stringContaining("Loom 0.1.0"));
+    await earlier.$("summary").click();
   });
 
   it("refuses a file that isn't a backup and changes nothing", async () => {

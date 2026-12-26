@@ -16,7 +16,7 @@
   import { templates } from "$lib/prefs.svelte";
   import SpaceEditor from "$lib/spaces/SpaceEditor.svelte";
   import { Editor as EditorState } from "$lib/spaces/editorState.svelte";
-  import IconPicker from "$lib/spaces/IconPicker.svelte";
+  import GlyphPicker from "$lib/ui/GlyphPicker.svelte";
   import LayoutsDialog from "$lib/spaces/LayoutsDialog.svelte";
   import { fromMarkdown, toMarkdown } from "$lib/spaces/markdown";
   import SpaceCover from "$lib/spaces/SpaceCover.svelte";
@@ -504,7 +504,7 @@
 </div>
 
 {#if space}
-  <IconPicker bind:open={iconOpen} icon={space.icon} onpick={(i) => patchPage({ icon: i })} />
+  <GlyphPicker bind:open={iconOpen} value={space.icon} onpick={(i) => patchPage({ icon: i })} title="Space Icon" />
   <Dialog bind:open={tagsOpen} title="Edit Space Tags" confirmText={null} dismissText="Done">
     <p class="small muted">Click a tag to add or remove it. Right-click or hold a tag to edit or delete it.</p>
     <div class="tag-pick">

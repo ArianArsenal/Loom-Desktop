@@ -2,7 +2,8 @@
   // Text, headings, bullets, numbered items, to-dos, quotes and callouts: one line with its marker.
   import type { Block } from "../../data/spaces";
   import { useEditor } from "../editorState.svelte";
-  import EmojiPicker from "../EmojiPicker.svelte";
+  import GlyphPicker from "../../ui/GlyphPicker.svelte";
+  import Glyph from "../../ui/Glyph.svelte";
   import TextLine from "../TextLine.svelte";
 
   let { block, number = 0 }: { block: Block; number?: number } = $props();
@@ -35,7 +36,7 @@
       disabled={locked}
       onchange={(e) => ed.update(block.id, { isChecked: e.currentTarget.checked })} />
   {:else if block.type === "CALLOUT"}
-    <button type="button" class="call" aria-label="Callout icon {block.icon || '💡'}" title={locked ? "" : "Change the emoji"} disabled={locked} onclick={() => (emojiOpen = true)}>{block.icon || "💡"}</button>
+    <button type="button" class="call" aria-label="Callout icon {block.icon || '💡'}" title={locked ? "" : "Change the icon"} disabled={locked} onclick={() => (emojiOpen = true)}><Glyph value={block.icon || "💡"} size={20} /></button>
   {/if}
   <TextLine {block} placeholder={placeholders[block.type] ?? ""} />
   {#if block.type === "CALLOUT" && !locked}
@@ -53,7 +54,7 @@
   {/if}
 </div>
 {#if block.type === "CALLOUT"}
-  <EmojiPicker bind:open={emojiOpen} value={block.icon || "💡"} onpick={(e) => ed.update(block.id, { icon: e })} />
+  <GlyphPicker bind:open={emojiOpen} value={block.icon || "💡"} onpick={(e) => ed.update(block.id, { icon: e })} title="Callout Icon" />
 {/if}
 
 <style>
@@ -126,7 +127,9 @@
     border-radius: 8px;
     background: transparent;
     font-size: 1.2rem;
-    text-align: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 0;
     cursor: pointer;
   }
