@@ -1,6 +1,7 @@
 <script lang="ts">
   // A tickable row: emoji (or doodle / icon), title, optional subtitle, circle check on the right.
   import Glyph from "./Glyph.svelte";
+  import { isRtl } from "./rtl";
   import { rightClick, type MenuItem } from "./rightClick.svelte";
   let {
     emoji,
@@ -13,7 +14,8 @@
   }: { emoji?: string; title: string; subtitle?: string; done: boolean; ontoggle?: () => void; hint?: string; menu?: () => (MenuItem | false | null | undefined)[] } = $props();
 </script>
 
-<button class={["check-row", { done }]} role="checkbox" aria-checked={done} onclick={ontoggle} disabled={!ontoggle} title={hint} {@attach menu && rightClick(menu, `${title} options`)}>
+<!-- A Persian title mirrors the whole row, so the icon stays next to its text -->
+<button class={["check-row", { done }]} dir={isRtl(title) ? "rtl" : undefined} role="checkbox" aria-checked={done} onclick={ontoggle} disabled={!ontoggle} title={hint} {@attach menu && rightClick(menu, `${title} options`)}>
   {#if emoji}<span class="emoji" aria-hidden="true"><Glyph value={emoji} size={22} /></span>{/if}
   <span class="text">
     <span class="title" dir="auto">{title}</span>

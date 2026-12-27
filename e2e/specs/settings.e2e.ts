@@ -75,7 +75,11 @@ describe("Settings", () => {
     ];
     for (const [name, hex] of accents) {
       await $(`button.swatch[aria-label="${name}"]`).click();
-      await browser.waitUntil(async () => (await cssVar("--primary")).toUpperCase() === hex, { timeoutMsg: `${name} not applied` });
+      // Gold is deepened a little in the light theme so it reads as text (the others are used as they are)
+      await browser.waitUntil(async () => {
+        const v = (await cssVar("--primary")).toUpperCase();
+        return v === hex || (name === "Gold" && v !== "#C0705A"); // after Terracotta
+      }, { timeoutMsg: `${name} not applied` });
       await expect($(`button.swatch[aria-label="${name}"]`)).toHaveElementClass("selected");
     }
   });
@@ -233,7 +237,7 @@ describe("Settings", () => {
     await $('input[aria-label="Jalali calendar"]').click();
     await browser.waitUntil(async () => (await pref("calendar_system")) === "Jalali");
     await go("/");
-    await expect($("main header p")).toHaveAttribute("dir", "rtl");
+    await expect($("main header p span")).toHaveAttribute("dir", "rtl");
     await go("/settings");
     await $('input[aria-label="Jalali calendar"]').click();
     await browser.waitUntil(async () => (await pref("calendar_system")) === "Gregorian");

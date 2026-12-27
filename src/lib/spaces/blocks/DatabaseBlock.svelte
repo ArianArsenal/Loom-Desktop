@@ -100,7 +100,7 @@
     snackbar.undo("Row deleted", () => ed.update(block.id, { tableData: before }));
   }
   const numbersOf = (c: number) =>
-    order.map((i) => (schema.properties[c].type === "FORMULA" ? formulaValue(schema.properties[c], rows[i], names) : number(rows[i][c] ?? ""))).filter((n): n is number => n !== null);
+    order.map((i) => (schema.properties[c].type === "FORMULA" ? formulaValue(schema.properties[c], rows[i], names, schema.properties) : number(rows[i][c] ?? ""))).filter((n): n is number => n !== null);
   let calcFor = $state(-1);
   const jalali = $derived(jalaliOf(block));
   const hasDates = $derived(schema.properties.some((p) => p.type === "DATE"));
@@ -183,7 +183,7 @@
                   {@const pv = Math.min(1, Math.max(0, number(v) ?? 0))}
                   <label class="prog"><input type="range" min="0" max="1" step="0.05" aria-label="{p.name} row {r + 1}" value={pv} disabled={locked} oninput={(e) => setCell(r, c, fmt(+e.currentTarget.value), `dbp:${r}:${c}`)} /> <span class="small">{Math.round(pv * 100)}%</span></label>
                 {:else if p.type === "FORMULA"}
-                  {@const fv = formulaValue(p, rows[r], names)}
+                  {@const fv = formulaValue(p, rows[r], names, schema.properties)}
                   <span class={["formula", { err: fv === null }]}>{fv === null ? "Error" : fmt(fv)}</span>
                 {:else if p.type === "MEDIA"}
                   {#if v}
@@ -271,7 +271,7 @@
       <label class="lab">Formula
         <input class="field mono" placeholder="e.g. {'{Price}'} * {'{Qty}'}" value={draft.options[FORMULA_KEY] ?? ""} oninput={(e) => (draft!.options = { ...draft!.options, [FORMULA_KEY]: e.currentTarget.value })} />
       </label>
-      <p class="small muted">Use + − × ÷ and brackets; click a column to add it. Empty adds up the row's numbers.</p>
+      <p class="small muted">Use + − × ÷ and brackets; click a column to add it. Empty adds up the row's numbers. {"Also round(x, 2), min, max, sum, avg, abs, if({A} > 5, 1, 0), len({Text}), days({From}, {To}) and days({Date}, today)"} (on this computer; the phone shows these as Error).</p>
       <div class="row wrap">
         {#each names.filter((_, i) => i !== editingIndex) as n}<button type="button" class="pick" onclick={() => (draft!.options = { ...draft!.options, [FORMULA_KEY]: (draft!.options[FORMULA_KEY] ?? "") + `{${n}}` })}>{n}</button>{/each}
       </div>

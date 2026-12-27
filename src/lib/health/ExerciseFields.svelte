@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { showWeight, weightUnit } from "$lib/units";
   // Sets, reps (or seconds) and weight of one exercise; per-set weights when they differ.
   import { MAX_SETS } from "../data/workouts";
   import type { ExerciseForm } from "./exerciseForm.svelte";
@@ -40,16 +41,16 @@
       <div class="grid per-set">
         {#each Array.from({ length: form.setCount ?? 0 }) as _, i}
           <div>
-            <label class="field-label" for="ex-w{i}">Set {i + 1} (kg)</label>
-            <input id="ex-w{i}" class="field" inputmode="decimal" bind:value={form.perSet[i]} />
+            <label class="field-label" for="ex-w{i}">Set {i + 1} ({weightUnit()})</label>
+            <input id="ex-w{i}" class="field" inputmode="decimal" bind:value={form.perSet[i]} aria-invalid={form.perSetValues[i] === null} />
           </div>
         {/each}
       </div>
     {:else}
       <div>
-        <label class="field-label" for="ex-weight">Weight (optional, kg)</label>
+        <label class="field-label" for="ex-weight">Weight (optional, {weightUnit()})</label>
         <input id="ex-weight" class="field" inputmode="decimal" bind:value={form.weight} />
-        {#if form.weightValue === null}<p class="error-text">Use a number like 62.5</p>{/if}
+        {#if form.weightValue === null}<p class="error-text">Use a number like 62.5 (up to {showWeight(1000)})</p>{/if}
       </div>
     {/if}
   {/if}

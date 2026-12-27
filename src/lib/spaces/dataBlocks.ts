@@ -102,10 +102,29 @@ export function rowOrder(s: Schema, rows: string[][]): number[] {
 }
 
 /** + − × ÷ and brackets over numbers and {Column} values; empty cells count 0; null = "Error". */
+/**
+ * Laptop only (the phone shows these as Error): functions round(x, digits), min, max, sum, avg, abs,
+ * if(test, then, else) with < > <= >= = != tests, len({Text}) and days({From}, {To}) / today.
+ */
 export function evaluate(formula: string, columns: Record<string, string>): number | null {
   const names = new Map(Object.keys(columns).map((k) => [k.trim().toLowerCase(), k]));
+  const raw = (n: string) => ((k) => (k === undefined ? null : columns[k] ?? ""))(names.get(n.trim().toLowerCase()));
   let unknown = false;
-  const text = formula.replace(/\{([^}]*)\}/g, (_, n: string) => {
+  // Text and date functions read the cells as they are, before the numbers go in
+  const dayOf = (ref: string): number | null => {
+    const v = ref.trim().toLowerCase() === "today" ? new Date().toISOString().slice(0, 10) : raw(ref.replace(/^\{|\}$/g, ""));
+    const m = v && /^(\d{4})-(\d{2})-(\d{2})/.exec(v.trim());
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86_400_000 : null;
+  };
+  const pre = formula
+    .replace(/len\(\s*\{([^}]*)\}\s*\)/gi, (_, n: string) => ((v) => (v === null ? ((unknown = true), "0") : String([...v.trim()].length)))(raw(n)))
+    .replace(/days\(\s*(\{[^}]*\}|today)\s*,\s*(\{[^}]*\}|today)\s*\)/gi, (_, a: string, b: string) => {
+      const [x, y] = [dayOf(a), dayOf(b)];
+      if (x === null || y === null) return (unknown = true), "0";
+      return `(${y - x})`;
+    })
+    .replace(/today\(\s*\)/gi, () => String(Math.floor(Date.now() / 86_400_000)));
+  const text = pre.replace(/\{([^}]*)\}/g, (_, n: string) => {
     const k = names.get(n.trim().toLowerCase());
     const v = k === undefined ? null : columns[k] ?? "";
     const num = v === null ? null : v.trim() === "" ? 0 : number(v);
@@ -123,6 +142,27 @@ export function evaluate(formula: string, columns: Record<string, string>): numb
   };
   const fail = () => {
     throw new Error("bad");
+  };
+  // Tests: 1 when true, 0 when false
+  function test(): number {
+    const v = expr();
+    skip();
+    const op = /^(<=|>=|!=|<>|==|=|<|>)/.exec(s.slice(i))?.[1];
+    if (!op) return v;
+    i += op.length;
+    const w = expr();
+    const r = op === "<" ? v < w : op === ">" ? v > w : op === "<=" ? v <= w : op === ">=" ? v >= w : op === "!=" || op === "<>" ? v !== w : v === w;
+    return r ? 1 : 0;
+  }
+  let depth = 0;
+  const FUNCS: Record<string, (a: number[]) => number> = {
+    round: (a) => ((d) => Math.round(a[0] * 10 ** d) / 10 ** d)(Math.max(0, Math.min(10, Math.trunc(a[1] ?? 0)))),
+    min: (a) => Math.min(...a),
+    max: (a) => Math.max(...a),
+    sum: (a) => a.reduce((x, y) => x + y, 0),
+    avg: (a) => a.reduce((x, y) => x + y, 0) / a.length,
+    abs: (a) => Math.abs(a[0]),
+    if: (a) => (a[0] ? a[1] : a[2] ?? 0),
   };
   function expr(): number {
     let v = term();
@@ -147,23 +187,48 @@ export function evaluate(formula: string, columns: Record<string, string>): numb
     const c = s[i];
     if (c === "(") {
       i++;
-      const v = expr();
+      const v = test();
       skip();
       if (s[i] !== ")") fail();
       i++;
       return v;
     }
+    if (c && /[a-z]/i.test(c)) {
+      const start = i;
+      while (i < s.length && /[a-z]/i.test(s[i])) i++;
+      const fn = FUNCS[s.slice(start, i).toLowerCase()];
+      skip();
+      if (!fn || s[i] !== "(") fail();
+      i++;
+      depth++;
+      const args: number[] = [];
+      skip();
+      if (s[i] !== ")") {
+        for (;;) {
+          args.push(test());
+          skip();
+          if (s[i] === ";" || s[i] === ",") i++;
+          else break;
+        }
+      }
+      skip();
+      if (s[i] !== ")" || !args.length) fail();
+      i++;
+      depth--;
+      return fn!(args);
+    }
     if (c === "-" || c === "−") return i++, -factor();
     if (c === "+") return i++, factor();
     if (c === undefined || !/[\d.,]/.test(c)) fail();
     const start = i;
-    while (i < s.length && /[\d.,]/.test(s[i])) i++;
-    const n = Number(s.slice(start, i).replace(",", "."));
-    if (Number.isNaN(n)) fail();
-    return n;
+    // Inside a function's brackets a comma separates its values
+    while (i < s.length && (depth ? /[\d.]/ : /[\d.,]/).test(s[i])) i++;
+    const n = number(s.slice(start, i));
+    if (n === null) fail();
+    return n!;
   }
   try {
-    const v = expr();
+    const v = test();
     skip();
     return i === s.length && Number.isFinite(v) ? v : null;
   } catch {
@@ -171,10 +236,22 @@ export function evaluate(formula: string, columns: Record<string, string>): numb
   }
 }
 /** A formula cell's value; old formula columns with nothing written add up the row's numbers. */
-export function formulaValue(p: Property, row: string[], names: string[]): number | null {
+/**
+ * `props` (the schema's columns) lets a formula use other formula columns: they're worked out first
+ * (a formula that leads back to itself is an Error).
+ */
+export function formulaValue(p: Property, row: string[], names: string[], props?: Property[], seen: Set<Property> = new Set()): number | null {
   const f = p.options[FORMULA_KEY] ?? "";
-  if (!f.trim()) return row.map((v) => number(v)).reduce<number>((a, n) => a + (n ?? 0), 0);
-  return evaluate(f, Object.fromEntries(names.map((n, i) => [n, row[i] ?? ""])));
+  if (!f.trim()) return row.map((v, i) => (props?.[i]?.type === "FORMULA" ? null : number(v))).reduce<number>((a, n) => a + (n ?? 0), 0);
+  if (seen.has(p)) return null;
+  const inner = new Set(seen).add(p);
+  const cell = (q: Property | undefined, i: number): string => {
+    if (!q || q.type !== "FORMULA" || !props) return row[i] ?? "";
+    if (inner.has(q)) return "#loop";
+    const v = formulaValue(q, row, names, props, inner);
+    return v === null ? "#error" : String(v);
+  };
+  return evaluate(f, Object.fromEntries(names.map((n, i) => [n, cell(props?.[i], i)])));
 }
 export function calculate(kind: string, nums: number[]): number {
   if (kind === "SUM") return nums.reduce((a, b) => a + b, 0);

@@ -45,7 +45,7 @@
     const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/"));
     if (!f) return;
     e.preventDefault();
-    ed.update(block.id, { url: await backupApi.mediaAddKindBytes([...new Uint8Array(await f.arrayBuffer())], f.type.split("/")[1].replace("jpeg", "jpg"), "image") });
+    ed.update(block.id, { url: await backupApi.mediaAddKindBytes(await f.arrayBuffer(), f.type.split("/")[1].replace("jpeg", "jpg"), "image") });
   }
   function remove() {
     const before = block.url;
@@ -74,7 +74,7 @@
         const mime = rec.mimeType || chunks[0]?.type || "audio/webm";
         const blob = new Blob(chunks, { type: mime });
         const ext = mime.includes("mp4") || mime.includes("aac") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
-        const url = await backupApi.mediaAddKindBytes([...new Uint8Array(await blob.arrayBuffer())], ext, "audio");
+        const url = await backupApi.mediaAddKindBytes(await blob.arrayBuffer(), ext, "audio");
         ed.update(block.id, { url, content: block.content || `Voice note ${new Date().toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` });
       };
       recorder.start();

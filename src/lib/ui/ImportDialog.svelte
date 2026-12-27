@@ -187,8 +187,6 @@
   .areas {
     display: flex;
     flex-direction: column;
-    max-height: 48vh;
-    overflow-y: auto;
     border-top: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
   }
   .area {

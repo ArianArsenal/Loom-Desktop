@@ -13,6 +13,9 @@
   import Icon from "../ui/Icon.svelte";
   import SidePanel from "../ui/SidePanel.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
+  import { open as pickFile } from "@tauri-apps/plugin-dialog";
+  import { invoke } from "@tauri-apps/api/core";
+  import { parseBirthdays, type Found } from "../data/birthdays";
 
   let { open = $bindable(false), birthdays }: { open?: boolean; birthdays: Birthday[] } = $props();
 
@@ -42,6 +45,29 @@
   const thisYear = $derived(f.calendar === JALALI ? fromGregorian(clock.today).year : Number(clock.today.slice(0, 4)));
   const yearOk = $derived(!f.year.trim() || whole(f.year, thisYear - 130, thisYear) !== null);
   const canSave = $derived(!!f.name.trim() && day !== null && yearOk);
+  // ---- Import from contacts (.vcf) or a calendar (.ics)
+  let importOpen = $state(false);
+  let found = $state<(Found & { take: boolean; known: boolean })[]>([]);
+  async function pickImport() {
+    const path = await pickFile({ multiple: false, filters: [{ name: "Contacts or calendar", extensions: ["vcf", "ics"] }] });
+    if (typeof path !== "string") return;
+    try {
+      const list = parseBirthdays(await invoke<string>("read_import_text", { path }));
+      if (!list.length) return void snackbar.show("No birthdays found in that file");
+      const have = new Set(birthdays.map((b) => `${b.name.trim().toLowerCase()}|${b.calendar}|${b.month}|${b.day}`));
+      found = list.map((f) => ((known) => ({ ...f, known, take: !known }))(have.has(`${f.name.toLowerCase()}|${GREGORIAN}|${f.month}|${f.day}`)));
+      importOpen = true;
+    } catch (e) {
+      snackbar.show(String(e));
+    }
+  }
+  async function runImport() {
+    const take = found.filter((f) => f.take);
+    importOpen = false;
+    for (const f of take) await saveBirthday({ id: 0, createdAt: Date.now(), name: f.name, calendar: GREGORIAN, month: f.month, day: f.day, year: f.year, note: "", remindDaysBefore: 1 });
+    snackbar.show(`Added ${take.length} birthday${take.length === 1 ? "" : "s"}`);
+  }
+
   async function save() {
     if (!canSave) return;
     await saveBirthday({
@@ -54,6 +80,7 @@
 
 <SidePanel bind:open title="Birthdays">
   {#snippet header()}
+    <button class="btn text" onclick={pickImport} title="From a contacts (.vcf) or calendar (.ics) file">Import…</button>
     <button class="btn" onclick={() => openEditor(null)}>+ Add</button>
   {/snippet}
   {#if !people.length}
@@ -117,7 +144,27 @@
   <p class="small muted">Reminders are sent by the Loom phone app{f.remind > 0 ? ", plus one on the day" : ""}.</p>
 </Dialog>
 
+<Dialog bind:open={importOpen} title="Import birthdays" width={480} confirmText="Add {found.filter((f) => f.take).length}" confirmEnabled={found.some((f) => f.take)} onconfirm={runImport}>
+  <p class="small muted">Found {found.length}. Ones you already have are unticked. Each gets a reminder the day before.</p>
+  <div class="found">
+    {#each found as f, i (i)}
+      <label class="row small">
+        <input type="checkbox" bind:checked={found[i].take} />
+        <span class="spacer" dir="auto">{f.name}</span>
+        <span class="muted">{gregorianMonths[f.month - 1]} {f.day}{f.year ? `, ${f.year}` : ""}{f.known ? " · already in" : ""}</span>
+      </label>
+    {/each}
+  </div>
+</Dialog>
+
 <style>
+  .found {
+    max-height: 50vh;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   .person {
     min-height: 56px;
   }

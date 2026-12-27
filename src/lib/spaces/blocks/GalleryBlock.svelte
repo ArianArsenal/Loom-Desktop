@@ -40,7 +40,7 @@
     if (!files.length) return;
     e.preventDefault();
     e.stopPropagation();
-    add(await Promise.all(files.map(async (f) => backupApi.mediaAddBytes([...new Uint8Array(await f.arrayBuffer())], f.type.split("/")[1].replace("jpeg", "jpg")))));
+    add(await Promise.all(files.map(async (f) => backupApi.mediaAddBytes(await f.arrayBuffer(), f.type.split("/")[1].replace("jpeg", "jpg")))));
   }
   function remove(item: GalleryItem) {
     const i = block.galleryItems.findIndex((x) => x.id === item.id);

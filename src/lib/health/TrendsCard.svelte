@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { toWeight, weightUnit } from "$lib/units";
   // Trends & Streaks: six streaks, workout days this week, PRs this month, and 7/30/90-day charts.
+  import { DEFAULT_CALORIES } from "../data/body";
   import { addDays, clock } from "../dates.svelte";
   import { computeStreak } from "../data/habits";
   import { roster } from "../data/routines";
@@ -10,9 +12,8 @@
   import { health } from "./healthData.svelte";
 
   const days = $derived(laptop.int("trend_days", 30));
-  // Streaks look back one year
-  const recent = $derived(health.history.filter((r) => r.dateId >= addDays(clock.today, -365)));
-  const s = $derived(streaks(recent, health.exercises, prefs.int("water_daily_goal", 3000), roster(), health.routines, clock.today));
+  // Streaks look back over all the history ("Best" is the best ever)
+  const s = $derived(streaks(health.history, health.exercises, prefs.int("water_daily_goal", 3000), roster(), health.routines, clock.today));
   const fast = $derived(fastingStreak(health.fasts, clock.today));
   const journal = $derived.by(() => {
     const dates = new Set(health.journal.map((j) => j.dateId));
@@ -21,11 +22,11 @@
   });
   const pick = (v: number) => (v > 0 ? v : null);
   const charts = $derived([
-    { title: "Weight", unit: "kg", color: "var(--primary)", change: true, data: series(health.history, days, clock.today, (r) => pick(r.weightLogKg)) },
+    { title: "Weight", unit: weightUnit(), color: "var(--primary)", change: true, data: series(health.history, days, clock.today, (r) => pick(Math.round(toWeight(r.weightLogKg) * 10) / 10)) },
     { title: "Sleep", unit: "h", color: "var(--tertiary)", change: false, data: series(health.history, days, clock.today, (r) => pick(r.sleepHours)) },
-    { title: "Calories", unit: "kcal", color: "#FFA726", change: false, data: series(health.history, days, clock.today, (r) => pick(r.calories), prefs.int("target_calories", 2800)) },
-    { title: "Protein", unit: "g", color: "#E57373", change: false, data: series(health.history, days, clock.today, (r) => pick(r.protein), prefs.int("target_protein", 140)) },
-    { title: "Water", unit: "ml", color: "var(--secondary)", change: false, data: series(health.history, days, clock.today, (r) => pick(r.waterIntakeMl), prefs.int("water_daily_goal", 3000)) },
+    { title: "Calories", partial: true, unit: "kcal", color: "#FFA726", change: false, data: series(health.history, days, clock.today, (r) => pick(r.calories), prefs.int("target_calories", DEFAULT_CALORIES)) },
+    { title: "Protein", partial: true, unit: "g", color: "#E57373", change: false, data: series(health.history, days, clock.today, (r) => pick(r.protein), prefs.int("target_protein", 140)) },
+    { title: "Water", partial: true, unit: "ml", color: "var(--secondary)", change: false, data: series(health.history, days, clock.today, (r) => pick(r.waterIntakeMl), prefs.int("water_daily_goal", 3000)) },
     {
       title: "Mood", unit: "/ 5", color: "var(--primary)", change: false,
       data: series(health.journal, days, clock.today, (j) => (j.mood > 0 ? j.mood : null)),
@@ -57,7 +58,7 @@
     {/each}
   </div>
   {#each charts as c (c.title)}
-    <TrendChart title={c.title} series={c.data} unit={c.unit} color={c.color} showChange={c.change} />
+    <TrendChart title={c.title} series={c.data} unit={c.unit} color={c.color} showChange={c.change} partialToday={"partial" in c && !!c.partial} />
   {/each}
 </Card>
 

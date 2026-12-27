@@ -37,6 +37,9 @@
   const hms = $derived(
     [Math.floor(elapsed / 3_600_000), Math.floor(elapsed / 60_000) % 60, Math.floor(elapsed / 1000) % 60].map((n) => String(n).padStart(2, "0")).join(":"),
   );
+  // Rough stages of a fast (they differ from person to person)
+  const ZONES: [number, string][] = [[0, "Digesting"], [4, "Blood sugar settling"], [12, "Fat burning starts"], [18, "Ketosis"], [24, "Deep ketosis"]];
+  const zone = $derived(fasting ? ZONES.filter(([h]) => elapsed >= h * 3_600_000).at(-1)![1] : "");
   const status = $derived(!fasting ? "Not fasting" : reached ? `Goal reached · +${formatDuration(elapsed - goalMs)}` : `${formatDuration(goalMs - elapsed)} left`);
 
   const setState = async (on: boolean, startMs: number, hours: number) => {
@@ -44,10 +47,32 @@
     await prefs.set("fasting_start_time", "long", startMs);
     await prefs.set("fasting_goal_hours", "int", hours);
   };
+  /** Today: the time; this week: the weekday and time; older: the date ("Dec 24") and time */
   function startLabel(ms: number) {
     const d = new Date(ms);
     const same = d.toDateString() === new Date().toDateString();
-    return same ? formatClock(ms) : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${formatClock(ms)}`;
+    if (same) return formatClock(ms);
+    const recent = Date.now() - ms < 6 * 86_400_000;
+    return `${d.toLocaleDateString(undefined, recent ? { weekday: "short" } : { month: "short", day: "numeric" })} ${formatClock(ms)}`;
+  }
+  // ---- Editing a past fast (a wrong end time, a fast logged late)
+  let editing = $state<FastingSession | null>(null);
+  let editStart = $state("");
+  let editEnd = $state("");
+  function openFast(s: FastingSession) {
+    editing = s;
+    editStart = toLocal(s.startMillis);
+    editEnd = toLocal(s.endMillis);
+  }
+  const editStartMs = $derived(editStart ? new Date(editStart).getTime() : NaN);
+  const editEndMs = $derived(editEnd ? new Date(editEnd).getTime() : NaN);
+  const editOk = $derived(editStartMs < editEndMs && editEndMs <= Date.now() + 60_000 && editEndMs - editStartMs <= 7 * 86_400_000);
+  async function saveFast() {
+    if (!editing || !editOk) return;
+    const before = editing;
+    await save("fasting_sessions", { ...before, startMillis: editStartMs, endMillis: editEndMs });
+    editing = null;
+    snackbar.undo("Fast changed", () => save("fasting_sessions", before));
   }
 
   let endOpen = $state(false);
@@ -98,6 +123,7 @@
     <div class="center">
       <b class="hms">{hms}</b>
       <span class="small" style:color={reached ? "var(--tertiary)" : "var(--on-surface-variant)"}>{status}</span>
+      {#if zone}<span class="small zone" title="Roughly; it differs from person to person">{zone}</span>{/if}
     </div>
   </div>
   {#if fasting}
@@ -130,18 +156,26 @@
   {#if health.fasts.length}
     <p class="recent">Recent fasts</p>
     {#each showAll ? health.fasts.slice(0, 10) : health.fasts.slice(0, 3) as s (s.id)}
-      <div class="row fast" {@attach rightClick(() => [{ label: "Remove", danger: true, run: () => delFast(s) }], "Fast options")}>
+      <div class="row fast" {@attach rightClick(() => [{ label: "Edit times", run: () => openFast(s) }, { label: "Remove", danger: true, run: () => delFast(s) }], "Fast options")}>
         <span aria-hidden="true">{reachedGoal(s) ? "✅" : "⏳"}</span>
-        <span class="spacer">
+        <button class="spacer fast-open" title="Edit the times" onclick={() => openFast(s)}>
           <b>{formatDuration(s.endMillis - s.startMillis)}</b>
           <span class="small muted block">{startLabel(s.startMillis)} → {formatClock(s.endMillis)} · goal {s.goalHours} h</span>
-        </span>
+        </button>
         <button class="icon-btn" aria-label="Remove this fast" onclick={() => delFast(s)}><Icon name="close" size={20} /></button>
       </div>
     {/each}
     {#if health.fasts.length > 3}<button class="btn text" onclick={() => (showAll = !showAll)}>{showAll ? "Show less" : "Show more"}</button>{/if}
   {/if}
 </Card>
+
+<Dialog open={editing !== null} onclose={() => (editing = null)} title="Edit fast" confirmEnabled={editOk} onconfirm={saveFast}>
+  <label class="field-label" for="fast-start">Started</label>
+  <input id="fast-start" class="field" type="datetime-local" bind:value={editStart} max={toLocal(Date.now())} />
+  <label class="field-label" for="fast-end">Ended</label>
+  <input id="fast-end" class="field" type="datetime-local" bind:value={editEnd} max={toLocal(Date.now())} />
+  {#if !editOk}<p class="error-text">The end must be after the start, not in the future, and within 7 days of it</p>{/if}
+</Dialog>
 
 <Dialog bind:open={endOpen} title="End your fast?" confirmText="End fast" onconfirm={endFast}>
   {#snippet extra()}<button type="button" class="btn text danger" onclick={discard}>Discard</button>{/snippet}
@@ -174,6 +208,22 @@
 </Dialog>
 
 <style>
+  .zone {
+    margin-top: 2px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+  .fast-open {
+    border: none;
+    background: transparent;
+    padding: 0;
+    text-align: start;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
   .ring {
     position: relative;
     width: 170px;

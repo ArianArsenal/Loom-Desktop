@@ -43,7 +43,8 @@
           </span>
         {/if}
       </div>
-      <p class="muted" dir={isJalali() ? "rtl" : "auto"}>{homeDateLabel(clock.today)}</p>
+      <!-- The Jalali date reads right to left but stays under the greeting -->
+      <p class="muted"><span dir={isJalali() ? "rtl" : "auto"}>{homeDateLabel(clock.today)}</span></p>
     </div>
     <button class="icon-btn round" onclick={oncustomize} aria-label="Customize Home" title="Customize Home">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"
@@ -142,6 +143,22 @@
     margin: 16px 0 0;
     max-width: 420px;
     justify-content: space-between;
+  }
+  /* The smallest windows: the seven days share the width instead of scrolling sideways */
+  @media (max-width: 500px) {
+    .week {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 2px;
+    }
+    .week svg {
+      width: 100%;
+      height: auto;
+      max-width: 40px;
+    }
+    li a {
+      padding: 2px;
+    }
   }
   li a {
     display: flex;

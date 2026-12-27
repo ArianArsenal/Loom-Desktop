@@ -2,11 +2,12 @@
   // New / Edit Task (the phone's task editor): details, deadline, status, priority, section, tags,
   // subtasks and repeat.
   import { untrack } from "svelte";
-  import { clock, isJalali, shortDateLabel } from "../dates.svelte";
+  import { isJalali, shortDateLabel } from "../dates.svelte";
   import DatePicker from "../ui/DatePicker.svelte";
   import SectionPicker from "./SectionPicker.svelte";
   import { decodeList, save } from "../data/live.svelte";
-  import { deleteTask, newSubtask, newTask, recurrenceWeekdays, restoreTask, saveEdited, STATUSES, type SubTask, type Task } from "../data/tasks";
+  import { REMIND_CHOICES, reminderOf, setReminder } from "../reminders.svelte";
+  import { deleteTask, newSubtask, newTask, recurrenceWeekdays, restoreTask, ruleOf, saveEdited, setRule, STATUSES, type SubTask, type Task } from "../data/tasks";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
@@ -16,7 +17,8 @@
   import { rightClick } from "../ui/rightClick.svelte";
   import type { NoteTag } from "./homeData.svelte";
 
-  let { open = $bindable(false), task = null }: { open?: boolean; task?: Task | null } = $props();
+  /** `date`: a new task's deadline (opened from a Calendar day) */
+  let { open = $bindable(false), task = null, date = "" }: { open?: boolean; task?: Task | null; date?: string } = $props();
 
   let t = $state<Task>(newTask());
   let tags = $state<string[]>([]);
@@ -32,11 +34,19 @@
   let newTagName = $state("");
   let newTagColor = $state("#6B8E76");
   let pickDate = $state(false);
+  let dueTime = $state("");
+  let remindBefore = $state(-1);
+  let useNth = $state(false);
+  let nthN = $state(1);
+  let nthDay = $state(1);
+  let ruleAfter = $state(false);
+  let useUntil = $state(false);
+  let ruleUntil = $state("");
 
   // Fresh copy each time the editor opens (and only then: new tags or sections must not reset it)
   $effect(() => {
     if (!open) return;
-    const base = untrack(() => (task ? { ...task } : newTask({ sectionId: home.sections[0]?.id ?? 1 })));
+    const base = untrack(() => (task ? { ...task } : newTask({ sectionId: home.sections[0]?.id ?? 1, ...(date ? { targetDate: date } : {}) })));
     t = base;
     tags = decodeList(base.tagsJson);
     subtasks = decodeList<SubTask>(base.subtasksJson);
@@ -45,10 +55,26 @@
     recType = parts[1] && parts[1] !== "DAILY" ? parts[1] : "DAYS";
     recDays = recurrenceWeekdays(base.recurringInterval);
     newSub = "";
+    const rem = base.id ? reminderOf(base.id) : null;
+    dueTime = rem?.time ?? "";
+    remindBefore = rem ? rem.before : -1;
+    const rule = base.id ? ruleOf(base.id) : null;
+    useNth = !!rule?.nth;
+    nthN = rule?.nth?.[0] ?? 1;
+    nthDay = rule?.nth?.[1] ?? 1;
+    ruleAfter = !!rule?.after;
+    useUntil = !!rule?.until;
+    ruleUntil = rule?.until ?? "";
+    untrack(() => (startedAs = draftKey()));
   });
+  // What was open at the start, to ask before Cancel or Esc throws edits away
+  let startedAs = "";
+  const draftKey = () => JSON.stringify([t, tags, subtasks, dueTime, remindBefore, t.isRecurring ? [recCount, recType, recDays, useNth, nthN, nthDay, ruleAfter, useUntil, ruleUntil] : null]);
+  const changed = () => open && draftKey() !== startedAs;
+  const countOk = $derived(/^\d+$/.test(recCount.trim()) && Number(recCount) >= 1 && Number(recCount) <= 365);
 
   const ISO_DAYS: [number, string][] = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]];
-  const PRIORITY_COLORS = ["", "#4CAF50", "#8BC34A", "#FFEB3B", "#FF9800", "#F44336"];
+  const PRIORITY_COLORS = ["", "#4CAF50", "#8BC34A", "#F9A825", "#FF9800", "#F44336"];
 
   async function onSave() {
     if (!t.title.trim()) return;
@@ -65,7 +91,11 @@
       // Re-saving an already-done task keeps its original completion time
       completionDateMillis: done ? (task?.isCompleted && task.completionDateMillis > 0 ? task.completionDateMillis : Date.now()) : 0,
     };
-    await saveEdited(task, edited);
+    const saved = await saveEdited(task, edited);
+    // The extra repeat rule goes with this task (laptop only)
+    // A reminder needs a deadline day (its time is 09:00 unless set)
+    if (saved?.id) await setReminder(saved.id, remindBefore >= 0 && edited.targetDate ? { time: dueTime, before: remindBefore } : null);
+    if (saved?.id) await setRule(saved.id, t.isRecurring ? { nth: recType === "MONTHS" && useNth ? [nthN, nthDay] : undefined, after: ruleAfter || undefined, until: useUntil && ruleUntil ? ruleUntil : undefined } : null);
     open = false;
   }
 
@@ -103,7 +133,7 @@
   }
 </script>
 
-<Dialog bind:open title={task ? "Edit Task" : "New Task"} width={560} confirmEnabled={!!t.title.trim()} onconfirm={onSave}>
+<Dialog bind:open title={task ? "Edit Task" : "New Task"} width={560} confirmEnabled={!!t.title.trim() && (!t.isRecurring || countOk)} onconfirm={onSave} guard={changed}>
   {#snippet extra()}
     {#if task}<button type="button" class="btn text danger" onclick={() => (confirmDelete = true)}>Delete</button>{/if}
   {/snippet}
@@ -121,6 +151,16 @@
         {#if t.targetDate}<button type="button" class="btn text" onclick={() => (t.targetDate = "")}>Clear</button>{/if}
       </div>
       {#if t.targetDate}<p class="muted small">{shortDateLabel(t.targetDate, !isJalali())}</p>{/if}
+      {#if t.targetDate}
+        <!-- A due time and a reminder (laptop only: a Windows notification while Loom runs, also from the tray) -->
+        <div class="row small remind">
+          <label>Due at <input class="field mini" type="time" bind:value={dueTime} aria-label="Due time" /></label>
+          <select class="field mini" bind:value={remindBefore} aria-label="Remind me">
+            <option value={-1}>No reminder</option>
+            {#each REMIND_CHOICES as [m, label]}<option value={m}>{label}</option>{/each}
+          </select>
+        </div>
+      {/if}
     </div>
     <div>
       <label class="field-label" for="section">Section</label>
@@ -201,13 +241,26 @@
   {#if t.isRecurring}
     <div class="row">
       <span>Every</span>
-      <input class="field count" inputmode="numeric" bind:value={recCount} />
-      <select class="field" bind:value={recType}>
+      <input class="field count" inputmode="numeric" bind:value={recCount} aria-label="Repeat every" aria-invalid={!countOk} />
+      <select class="field" bind:value={recType} aria-label="Repeat unit">
         <option value="DAYS">days</option>
         <option value="WEEKS">weeks</option>
         <option value="MONTHS">months</option>
       </select>
     </div>
+    {#if !countOk}<p class="error-text">Repeat every 1 to 365</p>{/if}
+    <!-- Extra rules (kept on this computer; the phone repeats it by the plain interval) -->
+    {#if recType === "MONTHS"}
+      <label class="row small"><input type="checkbox" bind:checked={useNth} /> On the
+        <select class="field mini" bind:value={nthN} disabled={!useNth} aria-label="Which week">{#each [[1, "1st"], [2, "2nd"], [3, "3rd"], [4, "4th"], [5, "last"]] as [n, l]}<option value={n}>{l}</option>{/each}</select>
+        <select class="field mini" bind:value={nthDay} disabled={!useNth} aria-label="Which day">{#each ISO_DAYS as [n, l]}<option value={n}>{l}</option>{/each}</select>
+        of the month
+      </label>
+    {/if}
+    <label class="row small"><input type="checkbox" bind:checked={ruleAfter} /> Count the next one from when I finish it</label>
+    <label class="row small"><input type="checkbox" bind:checked={useUntil} /> Stop repeating after
+      <input class="field mini" type="date" bind:value={ruleUntil} disabled={!useUntil} aria-label="Repeat until" />
+    </label>
     {#if recType === "WEEKS"}
       <div class="chips">
         {#each ISO_DAYS as [n, label]}
@@ -227,7 +280,6 @@
   jalali={isJalali()}
   switchable
   value={t.targetDate}
-  min={task?.targetDate && task.targetDate < clock.today ? task.targetDate : clock.today}
   onpick={(d) => (t.targetDate = d)} />
 
 <Dialog bind:open={confirmDelete} title="Delete task?" confirmText="Delete" destructive onconfirm={onDelete}>
@@ -246,6 +298,16 @@
 <TagDialogs scope="task" bind:this={tagDialogs} />
 
 <style>
+  .remind {
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .field.mini {
+    width: auto;
+    min-height: 30px;
+    padding: 2px 6px;
+  }
   .two {
     display: grid;
     grid-template-columns: 1fr 1fr;

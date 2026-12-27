@@ -1,5 +1,15 @@
 // The fields of one exercise being written (log dialog, routine builder): port of ExerciseForm.
-import { amount, fmtWeight, MAX_SETS, plan, planOf, whole, type PresetExercise, type SetLog } from "../data/workouts";
+import { fmtWeight, MAX_SETS, plan, planOf, whole, type PresetExercise, type SetLog } from "../data/workouts";
+
+import { amount as anyAmount } from "../numbers";
+import { fromWeight, toWeight } from "../units";
+// Typed in the chosen unit (kg or lb), kept in kg
+const kgOf = (v: number | null) => (v === null ? null : Math.round(fromWeight(v) * 100) / 100);
+const shown = (kg: number) => fmtWeight(Math.round(toWeight(kg) * 10) / 10);
+
+/** Heaviest weight one set can log (a typo like 99,999 kg would fake every medal) */
+export const MAX_KG = 1000;
+const amount = (t: string) => ((v) => (v !== null && v > MAX_KG ? null : v))(kgOf(anyAmount(t)));
 
 export class ExerciseForm {
   name = $state("");
@@ -62,8 +72,8 @@ export class ExerciseForm {
     }
     const weights = sets.map((s) => s.weight);
     this.varyWeight = new Set(weights).size > 1;
-    this.weight = weights[0] > 0 ? fmtWeight(weights[0]) : "";
-    this.perSet = weights.map(fmtWeight);
+    this.weight = weights[0] > 0 ? shown(weights[0]) : "";
+    this.perSet = weights.map(shown);
   }
 
   reset() {

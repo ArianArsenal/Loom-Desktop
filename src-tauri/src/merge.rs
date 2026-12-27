@@ -113,7 +113,12 @@ pub struct MergeResult {
 
 /// Applies the chosen action to each area. Missing choices mean "both".
 pub fn merge(conn: &mut Connection, media_dir: &Path, src: &Path, choices: &HashMap<String, String>) -> Result<MergeResult, String> {
-    let Backup { root, media } = backup::read_backup(src)?;
+    merge_backup(conn, media_dir, backup::read_backup(src)?, choices)
+}
+
+/// `merge` with the backup already read (the app reads it before taking the database).
+pub fn merge_backup(conn: &mut Connection, media_dir: &Path, b: Backup, choices: &HashMap<String, String>) -> Result<MergeResult, String> {
+    let Backup { root, media } = b;
     let mut r = MergeResult::default();
     let tx = conn.transaction().map_err(e)?;
     for (area, _, lists) in AREAS {

@@ -121,7 +121,7 @@
       <div class="row stack-row" {@attach rightClick(() => [
         { label: "Edit", run: () => openEditor(i) },
         { label: i.isActive ? "Pause (keep in stack)" : "Turn on", run: () => toggleActive(i) },
-        { label: "Delete", danger: true, run: async () => { await removeItem(i.id); snack.undo(`Removed ${i.name}`, () => putBack(i)); } },
+        { label: "Delete", danger: true, run: async () => { const taken = await removeItem(i.id); snack.undo(`Removed ${i.name}`, () => putBack(i, taken)); } },
       ], `${i.name} options`)}>
         <button type="button" class="entry" onclick={() => openEditor(i)}>
           <b dir="auto">{i.name}</b>

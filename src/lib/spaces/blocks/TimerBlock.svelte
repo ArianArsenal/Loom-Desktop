@@ -7,6 +7,9 @@
   import { useEditor } from "../editorState.svelte";
   import { timeLeft, timerMeta, type TimerMeta } from "../dataBlocks";
   import { cancel, schedule } from "../timers";
+  import { laptop } from "../../prefs.svelte";
+  import { addDays, clock } from "../../dates.svelte";
+  import { untrack } from "svelte";
 
   let { block }: { block: Block } = $props();
   const ed = useEditor();
@@ -17,7 +20,8 @@
   const running = $derived(meta.endsAt > 0);
   let now = $state(Date.now());
   const left = $derived(timeLeft(meta, now));
-  const save = (m: TimerMeta) => ed.update(block.id, { secondaryContent: JSON.stringify(m) });
+  // The timer's state isn't an edit: Ctrl+Z never stops it and the space doesn't move to the top of "Latest"
+  const save = (m: TimerMeta) => ed.quiet(block.id, { secondaryContent: JSON.stringify(m) });
 
   $effect(() => {
     if (!running) return;
@@ -29,8 +33,24 @@
     if (running) schedule(block.id, meta.endsAt);
   });
   $effect(() => {
-    if (running && now >= meta.endsAt) save({ ...meta, endsAt: 0, remainingSec: 0 });
+    if (!(running && now >= meta.endsAt)) return;
+    // A finished focus session is counted for the day (laptop only)
+    if (work) {
+      const day = clock.today;
+      const days = laptop.json<Record<string, number>>("pomo_days", {});
+      laptop.setJson("pomo_days", { ...days, [day]: (days[day] ?? 0) + 1 });
+    }
+    // Auto: focus → break → focus, straight on (only if it ended just now, not long ago)
+    if (auto && now - meta.endsAt < 60_000) {
+      const next = work ? "BREAK" : "WORK";
+      const len = (next === "WORK" ? meta.workMin : meta.breakMin) * 60_000;
+      save({ ...meta, mode: next, endsAt: meta.endsAt + len, remainingSec: -1 });
+    } else save({ ...meta, endsAt: 0, remainingSec: 0 });
   });
+  const auto = $derived(laptop.bool("pomo_auto"));
+  const pomoDays = $derived(laptop.json<Record<string, number>>("pomo_days", {}));
+  const todayCount = $derived(pomoDays[clock.today] ?? 0);
+  const weekCount = $derived(Array.from({ length: 7 }, (_, i) => pomoDays[addDays(clock.today, -i)] ?? 0).reduce((x, y) => x + y, 0));
 
   function toggle() {
     now = Date.now();
@@ -59,8 +79,18 @@
 
   // ---- Ambient sound (only while running; one file at a time, loaded when picked)
   const SOUNDS = ["None", "Lofi", "Airplane", "Rain", "Cafe"];
-  let ambient = $state("None");
-  let volume = $state(0.5);
+  // The last sound and volume are remembered (laptop only)
+  let ambient = $state(untrack(() => laptop.str("pomo_ambient", "None")));
+  let volume = $state(untrack(() => laptop.int("pomo_volume", 0.5)));
+  $effect(() => {
+    if (ambient !== laptop.str("pomo_ambient", "None")) laptop.set("pomo_ambient", "string", ambient);
+  });
+  let volTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const v = volume;
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => untrack(() => v !== laptop.int("pomo_volume", 0.5) && laptop.set("pomo_volume", "float", v)), 400);
+  });
   let player: HTMLAudioElement | null = null;
   $effect(() => {
     const play = running && ambient !== "None";
@@ -104,6 +134,10 @@
       <button type="button" class="btn tonal" onclick={reset}>Reset</button>
       <button type="button" class="btn text" onclick={() => ((focusMin = meta.workMin), (breakMin = meta.breakMin), (lengthsOpen = true))}>Set lengths</button>
     </div>
+    <div class="stats small">
+      <label><input type="checkbox" checked={auto} onchange={(e) => laptop.set("pomo_auto", "bool", e.currentTarget.checked)} /> Go on to the next session by itself</label>
+      <span class="muted">Today {todayCount} focus session{todayCount === 1 ? "" : "s"} · last 7 days {weekCount}</span>
+    </div>
     <div class="amb">
       <span class="small muted">Ambient</span>
       {#each SOUNDS as a}<button type="button" class={["pick", { on: ambient === a }]} onclick={() => (ambient = a)}>{a}</button>{/each}
@@ -124,6 +158,12 @@
 </Dialog>
 
 <style>
+  .stats {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
   .timer {
     --c: var(--primary);
     display: flex;

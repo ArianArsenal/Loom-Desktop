@@ -55,7 +55,7 @@
           {/snippet}
         </Menu>
       </div>
-      {#each products as pr (pr.name)}
+      {#each products as pr, i (i)}
         <label class="step">
           <input type="checkbox" checked={steps.has(stepId(r.name, pr.name))} onchange={() => toggleStep(r.name, pr.name, names)} />
           <span class="emoji" aria-hidden="true">{pr.timeOfUseEmoji}</span>

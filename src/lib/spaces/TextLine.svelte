@@ -3,7 +3,7 @@
   // step; Enter splits the line, Backspace at the start joins it to the line above, "/" on an empty line
   // opens the block menu, and the arrow keys move between lines.
   import { untrack } from "svelte";
-  import { adjustFormats, removeBlock, splitFormats, TEXT_TYPES, toggleFormat, update, type Block } from "../data/spaces";
+  import { adjustFormats, insertAfter, removeBlock, splitFormats, TEXT_TYPES, toggleFormat, update, type Block } from "../data/spaces";
   import { useEditor } from "./editorState.svelte";
   import { matching } from "./blockTypes";
   import { plainText, selectionOffsets, setSelection, toHtml } from "./richText";
@@ -43,14 +43,40 @@
 
   function oninput() {
     if (!el) return;
+    const before = block.content;
     const text = plainText(el);
     const caret = selectionOffsets(el)?.[1] ?? text.length;
     const formats = adjustFormats(block.content, text, block.textFormats, caret);
     shown = text + "\u0000" + JSON.stringify(formats);
     ed.update(block.id, { content: text, textFormats: formats }, `type:${block.id}`);
     // "/" on an empty line opens the block menu; it filters as you type
-    if (text.startsWith("/") && (!text.includes(" ") || matching(text.slice(1)).length > 0)) ed.slashFor = block.id;
+    // "/" typed on an empty line opens the menu (not "/" put in front of words already there)
+    const opening = before === "" && text === "/";
+    const filtering = ed.slashFor === block.id && text.startsWith("/") && (!text.includes(" ") || matching(text.slice(1)).length > 0);
+    if (opening || filtering) ed.slashFor = block.id;
     else if (ed.slashFor === block.id) ed.slashFor = null;
+    if (block.type === "TEXT") markdownShortcut(before, text, caret, formats);
+  }
+
+  // Markdown typed at the start of a plain line turns it into that kind of line ("# " a heading,
+  // "- " a bullet, "[] " a to-do, "1. " a numbered line, "> " a quote, "---" a divider)
+  const SHORTCUTS: [string, string, Partial<Block>?][] = [
+    ["### ", "HEADING_3"], ["## ", "HEADING_2"], ["# ", "HEADING"], ["- ", "BULLET"], ["* ", "BULLET"],
+    ["[] ", "TODO"], ["[ ] ", "TODO"], ["[x] ", "TODO", { isChecked: true }], ["1. ", "NUMBER"], ["> ", "QUOTE"],
+  ];
+  function markdownShortcut(before: string, text: string, caret: number, formats: Block["textFormats"]) {
+    if (text === "---" && before === "--") {
+      ed.update(block.id, { type: "DIVIDER", content: "", textFormats: [] }, `type:${block.id}`);
+      ed.insertAfter(block.id, ed.newLine("TEXT"));
+      return;
+    }
+    const hit = SHORTCUTS.find(([p]) => text.startsWith(p) && caret === p.length && !before.startsWith(p));
+    if (!hit) return;
+    const [p, type, extra] = hit;
+    const shifted = formats.map((f) => ({ ...f, start: Math.max(0, f.start - p.length), end: f.end - p.length })).filter((f) => f.end > f.start);
+    ed.update(block.id, { type, content: text.slice(p.length), textFormats: shifted, ...(extra ?? {}) }, `type:${block.id}`);
+    ed.slashFor = null;
+    ed.focus(block.id, 0);
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -146,14 +172,19 @@
     e.preventDefault();
     const lines = text.replace(/\r/g, "").split("\n");
     document.execCommand("insertText", false, lines[0]);
+    // The other lines go in together, so one Undo takes the whole paste back
+    let tree = ed.blocks;
     let after = block.id;
     for (const line of lines.slice(1)) {
       const nb = ed.newLine("TEXT");
       nb.content = line;
-      ed.insertAfter(after, nb, false);
+      tree = insertAfter(tree, after, nb);
       after = nb.id;
     }
-    if (lines.length > 1) ed.focus(after, "end");
+    if (lines.length > 1) {
+      ed.set(tree, `type:${block.id}`);
+      ed.focus(after, "end");
+    }
   }
 </script>
 
@@ -176,7 +207,8 @@
 <style>
   .line {
     flex: 1;
-    min-width: 0;
+    /* Never narrower than a few words: very deep nesting scrolls sideways instead */
+    min-width: 8em;
     min-height: 1.6em;
     padding: 3px 2px;
     outline: none;

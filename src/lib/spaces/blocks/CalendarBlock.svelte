@@ -148,7 +148,6 @@
     padding: 10px 12px;
     border: 1px solid color-mix(in srgb, var(--on-surface) 14%, transparent);
     border-radius: 14px;
-    max-width: 560px;
   }
   .head {
     display: flex;

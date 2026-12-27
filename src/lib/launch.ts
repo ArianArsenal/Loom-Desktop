@@ -7,7 +7,9 @@ import { listen } from "@tauri-apps/api/event";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { prefsApi } from "./api";
 import { versions } from "./data/live.svelte";
-import { prefs } from "./prefs.svelte";
+import { laptop, prefs } from "./prefs.svelte";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { flushAll } from "./flush";
 
 const ROUTES: Record<string, string> = {
   home: "/", tasks: "/", health: "/health", calendar: "/calendar", diary: "/diary",
@@ -48,13 +50,37 @@ export function watchLaunches() {
     if (p) openPage(p);
   });
   listen<string>("loom://open", (e) => openPage(e.payload));
-  // Coming back to the window: pick up changes made from the terminal (cheap, no polling)
-  let hiddenAt = 0;
+  // Coming back to the window: pick up changes made from the terminal. SQLite tells whether another
+  // program wrote to the database, so pages re-read only when something really changed.
+  const catchUp = async () => {
+    if (await invoke<boolean>("db_changed_elsewhere").catch(() => true)) refreshAll();
+  };
+  invoke("db_changed_elsewhere").catch(() => {}); // the starting point
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") hiddenAt = Date.now();
-    else if (hiddenAt) refreshAll();
+    if (document.visibilityState === "visible") catchUp();
   });
-  window.addEventListener("focus", () => refreshAll());
+  window.addEventListener("focus", catchUp);
+  // Closing the window: edits still waiting are saved first; with "keep running in the tray" (the default)
+  // Loom hides there instead of quitting, so reminders still come
+  getCurrentWindow()
+    .onCloseRequested(async (e) => {
+      await flushAll();
+      if (laptop.bool("close_to_tray", true)) {
+        e.preventDefault();
+        await getCurrentWindow().hide();
+      }
+    })
+    .catch(() => {});
+  // The tray's Quit: save, then quit for real; its "New task…": Home with a new task open
+  listen("loom://quit", async () => {
+    await flushAll();
+    invoke("app_quit");
+  });
+  listen("loom://quick-add", async () => {
+    await goto("/");
+    setTimeout(() => window.dispatchEvent(new CustomEvent("loom:new")), 300);
+  });
+  window.addEventListener("beforeunload", () => void flushAll());
 }
 
 // ---- Start with Windows (a laptop-only setting, kept out of phone backups)

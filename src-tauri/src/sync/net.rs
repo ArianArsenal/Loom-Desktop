@@ -195,7 +195,7 @@ impl Hub {
                                 let mut s = status.lock().unwrap_or_else(|p| p.into_inner());
                                 if wrong >= 3 {
                                     s.stage = "error".into();
-                                    s.message = "The code was wrong 3 times, so syncing stopped. Open Sync again to get a new code.".into();
+                                    s.message = "The code was typed wrong 3 times, so Loom stopped listening for your phone.".into();
                                     finished = true;
                                 } else {
                                     s.stage = "waiting".into();

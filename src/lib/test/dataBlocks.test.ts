@@ -35,6 +35,18 @@ describe("database", () => {
     expect(formulaValue(p, ["x", "2", "3"], ["Name", "Price", "Qty"])).toBe(6);
     expect(calculate("AVG", [1, 2, 6])).toBe(3);
   });
+  it("reads thousands separators and lets formulas use other formulas", () => {
+    expect(evaluate("{Price} * {Qty}", { Price: "1,000", Qty: "2" })).toBe(2000);
+    expect(evaluate("{Price}", { Price: "1,234.50" })).toBe(1234.5);
+    const props = [newProperty("Price", "NUMBER"), newProperty("Qty", "NUMBER"), newProperty("Total", "FORMULA"), newProperty("Tax", "FORMULA")];
+    props[2].options.__formula = "{Price} * {Qty}";
+    props[3].options.__formula = "{Total} * 0.1";
+    const names = props.map((p) => p.name);
+    expect(formulaValue(props[3], ["1,000", "3", "", ""], names, props)).toBeCloseTo(300);
+    // A loop is an Error, not a hang
+    props[2].options.__formula = "{Tax} + 1";
+    expect(formulaValue(props[3], ["1", "1", "", ""], names, props)).toBeNull();
+  });
   it("defaults like the phone and keeps unknown fields", () => {
     expect(getSchema(newBlock("DATABASE")).properties.map((p) => p.type)).toEqual(["TEXT", "MULTI_SELECT"]);
     const b = { ...newBlock("DATABASE"), secondaryContent: JSON.stringify({ properties: [{ id: "a", name: "N", type: "TEXT", options: {} }], calculations: { "0": "SUM" }, extra: 1 }) };

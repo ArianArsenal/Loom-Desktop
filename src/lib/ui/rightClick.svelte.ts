@@ -10,14 +10,24 @@ class ContextMenuState {
   at = $state<{ x: number; y: number } | null>(null);
   items = $state<MenuItem[]>([]);
   label = $state("Options");
+  /** What had the keyboard focus when the menu opened: it gets it back when the menu closes */
+  #opener: HTMLElement | null = null;
   open(x: number, y: number, items: MenuItem[], label = "Options") {
     if (!items.length) return;
+    this.#opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     this.items = items;
     this.label = label;
     this.at = { x, y };
   }
   close = () => {
     this.at = null;
+    const back = this.#opener;
+    this.#opener = null;
+    // Only when nothing else took the focus (a click elsewhere keeps its own)
+    requestAnimationFrame(() => {
+      const lost = !document.activeElement || document.activeElement === document.body || !!document.activeElement.closest(".ctx-menu");
+      if (back?.isConnected && lost) back.focus();
+    });
   };
 }
 export const contextMenu = new ContextMenuState();

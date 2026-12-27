@@ -7,6 +7,87 @@ export type Release = { version: string; date: string; summary: string; groups: 
 
 export const RELEASES: Release[] = [
   {
+    version: "1.0.0",
+    date: "2026-12-27",
+    summary: "Loom 1.0: faster, safer with your data, easier to use, and a lot of new things to do.",
+    groups: [
+      {
+        icon: "⌨️",
+        title: "Find and move faster",
+        items: [
+          "Ctrl+K finds anything: pages, spaces, diary entries, tasks, habits and foods.",
+          "Ctrl+N makes something new on the page you're on, Ctrl+F finds, and ? lists every shortcut (with your recent messages).",
+          "A message with Undo is never pushed away by the next one.",
+          "Ctrl + and Ctrl − zoom, and Settings ▸ Appearance has a text size and any accent colour you like.",
+        ],
+      },
+      {
+        icon: "⏰",
+        title: "Tasks and reminders",
+        items: [
+          "Give a task a due time and get a Windows notification at the time, or 15 minutes, an hour or a day before.",
+          "Closing the window keeps Loom next to the clock, so reminders still come (Open, New task and Quit from there). You can turn this off in Settings ▸ Startup.",
+          "More ways to repeat: the 2nd Monday or last Friday of the month, the next one counted from when you finish it, and an end date.",
+        ],
+      },
+      {
+        icon: "💪",
+        title: "Health",
+        items: [
+          "Metric or Imperial (Settings ▸ Units): kg or lb, cm or feet and inches, also for measurements.",
+          "Type your own calorie and macro targets, and add your birth date so your age keeps up by itself.",
+          "Log when you went to bed and woke up; today's meals are grouped into breakfast, lunch, dinner and snacks.",
+          "Fasting shows which stage you're in and tells you when you reach your goal.",
+        ],
+      },
+      {
+        icon: "📅",
+        title: "Habits, birthdays and diary",
+        items: [
+          "Each habit has statistics: done % over a week, a month and a year, its longest streak, its best weekday and a month calendar.",
+          "Import birthdays from your contacts (.vcf) or a calendar (.ics), with a notification on the day and the day before.",
+          "Record voice notes in a diary entry, give photos captions, and show photos side by side.",
+        ],
+      },
+      {
+        icon: "🗂️",
+        title: "Spaces",
+        items: [
+          "Find and replace in a space (Ctrl+F), with one Undo.",
+          "Drop files from Explorer onto a space: pictures, video, audio or any file.",
+          "Export a space as a Markdown file or a PDF, or print it.",
+          "Spaces linked from another one are listed under it, with the way back at the top and Move to… to change where they belong.",
+          "Database formulas can use round, min, max, sum, avg, abs, if, len and days between dates.",
+          "The Pomodoro timer can go on to the next session by itself and counts your focus sessions.",
+        ],
+      },
+      {
+        icon: "🔒",
+        title: "Your data",
+        items: [
+          "Many fixes so nothing is lost: edits are saved when you close, imports and erases keep a safety copy you can restore, and numbers are read the same everywhere.",
+          "Private diary entries and spaces can be encrypted with your password (Settings ▸ Privacy). Read the warning first: a forgotten password can't be recovered, and the phone can't open them.",
+        ],
+      },
+      {
+        icon: "⚡",
+        title: "Faster and smoother",
+        items: [
+          "Big spaces, long lists and search are much quicker, and Loom uses less memory while it's in the background.",
+          "Loom opens without a flash of black and white, and Settings opens straight away.",
+          "A first-run guide and a Getting started checklist on Home.",
+        ],
+      },
+      {
+        icon: "📱",
+        title: "With the phone",
+        items: [
+          "Most of the new things live on this computer for now. Encrypted items, new formula functions and extra repeat rules aren't understood by the phone yet.",
+        ],
+      },
+    ],
+  },
+  {
     version: "0.5.4",
     date: "2026-12-26",
     summary: "One icon picker everywhere, a lighter festive look, and these notes.",

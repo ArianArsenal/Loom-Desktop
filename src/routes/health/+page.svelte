@@ -16,7 +16,8 @@
   import CustomizeCards from "$lib/ui/CustomizeCards.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Masonry from "$lib/ui/Masonry.svelte";
-  import PinnedCard from "$lib/spaces/PinnedCard.svelte";
+  // The card embeds the Spaces editor: loaded only when a card is pinned
+  const loadPinnedCard = () => import("$lib/spaces/PinnedCard.svelte");
   import { pinned } from "$lib/spaces/pinned.svelte";
 
   health.track();
@@ -35,7 +36,8 @@
   {#if cards.length === 0}
     <p class="muted">All cards are hidden. Use Customize Health (top right) to show them again.</p>
   {/if}
-  <Masonry items={cards} key={(id) => id} fill>
+  <!-- Two columns down to a 1024 px window; in one column the long Trends card comes last -->
+  <Masonry items={cards} key={(id) => id} fill minWidth={330} lastWhenSingle={["trends"]}>
     {#snippet item(id)}
       {#if id === "workout"}<WorkoutsCard />
       {:else if id === "bio"}<BodyCard />
@@ -47,7 +49,7 @@
       {:else if id === "trends"}<TrendsCard />
       {:else if id === "measurements"}<MeasurementsCard />
       {:else if id === "fasting"}<FastingCard />
-      {:else if pinned.byId(id)}<PinnedCard pin={pinned.byId(id)!} />
+      {:else if pinned.byId(id)}{#await loadPinnedCard() then m}<m.default pin={pinned.byId(id)!} />{/await}
       {/if}
     {/snippet}
   </Masonry>

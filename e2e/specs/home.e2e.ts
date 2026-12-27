@@ -310,8 +310,8 @@ describe("Home", () => {
 
     it("shows totals against the targets", async () => {
       const c = card("Nutrition Log");
-      await expect(c.$("b")).toHaveText("900 / 2000 kcal");
-      await expect(c).toHaveText(expect.stringContaining("1100 kcal left"));
+      await expect(c.$("b")).toHaveText("900 / 2,000 kcal");
+      await expect(c).toHaveText(expect.stringContaining("1,100 kcal left"));
       await expect(c).toHaveText(expect.stringContaining("50g / 150g"));
     });
 
@@ -329,7 +329,7 @@ describe("Home", () => {
       await servings.setValue("1,5");
       await expect(d.$(".preview")).toHaveText(expect.stringContaining("450 kcal"));
       await btn(d, "Log Food").click();
-      await expect(card("Nutrition Log").$("b")).toHaveText("1350 / 2000 kcal");
+      await expect(card("Nutrition Log").$("b")).toHaveText("1,350 / 2,000 kcal");
       expect((await record()).protein).toBe(95);
     });
 
@@ -378,7 +378,7 @@ describe("Home", () => {
       await d.$('input[placeholder="Meal name (optional)"]').setValue("Big dinner");
       await btn(d, "Add Macros").click();
       // 1350 + 800 = 2150 > 2000: shown as over the target
-      await expect(card("Nutrition Log").$("b")).toHaveText("2150 / 2000 kcal");
+      await expect(card("Nutrition Log").$("b")).toHaveText("2,150 / 2,000 kcal");
       await expect(card("Nutrition Log")).toHaveText(expect.stringContaining("150 kcal over"));
     });
 
@@ -487,7 +487,7 @@ describe("Home", () => {
       await btn(d, "Add").click();
       await d.$(`.//div[contains(@class,"sub")][.//span[normalize-space()="CV"]]//button`).click();
       await d.$(`.//label[contains(@class,"repeat")]//input`).click();
-      await d.$("select.field:not(#section)").selectByAttribute("value", "WEEKS");
+      await d.$('select[aria-label="Repeat unit"]').selectByAttribute("value", "WEEKS");
       await btn(d, "Mon").click();
       await btn(d, "Wed").click();
       await btn(d, "Save").click();
@@ -569,6 +569,8 @@ describe("Home", () => {
       await expect(row).toHaveElementClass("done");
       await row.$("button.status").click();
       await expect(row.$("button.status")).toHaveText("TO DO");
+      // Subtasks are folded until their count is clicked
+      await taskRow("Due today task").$("button.subs-count").click();
       const sub = c().$(`.//div[contains(@class,"subs")]//label[.//span[normalize-space()="First step"]]//input`);
       await sub.click();
       await browser.waitUntil(async () => JSON.parse((await rows("tasks", { eq: { id: 2 } }))[0].subtasksJson)[0].isCompleted === true);

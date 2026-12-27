@@ -1,6 +1,12 @@
 <script lang="ts">
+  import { fromWeight, imperial, showHeight, showWeight, toWeight, weightUnit } from "$lib/units";
   // Settings, in one column: profile, appearance, date & time, startup, backup (by hand and weekly),
   // about, and erasing everything. Security, reminders and Health Connect stay on the phone.
+  import { number } from "$lib/numbers";
+  import { ageFrom } from "$lib/data/body";
+  import { isTestApp } from "$lib/flavor";
+  import { page } from "$app/state";
+  import { goto } from "$app/navigation";
   import { getVersion } from "@tauri-apps/api/app";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
@@ -8,11 +14,11 @@
   import { onDestroy } from "svelte";
   import { backupApi } from "$lib/api";
   import { bio, saveBio } from "$lib/data/body";
-  import { dateIdOf, isJalali } from "$lib/dates.svelte";
+  import { dateIdOf, isJalali, weekStartKey } from "$lib/dates.svelte";
   import { autostart, refreshAll } from "$lib/launch";
   import { isMac } from "$lib/platform";
   import { laptop, prefs } from "$lib/prefs.svelte";
-  import { ACCENTS, accentHex } from "$lib/theme";
+  import { ACCENTS, accentHex, argbOf, isDarkTheme } from "$lib/theme";
   import Card from "$lib/ui/Card.svelte";
   import Dialog from "$lib/ui/Dialog.svelte";
   import ImportDialog from "$lib/ui/ImportDialog.svelte";
@@ -27,32 +33,43 @@
   const fmtKg = (w: number) => (Number.isInteger(w) ? String(w) : w.toFixed(1));
   let profileOpen = $state(false);
   let p = $state({ name: "", age: "", height: "", weight: "" });
+  // Typed in the chosen units, kept in cm and kg
+  const kgOf = (t: string) => ((v) => (v === null ? null : fromWeight(v)))(num(t));
+  const cmOf = (t: string) => ((v) => (v === null ? null : imperial() ? v * 2.54 : v))(num(t));
+  let birth = $state("");
   function openProfile() {
     const b = bio();
-    p = { name, age: hasBio ? String(b.age) : "", height: hasBio ? String(b.height) : "", weight: hasBio ? fmtKg(b.weight) : "" };
+    p = { name, age: hasBio ? String(b.age) : "", height: hasBio ? String(b.height) : "", weight: hasBio ? fmtKg(Math.round(toWeight(b.weight) * 10) / 10) : "" };
+    if (hasBio && imperial()) p.height = String(Math.round(b.height / 2.54));
+    birth = laptop.str("birth_date");
     profileOpen = true;
   }
-  const num = (t: string) => {
-    const v = Number(t.trim().replace(",", "."));
-    return t.trim() && Number.isFinite(v) ? v : null;
-  };
+  const num = (t: string) => number(t);
   /** The phone's ProfileInput ranges, with a message per field. */
   const errors = $derived({
     age: ((v) => (v === null || v < 10 || v > 100 ? "Enter an age from 10 to 100" : null))(num(p.age)),
-    height: ((v) => (v === null || v < 100 || v > 250 ? "Enter a height from 100 to 250 cm" : null))(num(p.height)),
-    weight: ((v) => (v === null || v < 30 || v > 300 ? "Enter a weight from 30 to 300 kg" : null))(num(p.weight)),
+    height: ((v) => (v === null || v < 100 || v > 250 ? (imperial() ? "Enter a height from 40 to 98 inches" : "Enter a height from 100 to 250 cm") : null))(cmOf(p.height)),
+    weight: ((v) => (v === null || v < 30 || v > 300 ? `Enter a weight from ${showWeight(30)} to ${showWeight(300)}` : null))(kgOf(p.weight)),
   });
-  const profileOk = $derived(!!p.name.trim() && !errors.age && !errors.height && !errors.weight);
+  // Just a name is fine; age, height and weight go together (they set the targets) once one is typed
+  const bodyEmpty = $derived(!p.age.trim() && !p.height.trim() && !p.weight.trim());
+  const profileOk = $derived(!!p.name.trim() && (bodyEmpty || (!errors.age && !errors.height && !errors.weight)));
   async function saveProfile() {
     if (!profileOk) return;
     await prefs.set("user_name", "string", p.name.trim());
-    const b = { ...bio(), age: Math.round(num(p.age)!), height: Math.round(num(p.height)!), weight: Math.round(num(p.weight)! * 10) / 10 };
-    await saveBio(b, prefs.int("bio_phase_weeks", 12), prefs.bool("bio_calorie_cycling"));
+    // A birth date keeps the age right every year (laptop only; the phone gets the age)
+    await laptop.set("birth_date", "string", birth || null);
+    if (birth && ageFrom(birth) !== null) p.age = String(ageFrom(birth));
     profileOpen = false;
     snackbar.show("Profile saved");
+    if (bodyEmpty) return;
+    const b = { ...bio(), age: Math.round(num(p.age)!), height: Math.round(cmOf(p.height)!), weight: Math.round(kgOf(p.weight)! * 10) / 10 };
+    await saveBio(b, prefs.int("bio_phase_weeks", 12), prefs.bool("bio_calorie_cycling"));
   }
 
   // ---- Appearance
+  const accentsOff = $derived(laptop.bool("festive") && !laptop.bool("festive_keep_accent"));
+  const custom = $derived(!ACCENTS.some(([a]) => a === prefs.int("accent_color", 0)));
   const themes = ["System", "Light", "Dark"];
 
   // ---- Date & time
@@ -69,6 +86,18 @@
   // Mac: the loom command goes into /usr/local/bin (macOS asks for the password)
   let cliReady = $state(false);
   if (isMac) invoke<boolean>("cli_installed").then((v) => (cliReady = v));
+  // Windows: does `loom` work in a new terminal? (repair puts Loom's folder back on PATH)
+  let cli = $state<{ exists: boolean; inPath: boolean; testApp: boolean } | null>(null);
+  if (!isMac) invoke<typeof cli>("cli_status").then((v) => (cli = v));
+  async function repairCli() {
+    try {
+      await invoke("cli_repair");
+      cli = await invoke<typeof cli>("cli_status");
+      snackbar.show("Done: open a new terminal and type loom help");
+    } catch (e) {
+      snackbar.show(String(e));
+    }
+  }
   async function installCli() {
     try {
       await invoke("install_cli");
@@ -109,11 +138,32 @@
     if (typeof path !== "string") return;
     importPath = path;
   }
+  // From the first-run dialog: /settings?import=1 opens the file picker straight away
+  $effect(() => {
+    if (page.url.searchParams.get("import") === "1") {
+      goto("/settings", { replaceState: true });
+      chooseImport();
+    }
+  });
   // The tests hand a file to the import dialog through this (the file picker is a native window)
   (window as any).__loomImportFile = (p: string) => (importPath = p);
   async function importDone(message: string) {
     await refreshAll();
     snackbar.show(message);
+  }
+
+  // ---- Safety copies (written before an import, an erase or the first sync): restore one
+  interface SafetyCopy {
+    path: string;
+    kind: string;
+    millis: number;
+  }
+  let copiesOpen = $state(false);
+  let copies = $state<SafetyCopy[]>([]);
+  const KINDS: Record<string, string> = { "pre-import": "Before an import", "pre-erase": "Before Erase all", "pre-sync": "Before the first phone sync" };
+  async function openCopies() {
+    copies = await invoke<SafetyCopy[]>("safety_copies");
+    copiesOpen = true;
   }
 
   // ---- Weekly automatic backup (laptop-only settings)
@@ -170,9 +220,18 @@
     eraseOpen = false;
     busy = true;
     try {
-      const where = await invoke<string>("erase_all");
+      await invoke<string>("erase_all");
+      // The password, weekly backup and other laptop settings went too
+      await laptop.load();
       await refreshAll();
-      snackbar.show(`Everything was erased. A safety copy is in ${where}`);
+      // Undo puts the data back from the safety copy just written
+      const [copy] = await invoke<SafetyCopy[]>("safety_copies");
+      snackbar.undo("Everything was erased", async () => {
+        if (!copy) return;
+        await backupApi.importFrom(copy.path);
+        await refreshAll();
+        snackbar.show("Your data is back");
+      });
     } catch (e) {
       snackbar.show(String(e));
     } finally {
@@ -186,11 +245,11 @@
 
   <Card title="Profile">
     <button class="profile" onclick={openProfile} aria-label="Edit profile">
-      <span class="avatar" aria-hidden="true">{(name.trim()[0] ?? "?").toUpperCase()}</span>
+      <span class="avatar" aria-hidden="true">{([...name.trim()][0] ?? "?").toUpperCase()}</span>
       <span class="spacer">
         <b>{name.trim() || "Add your name"}</b>
         <span class="small muted block">
-          {hasBio ? `${prefs.int("bio_age")} yrs  •  ${prefs.int("bio_height")} cm  •  ${fmtKg(prefs.int("bio_weight"))} kg` : "Click to set your age, height and weight"}
+          {hasBio ? `${prefs.int("bio_age")} yrs  •  ${showHeight(prefs.int("bio_height"))}  •  ${showWeight(prefs.int("bio_weight"))}` : "Click to set your age, height and weight"}
         </span>
       </span>
       <span class="chev" aria-hidden="true">›</span>
@@ -207,9 +266,10 @@
           onclick={() => prefs.set("app_theme", "string", t)}>{t}</button>
       {/each}
     </div>
-    <label class="switch-row">
-      <span>Pure black in dark mode</span>
-      <input type="checkbox" checked={prefs.bool("amoled_black")} onchange={(e) => prefs.set("amoled_black", "bool", e.currentTarget.checked)} />
+    <!-- Pure black only does something in the dark theme, and the festive look uses its own colours -->
+    <label class={["switch-row", { off: !isDarkTheme() || laptop.bool("festive") }]}>
+      <span>Pure black in dark mode{#if !isDarkTheme()}<span class="muted small sub">Only in the dark theme</span>{:else if laptop.bool("festive")}<span class="muted small sub">Not while the festive look is on</span>{/if}</span>
+      <input type="checkbox" checked={prefs.bool("amoled_black")} disabled={!isDarkTheme() || laptop.bool("festive")} onchange={(e) => prefs.set("amoled_black", "bool", e.currentTarget.checked)} />
     </label>
     <label class="switch-row">
       <span>Festive (Christmas)<span class="muted small sub">Red, green and gold, twinkling lights, and a cozy corner on Home</span></span>
@@ -221,17 +281,49 @@
         <input type="checkbox" aria-label="Falling snow" checked={laptop.bool("festive_snow", true)} onchange={(e) => laptop.set("festive_snow", "bool", e.currentTarget.checked)} />
       </label>
     {/if}
-    <p class="muted small">Accent colour</p>
-    <div class="swatches">
+    {#if laptop.bool("festive")}
+      <label class="switch-row">
+        <span>Festive with my accent<span class="muted small sub">Keep your accent colour instead of the festive red</span></span>
+        <input type="checkbox" aria-label="Festive with my accent" checked={laptop.bool("festive_keep_accent")} onchange={(e) => laptop.set("festive_keep_accent", "bool", e.currentTarget.checked)} />
+      </label>
+    {/if}
+    <p class="muted small">Accent colour{#if accentsOff} · the festive look uses its own red and green until it's off{/if}</p>
+    <div class={["swatches", { off: accentsOff }]} role="radiogroup" aria-label="Accent colour">
       {#each ACCENTS as [argb, label]}
+        {@const on = prefs.int("accent_color", 0) === argb || (argb === 0 && accentHex(prefs.int("accent_color", 0)) === "#6B8E76")}
         <button
           style:background={accentHex(argb)}
-          class={{ swatch: true, selected: prefs.int("accent_color", 0) === argb || (argb === 0 && accentHex(prefs.int("accent_color", 0)) === "#6B8E76") }}
+          class={{ swatch: true, selected: on }}
+          role="radio"
+          aria-checked={on}
           aria-label={label}
           title={label}
+          disabled={accentsOff}
           onclick={() => prefs.set("accent_color", "int", argb)}></button>
       {/each}
+      <!-- Any colour (kept readable automatically) -->
+      <label class={["swatch", "custom", { selected: custom }]} title="Any colour" style:background={custom ? accentHex(prefs.int("accent_color", 0)) : undefined}>
+        <input type="color" aria-label="Any accent colour" disabled={accentsOff} value={accentHex(prefs.int("accent_color", 0)).toLowerCase()} onchange={(e) => prefs.set("accent_color", "int", argbOf(e.currentTarget.value))} />
+        {#if !custom}<span aria-hidden="true">＋</span>{/if}
+      </label>
     </div>
+    <p class="muted small">Text size</p>
+    <div class="segmented" role="radiogroup" aria-label="Text size">
+      {#each [[90, "Smaller"], [100, "Normal"], [115, "Larger"], [130, "Largest"]] as [pct, label]}
+        <button role="radio" aria-checked={laptop.int("text_size_percent", 100) === pct} class={{ selected: laptop.int("text_size_percent", 100) === pct }}
+          onclick={() => laptop.set("text_size_percent", "int", pct as number)}>{label}</button>
+      {/each}
+    </div>
+    <p class="muted small">Ctrl + and Ctrl − zoom everything in or out (Ctrl 0 goes back); Ctrl 1–6 open Home, Health, Calendar, Diary, Spaces and Settings.</p>
+  </Card>
+
+  <Card title="Units">
+    <div class="chips" role="radiogroup" aria-label="Units">
+      {#each [["metric", "Metric (kg, cm)"], ["imperial", "Imperial (lb, ft and in)"]] as [v, label]}
+        <button type="button" role="radio" aria-checked={laptop.str("units", "metric") === v} class={["chip", { selected: laptop.str("units", "metric") === v }]} onclick={() => laptop.set("units", "string", v)}>{label}</button>
+      {/each}
+    </div>
+    <p class="muted small">Only changes what's shown and typed on this computer; everything is kept in kg and cm, as on the phone.</p>
   </Card>
 
   <Card title="Date & time">
@@ -242,7 +334,7 @@
     <p class="label">Week starts on</p>
     <div class="chips" role="radiogroup" aria-label="Week starts on">
       {#each WEEK_STARTS as [key, label]}
-        <button role="radio" aria-checked={prefs.str("week_start", "MONDAY") === key} class={["chip", { selected: prefs.str("week_start", "MONDAY") === key }]} onclick={() => prefs.set("week_start", "string", key)}>{label}</button>
+        <button role="radio" aria-checked={weekStartKey() === key} class={["chip", { selected: weekStartKey() === key }]} onclick={() => prefs.set("week_start", "string", key)}>{label}</button>
       {/each}
     </div>
     <label class="switch-row top">
@@ -273,9 +365,31 @@
         Start with Windows
         <span class="muted small sub">{installed ? "Opens Loom minimised on the taskbar when you sign in" : "Available in the installed app"}</span>
       </span>
-      <input type="checkbox" id="autostart" disabled={startWithWindows === null || !installed} checked={!!startWithWindows} onchange={(e) => toggleAutostart(e.currentTarget.checked)} />
+      <input type="checkbox" id="autostart" disabled={startWithWindows === null || !installed || isTestApp} checked={!!startWithWindows} onchange={(e) => toggleAutostart(e.currentTarget.checked)} />
     </label>
-    <p class="muted small">Tip: type <code>loom</code> in any terminal to open Loom, or <code>loom help</code> to see what else it can do.</p>
+    <label class="switch-row">
+      <span>Keep running in the tray<span class="muted small sub">Closing the window hides Loom next to the clock, so reminders still come; Quit from its tray menu</span></span>
+      <input type="checkbox" aria-label="Keep running in the tray" checked={laptop.bool("close_to_tray", true)} onchange={(e) => laptop.set("close_to_tray", "bool", e.currentTarget.checked)} />
+    </label>
+    <label class="switch-row">
+      <span>Start in the tray<span class="muted small sub">When Loom starts with Windows, wait in the tray instead of the taskbar</span></span>
+      <input type="checkbox" aria-label="Start in the tray" checked={laptop.bool("start_in_tray")} onchange={(e) => laptop.set("start_in_tray", "bool", e.currentTarget.checked)} />
+    </label>
+    <div class="switch-row">
+      <span>
+        The loom command
+        <span class="muted small sub">
+          {#if !cli}Checking…
+          {:else if cli.testApp}The test app leaves PATH alone: <code>loom</code> in a terminal is your real Loom's
+          {:else if !installed}Available in the installed app
+          {:else if cli.exists && cli.inPath}Ready: type <code>loom</code> in a new terminal, or <code>loom help</code>
+          {:else}Not found in new terminals: repair adds Loom's folder to your PATH{/if}
+        </span>
+      </span>
+      {#if cli && !cli.testApp && installed}
+        <button class="btn tonal" disabled={busy} onclick={repairCli}>{cli.exists && cli.inPath ? "Repair" : "Add to PATH"}</button>
+      {/if}
+    </div>
   </Card>
   {/if}
 
@@ -291,6 +405,7 @@
     <div class="row actions">
       <button class="btn" disabled={busy} onclick={exportBackup}>Export data</button>
       <button class="btn tonal" disabled={busy} onclick={chooseImport}>Import data</button>
+      <button class="btn text" disabled={busy} onclick={openCopies}>Restore a safety copy…</button>
     </div>
     <hr />
     <label class="switch-row">
@@ -334,19 +449,37 @@
   <label class="field-label" for="pf-name">Your name</label>
   <input id="pf-name" class="field" bind:value={p.name} dir="auto" />
   {#if !p.name.trim()}<p class="error-text">Enter your name</p>{/if}
-  {#each [["age", "Age", ""], ["height", "Height (cm)", ""], ["weight", "Weight (kg)", ""]] as [k, label]}
+  <label class="field-label" for="pf-birth">Birth date (optional: keeps your age right every year)</label>
+  <input id="pf-birth" class="field" type="date" bind:value={birth} max={dateIdOf(new Date())} onchange={() => { const a = ageFrom(birth); if (a !== null) p.age = String(a); }} />
+  {#each [["age", "Age", ""], ["height", imperial() ? "Height (inches)" : "Height (cm)", ""], ["weight", `Weight (${weightUnit()})`, ""]] as [k, label]}
     {@const key = k as "age" | "height" | "weight"}
     <label class="field-label" for="pf-{k}">{label}</label>
     <input id="pf-{k}" class="field" inputmode="decimal" bind:value={p[key]} />
-    {#if p[key].trim() && errors[key]}<p class="error-text">{errors[key]}</p>{/if}
+    {#if (p[key].trim() || !bodyEmpty) && errors[key]}<p class="error-text">{errors[key]}</p>
+    {:else if key !== "weight" && num(p[key]) !== null && num(p[key])! % 1 !== 0}<p class="small muted">Saved as {Math.round(num(p[key])!)}{key === "height" ? " cm" : ""} (whole numbers, as on the phone)</p>{/if}
   {/each}
-  <p class="small muted">Your targets in Body & Goals are worked out again from these.</p>
+  <p class="small muted">Age, height and weight are optional; with all three, Body & Goals works out your targets from them.</p>
 </Dialog>
 
 <ImportDialog bind:path={importPath} ondone={importDone} />
 
+<Dialog bind:open={copiesOpen} title="Restore a safety copy" confirmText={null} dismissText="Close">
+  <p class="small muted">Loom saves your data before anything replaces it. Pick one to import it (you choose what to keep).</p>
+  {#each copies as c (c.path)}
+    <button type="button" class="copy-row" onclick={() => { copiesOpen = false; importPath = c.path; }}>
+      <b>{new Date(c.millis).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</b>
+      <span class="small muted">{KINDS[c.kind] ?? c.kind}</span>
+    </button>
+  {:else}
+    <p class="muted">No safety copies yet.</p>
+  {/each}
+</Dialog>
+
 <Dialog bind:open={eraseOpen} title="Erase everything?" confirmText="Erase everything" destructive confirmEnabled={eraseText.trim() === "ERASE"} onconfirm={eraseAll}>
-  <p>Every task, log, journal entry, space, photo and setting on this computer is deleted. A safety copy is saved first, so it can be imported back.</p>
+  <p>
+    Every task, log, journal entry, space, photo and setting on this computer is deleted, including the app password, weekly
+    backups and the paired phone. Only the theme and the sidebar stay. A safety copy is saved first, so it can be imported back.
+  </p>
   <label class="field-label" for="erase-confirm">Type ERASE to confirm</label>
   <input id="erase-confirm" class="field" bind:value={eraseText} autocomplete="off" />
 </Dialog>
@@ -452,6 +585,40 @@
     border-radius: 6px;
     background: var(--surface-container-highest);
     font-family: var(--mono);
+  }
+  .off {
+    opacity: 0.5;
+  }
+  .copy-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+    color: var(--on-surface);
+    text-align: start;
+  }
+  .copy-row:hover {
+    background: color-mix(in srgb, var(--on-surface) 10%, transparent);
+  }
+  .swatch.custom {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: conic-gradient(#e57373, #ffd54f, #81c784, #64b5f6, #ba68c8, #e57373);
+    color: #fff;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .swatch.custom input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
   }
   .swatches {
     display: flex;

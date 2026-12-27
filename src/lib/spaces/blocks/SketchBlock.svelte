@@ -141,7 +141,7 @@
 <style>
   .sketch {
     margin: 6px 0;
-    max-width: 440px;
+    max-width: 640px;
   }
   .tools {
     display: flex;

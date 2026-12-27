@@ -144,14 +144,26 @@ describe("Diary", () => {
   it("pins, favourites and marks private", async () => {
     await editor().$('button[aria-label="Pin"]').click();
     await editor().$('button[aria-label="Favourite"]').click();
+    // Without an app password, private would protect nothing: it asks for one first
+    await editor().$('button[aria-label="Make private"]').click();
+    const ask = $("dialog[open]");
+    await expect(ask).toHaveText(expect.stringContaining("Set a password first"));
+    await browser.execute(() => document.querySelectorAll("dialog[open]").forEach((d) => (d as HTMLDialogElement).close()));
+    await browser.pause(700);
+    expect((await todays()).isPrivate).toBe(false);
+    await browser.execute(() => (window as any).__loomLock.setPassword("1234"));
     await editor().$('button[aria-label="Make private"]').click();
     await browser.waitUntil(async () => (await todays()).isPrivate === true);
     const n = await todays();
     expect([n.isPinned, n.isFavorite]).toEqual([true, true]);
     await expect(listing().$$("p.group")[0]).toHaveText("Pinned");
     await expect(entryRows()[0]).toHaveText(expect.stringContaining("Private entry"));
+    // A private entry's mood, favourite and tag don't show in the list
+    await expect(entryRows()[0].$("span.heart")).not.toBeExisting();
+    await expect(entryRows()[0].$("span.chip-tag")).not.toBeExisting();
     await editor().$('button[aria-label="Make not private"]').click();
     await editor().$('button[aria-label="Unpin"]').click();
+    await browser.execute(() => (window as any).__loomLock.removePassword());
   });
 
   it("searches, and filters by tag", async () => {

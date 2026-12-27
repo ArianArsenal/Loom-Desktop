@@ -1,12 +1,15 @@
 <script lang="ts">
   // Settings ▸ Sync: the paired phone, the last sync, Sync now and Unpair.
+  import { page } from "$app/state";
   import Card from "../ui/Card.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
   import SyncDialog from "./SyncDialog.svelte";
   import { sync } from "./sync.svelte";
+  import { isTestApp } from "../flavor";
 
-  let open = $state(false);
+  // /settings?pair=1 (from the first-run dialog) opens the Sync window straight away
+  let open = $state(page.url.searchParams.get("pair") === "1");
   let askUnpair = $state(false);
   $effect(() => {
     sync.refresh();
@@ -38,8 +41,9 @@
     {#if phone}
       <p class="small" data-testid="sync-paired">Paired with <b>{phone}</b>{#if last} · last synced {ago(last)}{/if}</p>
     {/if}
+    {#if isTestApp}<p class="small error-text">Sync is off in Loom Test Features, so test data never reaches your phone.</p>{/if}
     <div class="row actions">
-      <button class="btn" onclick={() => (open = true)}>{phone ? "Sync now" : "Pair your phone"}</button>
+      <button class="btn" disabled={isTestApp} onclick={() => (open = true)}>{phone ? "Sync now" : "Pair your phone"}</button>
       {#if phone}
         <span class="spacer"></span>
         <button class="btn text danger" onclick={() => (askUnpair = true)}>Unpair</button>

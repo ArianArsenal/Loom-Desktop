@@ -1,5 +1,6 @@
 <script lang="ts">
   // Log Meal: search the pantry (favourites and recent foods when empty) or enter macros by hand.
+  import { number } from "../numbers";
   import { addToPantry, fmtNum, isPersianFood, logFood, logManual, quickFoods, searchFoods, toggleFavorite, variantsOf, type FoodItem, type FoodLang } from "../data/food";
   import { laptop, prefs } from "../prefs.svelte";
   import Dialog from "../ui/Dialog.svelte";
@@ -18,11 +19,8 @@
   let pantryOpen = $state(false);
   let pantry = $state({ name: "", servingUnit: "", calories: "", protein: "", carbs: "", fats: "" });
 
-  /** Decimal input: comma or dot, never negative */
-  const num = (s: string) => {
-    const n = parseFloat(String(s).replace(",", ".").trim());
-    return Number.isFinite(n) && n >= 0 ? n : NaN;
-  };
+  /** Decimal input (comma or dot, "1,000", Persian digits), never negative; NaN when it isn't a number */
+  const num = (s: string) => ((n) => (n !== null && n >= 0 ? n : NaN))(number(s));
 
   // English or Persian foods only, or both (remembered on this laptop)
   const lang = $derived(laptop.str("food_lang", "all") as FoodLang);
@@ -50,16 +48,24 @@
     variants = await variantsOf(f.name);
   }
 
-  const servings = $derived(num(servingsText));
+  // Limits for one entry, so a typo can't log 99,999,999 kcal or a million servings
+  const MAX_SERVINGS = 100, MAX_KCAL = 20_000, MAX_GRAMS = 2_000;
+  const servings = $derived(((v) => (v > MAX_SERVINGS ? NaN : v))(num(servingsText)));
+  const tooMuch = (cal: string, ...grams: string[]) => num(cal) > MAX_KCAL || grams.some((g) => num(g) > MAX_GRAMS);
   const favorites = $derived(new Set(prefs.json<string[]>("favorite_foods", [])));
   const m = $derived({
     calories: num(manual.calories) || 0, protein: num(manual.protein) || 0, carbs: num(manual.carbs) || 0, fats: num(manual.fats) || 0,
   });
   const manualOk = $derived(
     [manual.calories, manual.protein, manual.carbs, manual.fats].every((v) => !v.trim() || Number.isFinite(num(v))) &&
-      m.calories + m.protein + m.carbs + m.fats > 0,
+      m.calories + m.protein + m.carbs + m.fats > 0 &&
+      !tooMuch(manual.calories, manual.protein, manual.carbs, manual.fats),
   );
-  const pantryOk = $derived(pantry.name.trim() !== "" && Number.isFinite(num(pantry.calories)) && pantry.calories.trim() !== "");
+  const pantryOk = $derived(
+    pantry.name.trim() !== "" && Number.isFinite(num(pantry.calories)) && pantry.calories.trim() !== "" &&
+      [pantry.protein, pantry.carbs, pantry.fats].every((v) => !v.trim() || Number.isFinite(num(v))) &&
+      !tooMuch(pantry.calories, pantry.protein, pantry.carbs, pantry.fats),
+  );
 
   function reset() {
     tab = "search";
@@ -125,7 +131,7 @@
         {/if}
         <label class="field-label" for="servings">Servings</label>
         <input id="servings" class="field" inputmode="decimal" bind:value={servingsText} />
-        {#if !(servings > 0)}<p class="error-text">Enter a number above 0</p>{/if}
+        {#if !(servings > 0)}<p class="error-text">Enter a number above 0, up to {MAX_SERVINGS}</p>{/if}
         {#if servings > 0}
           <p class="preview">
             <b>{Math.round(picked.calories * servings)}</b> kcal · P {Math.round(picked.protein * servings)}g · C {Math.round(
@@ -141,7 +147,7 @@
           <button type="button" role="radio" aria-checked={lang === k} class={["chip", { selected: lang === k }]} onclick={() => laptop.set("food_lang", "string", k)}>{label}</button>
         {/each}
       </div>
-      <input class="field" placeholder="Search foods…" bind:value={query} autofocus dir="auto" />
+      <input class="field" placeholder="Search foods…" aria-label="Search foods" bind:value={query} autofocus dir="auto" />
       <div class="results">
         {#if !query.trim() && results.length}
           <p class="muted small">Favourites and recent</p>
@@ -172,6 +178,11 @@
       <input class="field" inputmode="decimal" placeholder="Carbs (g)" bind:value={manual.carbs} />
       <input class="field" inputmode="decimal" placeholder="Fats (g)" bind:value={manual.fats} />
     </div>
+    {#if [manual.calories, manual.protein, manual.carbs, manual.fats].some((v) => v.trim() && !Number.isFinite(num(v)))}
+      <p class="error-text">Use numbers like 450 or 12.5</p>
+    {:else if tooMuch(manual.calories, manual.protein, manual.carbs, manual.fats)}
+      <p class="error-text">One meal can be up to {MAX_KCAL.toLocaleString("en")} kcal and {MAX_GRAMS.toLocaleString("en")} g of each macro</p>
+    {/if}
   {/if}
 </Dialog>
 
@@ -184,6 +195,11 @@
     <input class="field" inputmode="decimal" placeholder="Carbs (g)" bind:value={pantry.carbs} />
     <input class="field" inputmode="decimal" placeholder="Fats (g)" bind:value={pantry.fats} />
   </div>
+  {#if [pantry.calories, pantry.protein, pantry.carbs, pantry.fats].some((v) => v.trim() && !Number.isFinite(num(v)))}
+    <p class="error-text">Use numbers like 450 or 12.5</p>
+  {:else if tooMuch(pantry.calories, pantry.protein, pantry.carbs, pantry.fats)}
+    <p class="error-text">One serving can be up to {MAX_KCAL.toLocaleString("en")} kcal and {MAX_GRAMS.toLocaleString("en")} g of each macro</p>
+  {/if}
 </Dialog>
 
 <style>

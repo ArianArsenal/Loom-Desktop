@@ -1,8 +1,40 @@
 // Body & Goals: the phone's target formula (UserPreferences.recalculateTargets) and profile actions.
 // Kotlin does this in 32-bit floats; Math.fround keeps every step the same so targets match exactly.
 import { clock } from "../dates.svelte";
-import { prefs } from "../prefs.svelte";
+import { laptop, prefs } from "../prefs.svelte";
 import { editRecord } from "./records";
+import { doneSets, type Exercise } from "./workouts";
+
+// ---- Today's targets, the same on every page (Body & Goals, Nutrition, Home, Calendar)
+
+/** The calorie target before a profile sets one (the phone's default) */
+export const DEFAULT_CALORIES = 2800;
+export interface Targets {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+}
+export const baseTargets = (): Targets => ({
+  calories: prefs.int("target_calories", DEFAULT_CALORIES), protein: prefs.int("target_protein", 140),
+  carbs: prefs.int("target_carbs", 350), fats: prefs.int("target_fats", 75),
+});
+/** A day with a finished set is a training day (planned rows don't count) */
+export const trainedOn = (exercises: Exercise[], dateId: string) => exercises.some((e) => e.dateId === dateId && doneSets(e).length > 0);
+/** Train or Rest: picked by hand on Body & Goals for that day, else from the workouts */
+export function cyclingDay(dateId: string, trained: boolean): "Train" | "Rest" {
+  const [day, tab] = laptop.str("calorie_cycling_day").split(":");
+  if (day === dateId && (tab === "Train" || tab === "Rest")) return tab;
+  return trained ? "Train" : "Rest";
+}
+export const setCyclingDay = (dateId: string, tab: "Train" | "Rest") => laptop.set("calorie_cycling_day", "string", `${dateId}:${tab}`);
+/** With calorie cycling on, 10 % of calories move between training and rest days, through carbs only. */
+export function targetsFor(dateId: string, trained: boolean): Targets {
+  const t = baseTargets();
+  if (!prefs.bool("bio_calorie_cycling")) return t;
+  const shift = Math.round(t.calories * 0.1) * (cyclingDay(dateId, trained) === "Train" ? 1 : -1);
+  return { ...t, calories: t.calories + shift, carbs: Math.max(0, t.carbs + Math.trunc(shift / 4)) };
+}
 
 export const ACTIVITIES = ["Sedentary", "Light", "Moderate", "Active", "Very Active"];
 export const GOALS = ["Lose Weight", "Maintain", "Build Muscle"];
@@ -72,7 +104,36 @@ export function bio(): Bio {
 }
 export const profileSet = () => prefs.values["bio_weight"] !== undefined;
 
+/** Age on a day from a birth date ("YYYY-MM-DD") */
+export function ageFrom(birth: string, today = new Date()): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birth);
+  if (!m) return null;
+  let age = today.getFullYear() - +m[1];
+  if (today.getMonth() + 1 < +m[2] || (today.getMonth() + 1 === +m[2] && today.getDate() < +m[3])) age--;
+  return age >= 0 && age < 130 ? age : null;
+}
+/** With a birth date saved (laptop only), the profile's age follows it, and so do the targets */
+export async function syncAge() {
+  const age = ageFrom(laptop.str("birth_date"));
+  if (age === null || !profileSet() || age === prefs.int("bio_age", -1)) return;
+  await prefs.set("bio_age", "int", age);
+  await saveTargets(bio());
+}
+
+/** Targets typed by hand (Body & Goals): weigh-ins and profile changes leave them alone */
+export const targetsByHand = () => laptop.bool("targets_manual");
+export async function setTargetsByHand(t: Targets | null) {
+  await laptop.set("targets_manual", "bool", !!t);
+  if (t) {
+    await prefs.set("target_calories", "int", Math.round(t.calories));
+    await prefs.set("target_protein", "int", Math.round(t.protein));
+    await prefs.set("target_carbs", "int", Math.round(t.carbs));
+    await prefs.set("target_fats", "int", Math.round(t.fats));
+  } else if (profileSet()) await saveTargets(bio());
+}
+
 async function saveTargets(b: Bio) {
+  if (targetsByHand()) return;
   const t = calcTargets(b);
   await prefs.set("target_calories", "int", t.calories);
   await prefs.set("target_protein", "int", t.protein);

@@ -1,0 +1,28 @@
+{
+  "identifier": "com.arian.loom.features",
+  "productName": "Loom Test Features",
+  "app": {
+    "windows": [
+      {
+        "title": "Loom Test Features",
+        "width": 1200,
+        "height": 740,
+        "minWidth": 420,
+        "minHeight": 480,
+        "center": true,
+        "maximized": true,
+        "visible": false
+      }
+    ]
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks-features.nsh",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

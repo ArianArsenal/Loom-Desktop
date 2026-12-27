@@ -12,10 +12,24 @@
     item,
     minWidth = 380,
     fill = false,
-  }: { items: T[]; key: (t: T) => string; item: Snippet<[T]>; minWidth?: number; fill?: boolean } = $props();
+    lastWhenSingle = [],
+  }: {
+    items: T[];
+    key: (t: T) => string;
+    item: Snippet<[T]>;
+    minWidth?: number;
+    fill?: boolean;
+    /** Keys moved to the end when everything is in one column (a long card shouldn't push the rest down) */
+    lastWhenSingle?: string[];
+  } = $props();
 
   let width = $state(0);
-  const n = $derived(Math.max(1, Math.floor((width + 16) / (minWidth + 16))));
+  // As many columns as fit, but at most 4: on a very wide screen a few cards spread over 5+ columns
+  // would each be stretched into a tall, mostly empty card
+  const n = $derived(Math.max(1, Math.min(Math.floor((width + 16) / (minWidth + 16)), 4)));
+  const ordered = $derived(
+    n === 1 && lastWhenSingle.length ? [...items.filter((i) => !lastWhenSingle.includes(key(i))), ...items.filter((i) => lastWhenSingle.includes(key(i)))] : items,
+  );
   /** Last measured height of each card (plain object: measuring must not trigger a re-layout) */
   const heights: Record<string, number> = {};
   /** Each card's cell, so a layout reads the heights as they are right then */
@@ -25,7 +39,7 @@
 
   $effect(() => {
     const cols = n;
-    const keys = items.map(key);
+    const keys = ordered.map(key);
     untrack(() => {
       const colHeights = Array(cols).fill(0);
       const next: Record<string, number> = {};
@@ -38,7 +52,7 @@
     });
   });
 
-  const columns = $derived(Array.from({ length: n }, (_, c) => items.filter((it) => (placement[key(it)] ?? 0) === c)));
+  const columns = $derived(Array.from({ length: n }, (_, c) => ordered.filter((it) => (placement[key(it)] ?? 0) === c)));
 
   /**
    * A card's natural height: where its content ends, not how far a stretched last card reaches, so
@@ -56,16 +70,24 @@
   function measure(k: string) {
     return (node: HTMLElement) => {
       let first = !(k in heights);
+      // Measured on the next frame: changing layout inside the observer's own callback makes the
+      // browser report a "ResizeObserver loop" error
+      let frame = 0;
       const ro = new ResizeObserver(() => {
-        heights[k] = naturalHeight(node);
-        if (first) {
-          first = false;
-          relayoutSoon();
-        }
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          if (!node.isConnected) return;
+          heights[k] = naturalHeight(node);
+          if (first) {
+            first = false;
+            relayoutSoon();
+          }
+        });
       });
       cells[k] = node;
       ro.observe(node);
       return () => {
+        cancelAnimationFrame(frame);
         ro.disconnect();
         if (cells[k] === node) delete cells[k];
       };
@@ -79,7 +101,7 @@
       pending = false;
       const colHeights = Array(n).fill(0);
       const next: Record<string, number> = {};
-      for (const it of items) {
+      for (const it of ordered) {
         const k = key(it);
         const c = colHeights.indexOf(Math.min(...colHeights));
         next[k] = c;

@@ -1,5 +1,6 @@
 // Workouts: sets, stats, PRs and medals (port of WorkoutSets.kt, TrendMath.kt ExerciseStats,
 // Achievements.kt and ExerciseCategory.kt) plus the actions the Workouts card and log dialog use.
+import { toWeight, weightUnit } from "../units";
 import { clock } from "../dates.svelte";
 import { db } from "../api";
 import { prefs } from "../prefs.svelte";
@@ -47,24 +48,9 @@ export interface ExerciseTemplate {
   category: string;
 }
 
-// ---- Numbers typed by the user ("1,5" = 1.5; Persian digits too)
-
-const latin = (t: string) => t.replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660));
-export function number(text: string): number | null {
-  const t = latin(String(text)).trim().replace(/٬/g, "").replace(/٫/g, ".").replace(/,/g, ".");
-  if (!/^[-+]?\d*\.?\d+$|^[-+]?\d+\.$/.test(t)) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
-/** Optional amount: blank is 0, otherwise a number >= 0. */
-export const amount = (text: string) => (String(text).trim() === "" ? 0 : ((n) => (n !== null && n >= 0 ? n : null))(number(text)));
-/** Required whole number in [min, max]. */
-export function whole(text: string, min = 1, max = Number.MAX_SAFE_INTEGER): number | null {
-  const t = latin(String(text)).trim();
-  if (!/^[-+]?\d+$/.test(t)) return null;
-  const n = parseInt(t, 10);
-  return n >= min && n <= max ? n : null;
-}
+// ---- Numbers typed by the user: see numbers.ts (shared by every page)
+export { number, amount, whole } from "../numbers";
+import { number } from "../numbers";
 
 export const fmtWeight = (v: number) => (v % 1 === 0 ? String(Math.trunc(v)) : String(Math.round(v * 100) / 100));
 const fmt1 = (v: number) => (v % 1 === 0 ? String(Math.trunc(v)) : v.toFixed(1));
@@ -120,8 +106,9 @@ export function setSummary(sets: SetLog[], timed: boolean): string {
   const reps = [...new Set(sets.map((s) => s.reps))].join("/");
   const weights = [...new Set(sets.map((s) => s.weight))];
   if (weights.length === 1 && weights[0] <= 0) return `${reps} reps`;
-  if (weights.length === 1) return `${reps} reps @ ${fmtWeight(weights[0])} kg`;
-  return `${reps} reps @ ${sets.map((s) => fmtWeight(s.weight)).join(", ")} kg`;
+  const w = (kg: number) => fmtWeight(Math.round(toWeight(kg) * 10) / 10);
+  if (weights.length === 1) return `${reps} reps @ ${w(weights[0])} ${weightUnit()}`;
+  return `${reps} reps @ ${sets.map((s) => w(s.weight)).join(", ")} ${weightUnit()}`;
 }
 
 // ---- Stats (finished sets only)
@@ -430,17 +417,35 @@ export const deletePreset = (p: WorkoutPreset) => remove("workout_presets", { id
 export const restorePreset = (p: WorkoutPreset) => save("workout_presets", p);
 
 /** Renames an exercise everywhere: the library, past logs (so history and records follow) and routines. */
-export async function renameTemplate(t: ExerciseTemplate, newName: string) {
+/** Another library exercise already called `name` (any letter case), if there is one. */
+export const nameClash = (all: ExerciseTemplate[], t: ExerciseTemplate, name: string) => all.find((x) => x.id !== t.id && sameName(x.name, name)) ?? null;
+
+/**
+ * Renames an exercise and its past logs and routines. When another exercise already has the name, `t`
+ * is merged into it: its logs and routines take that name and `t` leaves the library (the caller asks
+ * first). Returns how to undo it.
+ */
+export async function renameTemplate(t: ExerciseTemplate, newName: string): Promise<() => Promise<void>> {
   const clean = newName.trim();
-  if (!clean || clean === t.name) return;
-  await save("exercise_templates", { ...t, name: clean });
+  if (!clean || clean === t.name) return async () => {};
+  const into = nameClash(await list<ExerciseTemplate>("exercise_templates"), t, clean);
+  const target = into ? into.name : clean;
+  if (into) await remove("exercise_templates", { id: t.id });
+  else await save("exercise_templates", { ...t, name: clean });
   const logs = (await list<Exercise>("exercises")).filter((e) => sameName(e.exerciseName, t.name));
-  if (logs.length) await db.upsertMany("exercises", logs.map((e) => ({ ...e, exerciseName: clean })));
+  if (logs.length) await db.upsertMany("exercises", logs.map((e) => ({ ...e, exerciseName: target })));
   const presets = await list<WorkoutPreset>("workout_presets");
   const changed = presets.filter((p) => p.exercises.some((x) => sameName(x.name, t.name)));
   if (changed.length)
-    await db.upsertMany("workout_presets", changed.map((p) => ({ ...p, exercises: p.exercises.map((x) => (sameName(x.name, t.name) ? { ...x, name: clean } : x)) })));
-  versions.bump("exercises", "workout_presets");
+    await db.upsertMany("workout_presets", changed.map((p) => ({ ...p, exercises: p.exercises.map((x) => (sameName(x.name, t.name) ? { ...x, name: target } : x)) })));
+  versions.bump("exercises", "workout_presets", "exercise_templates");
+  // Undo: exactly these logs and routines get their old name back, and the exercise its library row
+  return async () => {
+    await save("exercise_templates", t);
+    if (logs.length) await db.upsertMany("exercises", logs);
+    if (changed.length) await db.upsertMany("workout_presets", changed);
+    versions.bump("exercises", "workout_presets", "exercise_templates");
+  };
 }
 export const setTemplateCategory = (t: ExerciseTemplate, category: string) => save("exercise_templates", { ...t, category });
 export const deleteTemplate = (t: ExerciseTemplate) => remove("exercise_templates", { id: t.id });

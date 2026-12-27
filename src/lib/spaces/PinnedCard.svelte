@@ -3,6 +3,7 @@
   // line), saved back into its space; locked cards are read-only. "Open in Spaces" goes to the space.
   import { goto } from "$app/navigation";
   import { untrack } from "svelte";
+  import { onFlush } from "../flush";
   import { loadBlocks, saveBlocks, saveSpace, update, type Block } from "../data/spaces";
   import Card from "../ui/Card.svelte";
   import { Editor } from "./editorState.svelte";
@@ -11,19 +12,35 @@
 
   let { pin }: { pin: Pinned } = $props();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let waiting: (() => Promise<void>) | null = null;
+  const saveWaiting = async () => {
+    clearTimeout(timer);
+    const run = waiting;
+    waiting = null;
+    await run?.();
+  };
   // One editor for the card's lines; its changes go back into the space's tree
   const editor = untrack(
     () =>
       new Editor(pin.card.children, (children) => {
         clearTimeout(timer);
         const snapshot = $state.snapshot(children) as Block[];
-        timer = setTimeout(async () => {
+        waiting = async () => {
           const blocks = await loadBlocks(pin.space.id);
           await saveBlocks(pin.space.id, update(blocks, pin.card.id, { children: snapshot }));
           await saveSpace({ ...pin.space, updatedAt: Date.now() });
-        }, 400);
+        };
+        timer = setTimeout(saveWaiting, 400);
       }),
   );
+  // Closing the window, an update, or leaving the page saves what's waiting
+  $effect(() => {
+    const unflush = onFlush(saveWaiting);
+    return () => {
+      unflush();
+      saveWaiting();
+    };
+  });
   editor.spaceId = untrack(() => pin.space.id);
   editor.openSpace = (sid) => goto(`/spaces?id=${sid}`);
   editor.openCanvas = (cid) => cid && goto(`/spaces?id=${pin.space.id}&canvas=${cid}`);

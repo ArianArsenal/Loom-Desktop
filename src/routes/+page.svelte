@@ -12,9 +12,11 @@
   import { homeOrder } from "$lib/home/cards";
   import { home } from "$lib/home/homeData.svelte";
   import Masonry from "$lib/ui/Masonry.svelte";
-  import PinnedCard from "$lib/spaces/PinnedCard.svelte";
+  // The card embeds the Spaces editor: loaded only when a card is pinned
+  const loadPinnedCard = () => import("$lib/spaces/PinnedCard.svelte");
   import { pinned } from "$lib/spaces/pinned.svelte";
   import HomeScene from "$lib/festive/HomeScene.svelte";
+  import GettingStarted from "$lib/home/GettingStarted.svelte";
   import { festiveOn } from "$lib/theme";
 
   home.track();
@@ -28,6 +30,7 @@
 <div class="home">
   <HomeHeader oncustomize={() => (customizing = true)} />
   {#if festiveOn()}<HomeScene />{/if}
+  <GettingStarted />
   {#if cards.length === 0}
     <p class="muted">All cards are hidden. Use Customize Home (top right) to show them again.</p>
   {/if}
@@ -39,7 +42,7 @@
       {:else if id === "Hydration"}<HydrationCard />
       {:else if id === "Skincare"}<SkincareCard />
       {:else if id === "Tasks"}<TasksCard />
-      {:else if pinned.byId(id)}<PinnedCard pin={pinned.byId(id)!} />
+      {:else if pinned.byId(id)}{#await loadPinnedCard() then m}<m.default pin={pinned.byId(id)!} />{/await}
       {/if}
     {/snippet}
   </Masonry>

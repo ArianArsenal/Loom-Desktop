@@ -17,6 +17,8 @@
   const heights = $derived(block.rowHeights.length === rows.length ? block.rowHeights : Array(rows.length).fill(48));
   // Phone sizes are in dp; a little larger here reads better on a laptop
   const SCALE = 1.25;
+  /** Row heights are the phone's; one line of text needs less room here */
+  const ROW_SCALE = 0.8;
 
   const setTable = (data: string[][], extra: Partial<Block> = {}, group = "") => ed.update(block.id, { tableData: data, ...extra }, group);
   function setCell(r: number, c: number, patch: Partial<ReturnType<typeof parseCell>>, group = "") {
@@ -75,7 +77,8 @@
     {/if}
   </div>
   <div class="scroll">
-    <div class="grid" role="table" aria-label="Table" style:grid-template-columns={widths.map((w) => `${Math.round(w * SCALE)}px`).join(" ")}>
+    <!-- Columns keep their set widths as a minimum and share any spare room, so a table fills the line -->
+    <div class="grid" role="table" aria-label="Table" style:grid-template-columns={widths.map((w) => `minmax(${Math.round(w * SCALE)}px, 1fr)`).join(" ")}>
       {#each rows as row, r}
         {#each row as raw, c}
           {@const v = parseCell(raw)}
@@ -83,7 +86,7 @@
             class={["cell", { head: block.isChecked && r === 0, gone: v.isDeleted }]}
             role="cell"
             tabindex="-1"
-            style:min-height="{Math.round(heights[r] * SCALE)}px"
+            style:min-height="{Math.round(heights[r] * ROW_SCALE)}px"
             style:background={v.colorHex || undefined}
             style:color={v.isDeleted ? undefined : textOn(v.colorHex)}
             data-own-menu
@@ -200,12 +203,15 @@
     width: 14px;
     color: var(--primary);
   }
+  /* A long table scrolls inside itself, so its header row stays in view */
   .scroll {
-    overflow-x: auto;
+    overflow: auto;
+    max-height: 70vh;
   }
   .grid {
     display: grid;
     width: max-content;
+    min-width: 100%;
     border-top: 1px solid color-mix(in srgb, var(--on-surface) 12%, transparent);
     border-left: 1px solid color-mix(in srgb, var(--on-surface) 12%, transparent);
   }
@@ -233,6 +239,12 @@
   }
   .head textarea {
     font-weight: 700;
+  }
+  .cell.head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-container);
   }
   .cell:focus-within {
     outline: 2px solid var(--primary);

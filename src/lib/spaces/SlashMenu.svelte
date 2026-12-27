@@ -2,7 +2,7 @@
   // The "/" menu: opens under a line that starts with "/", filters by what's typed after it, and turns
   // the line into the picked block (arrows + Enter, or click; Esc closes).
   import { untrack } from "svelte";
-  import { newBlock } from "../data/spaces";
+  import { newBlock, type Block } from "../data/spaces";
   import { LINE_TYPES, matching, type BlockChoice } from "./blockTypes";
   import BlockIcon from "./BlockIcon.svelte";
   import { useEditor } from "./editorState.svelte";
@@ -54,7 +54,9 @@
       return;
     }
     // Other blocks replace the line, with a fresh line after them to keep typing
-    const nb = newBlock(c.type, c.type === "CARD" ? { children: [newBlock("TEXT")] } : {});
+    // A new timeline starts at 8:00 (the night hours are still there, further left)
+    const extra: Partial<Block> = c.type === "CARD" ? { children: [newBlock("TEXT")] } : c.type === "TIMELINE" ? { secondaryContent: JSON.stringify({ startHour: 8, endHour: 24 }) } : {};
+    const nb = newBlock(c.type, extra);
     ed.update(id, () => nb);
     const after = newBlock("TEXT");
     ed.insertAfter(nb.id, after, c.type !== "CARD");

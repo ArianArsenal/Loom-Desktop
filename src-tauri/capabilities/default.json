@@ -15,7 +15,12 @@
     "core:window:allow-is-fullscreen",
     "core:window:allow-request-user-attention",
     "core:window:allow-start-dragging",
+    "core:window:allow-destroy",
     "updater:default",
-    "process:allow-restart"
+    "process:allow-restart",
+    "core:webview:allow-set-webview-zoom",
+    "core:window:allow-hide",
+    "core:window:allow-show",
+    "notification:default"
   ]
 }

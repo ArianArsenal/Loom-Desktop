@@ -73,7 +73,7 @@
   });
 
   const level = $derived(activity({ ...month, ...range }, records, health.exercises, tasks, journalDays));
-  const stats = $derived(overview(month, records, health.exercises, tasks));
+  const stats = $derived(overview(month, records, health.exercises, tasks, clock.today));
   const cakes = $derived(occurrencesBetween(birthdays, addDays(range.from, -7), addDays(range.to, 7)));
   const upcoming = $derived(sortedBirthdays(birthdays, clock.today).slice(0, 4));
   const birthdayToday = $derived(upcoming[0]?.daysLeft === 0);
@@ -96,6 +96,36 @@
     return homeDateLabel(id) + (n > 0 ? ", has logs" : "") + (people ? `, birthday: ${people.map((b) => b.name).join(", ")}` : "");
   };
 
+  /** Hover text for a day: what was logged (the shade's reasons) */
+  function dayTip(id: string): string {
+    const r = records.find((x) => x.dateId === id);
+    const parts: string[] = [];
+    const workouts = health.exercises.filter((e) => e.dateId === id && e.isCompleted).length;
+    if (workouts) parts.push(`${workouts} ${workouts === 1 ? "exercise" : "exercises"}`);
+    if (r?.calories) parts.push(`${r.calories.toLocaleString()} kcal`);
+    if (r?.waterIntakeMl) parts.push(`${(r.waterIntakeMl / 1000).toFixed(1)} L water`);
+    if (r?.sleepHours) parts.push(`${r.sleepHours.toFixed(1)} h sleep`);
+    if (journalDays.includes(id)) parts.push("journal");
+    return parts.length ? `${homeDateLabel(id)}: ${parts.join(" · ")}` : homeDateLabel(id);
+  }
+  // ← / → change the month (the week in week view), unless typing or a dialog is open
+  function onKey(e: KeyboardEvent) {
+    if (e.altKey || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]")) return;
+    if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (e.key === "ArrowLeft") (e.preventDefault(), prev());
+    else if (e.key === "ArrowRight") (e.preventDefault(), next());
+  }
+  /** What a day holds, shown in week view: tasks due, workouts, calories */
+  function weekItems(id: string) {
+    const due = tasks.filter((t) => t.targetDate === id);
+    const workouts = health.exercises.filter((e) => e.dateId === id).length;
+    const kcal = records.find((r) => r.dateId === id)?.calories ?? 0;
+    return { due, workouts, kcal };
+  }
+  function goToday() {
+    offset = 0;
+    pick(clock.today);
+  }
   function prev() {
     if (weekView) pick(addDays(focusDay, -7), true);
     else offset--;
@@ -106,6 +136,7 @@
   }
 </script>
 
+<svelte:window onkeydown={onKey} />
 <div class={["cal", { closed: !selected }]}>
   <section class="card month" aria-label="Calendar">
     <header class="nav">
@@ -114,9 +145,12 @@
         {#if birthdayToday}<span class="dot"></span>{/if}
       </button>
       <div class="title">
+        {#if !weekView}<button class="icon-btn" aria-label="Previous year" title="Previous year" onclick={() => (offset -= 12)}>«</button>{/if}
         <button class="icon-btn" aria-label={weekView ? "Previous week" : "Previous month"} onclick={prev}><Icon name="chevronLeft" /></button>
         <h1 dir={jalali ? "rtl" : "auto"}>{month.title}</h1>
         <button class="icon-btn" aria-label={weekView ? "Next week" : "Next month"} onclick={next}><Icon name="chevronRight" /></button>
+        {#if !weekView}<button class="icon-btn" aria-label="Next year" title="Next year" onclick={() => (offset += 12)}>»</button>{/if}
+        {#if offset !== 0 || selected !== clock.today}<button class="btn text today-btn" onclick={goToday}>Today</button>{/if}
       </div>
       <button
         class="icon-btn"
@@ -126,10 +160,11 @@
         <span class={["flip", { up: !weekView }]}><Icon name="expand" /></span>
       </button>
     </header>
-    <div class="grid head" aria-hidden="true">
+    <!-- In Jalali mode the week reads right to left, like a Persian calendar -->
+    <div class="grid head" aria-hidden="true" dir={jalali ? "rtl" : undefined}>
       {#each weekdayNames as w}<span>{w}</span>{/each}
     </div>
-    <div class={["grid", "days", { week: weekView }]} style:--rows={Math.ceil(cells.length / 7)} aria-label={weekView ? "Week" : month.title}>
+    <div class={["grid", "days", { week: weekView }]} dir={jalali ? "rtl" : undefined} style:--rows={Math.ceil(cells.length / 7)} aria-label={weekView ? "Week" : month.title}>
       {#each cells as id, i (id ?? `lead-${i}`)}
         {#if id === null}
           <span></span>
@@ -140,20 +175,39 @@
             style:background={id === selected ? undefined : n > 0 ? shade(n) : undefined}
             data-day={id}
             aria-label={dayAria(id)}
+            title={dayTip(id)}
             aria-pressed={id === selected}
             onclick={() => pick(id)}>
             <span class="num">{dayLabel(id, jalali)}</span>
+            {#if weekView}
+              {@const w = weekItems(id)}
+              <span class="week-items">
+                {#each w.due.slice(0, 4) as t (t.id)}<span class={["wi", { done: t.isCompleted }]} dir="auto">{t.isCompleted ? "✓" : "•"} {t.title}</span>{/each}
+                {#if w.due.length > 4}<span class="wi muted">+{w.due.length - 4} more</span>{/if}
+                {#if w.workouts}<span class="wi">🏋 {w.workouts}</span>{/if}
+                {#if w.kcal}<span class="wi">🍽 {w.kcal.toLocaleString("en")} kcal</span>{/if}
+              </span>
+            {/if}
             {#if cakes.has(id)}<span class="cakeMark" aria-hidden="true"><Icon name="cake" size={14} /></span>{/if}
           </button>
         {/if}
       {/each}
     </div>
 
+    <!-- What the shades mean -->
+    <div class="legend small muted" aria-label="Legend">
+      <span>Less logged</span>
+      {#each [1, 2, 3, 4] as n}<i style:background={shade(n)}></i>{/each}
+      <span>More</span>
+      <span class="sep"></span>
+      <i class="leg-today"></i><span>Today</span>
+      <i class="leg-sel"></i><span>Picked</span>
+    </div>
     <footer>
       <div class="boxes" aria-label="Month overview">
-        <div class="box"><span aria-hidden="true">🌙</span><span><b>{stats.averageSleep.toFixed(1)}h</b><span class="small muted block">Avg Sleep</span></span></div>
+        <div class="box"><span aria-hidden="true">🌙</span><span><b>{stats.averageSleep > 0 ? `${stats.averageSleep.toFixed(1)}h` : "—"}</b><span class="small muted block">Avg Sleep</span></span></div>
         <div class="box"><span aria-hidden="true">🏃</span><span><b>{stats.workoutDays} Days</b><span class="small muted block">Workouts</span></span></div>
-        <div class="box"><span aria-hidden="true">🍽️</span><span><b>{stats.averageCalories} kcal</b><span class="small muted block">Avg Cals</span></span></div>
+        <div class="box"><span aria-hidden="true">🍽️</span><span><b>{stats.averageCalories > 0 ? `${stats.averageCalories} kcal` : "—"}</b><span class="small muted block">Avg Cals</span></span></div>
         <div class="box"><span aria-hidden="true">✅</span><span><b>{stats.tasksCompleted}/{stats.totalTasks}</b><span class="small muted block">Tasks Done</span></span></div>
       </div>
       <div class="upcoming" aria-label="Upcoming birthdays">
@@ -215,10 +269,12 @@
     border-radius: 24px;
     padding: 16px 20px 20px;
   }
+  /* A short window: the month scrolls instead of its rows running under the overview */
   .month {
     min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow-y: auto;
   }
   .nav {
     display: flex;
@@ -271,13 +327,32 @@
   }
   /* The month's rows share the height left over */
   .days {
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 auto;
     grid-template-rows: repeat(var(--rows), minmax(48px, 1fr));
   }
   .days.week {
     flex: none;
-    grid-template-rows: minmax(64px, 120px);
+    grid-template-rows: minmax(150px, auto);
+  }
+  .week-items {
+    position: absolute;
+    inset: 34px 6px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+    text-align: start;
+    font-size: 0.72rem;
+    font-weight: 400;
+  }
+  .wi {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wi.done {
+    text-decoration: line-through;
+    opacity: 0.7;
   }
   .day {
     position: relative;
@@ -291,7 +366,7 @@
   .num {
     position: absolute;
     top: 8px;
-    left: 10px;
+    inset-inline-start: 10px;
   }
   .day:hover {
     outline: 2px solid color-mix(in srgb, var(--primary) 40%, transparent);
@@ -309,10 +384,35 @@
   }
   .cakeMark {
     position: absolute;
-    right: 8px;
+    inset-inline-end: 8px;
     bottom: 6px;
     display: flex;
     opacity: 0.45;
+  }
+  .today-btn {
+    min-height: 32px;
+    padding: 0 10px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .legend i {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+  }
+  .legend .sep {
+    width: 10px;
+  }
+  .legend .leg-today {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  .legend .leg-sel {
+    background: var(--primary);
   }
   footer {
     margin-top: 14px;

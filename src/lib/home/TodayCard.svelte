@@ -7,7 +7,7 @@
   import { LINK_LABELS, linkOf } from "../data/links";
   import { decodeList, save, remove } from "../data/live.svelte";
   import { productNames, roster, routineSlot, setRoutineDone, stepId, supplementScheduled, toggleSupplement } from "../data/routines";
-  import { toggleDone, visibleToday, type Task } from "../data/tasks";
+  import { setStatus, toggleDone, visibleToday, type Task } from "../data/tasks";
   import Card from "../ui/Card.svelte";
   import CheckRow from "../ui/CheckRow.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
@@ -47,9 +47,21 @@
     else await save("habit_checks", { habitId, dateId: clock.today });
   }
   async function tickTask(t: Task) {
-    await toggleDone(t);
-    if (!t.isCompleted) snackbar.undo(`“${t.title}” done`, () => save("tasks", t));
+    const saved = await toggleDone(t);
+    if (!t.isCompleted) snackbar.undo(`“${t.title}” done`, () => setStatus(saved, t.status));
   }
+
+  // Due today and the most recent overdue ones; a long backlog is one line (it's all in Tasks & Deadlines)
+  const MAX_TASKS = 8;
+  const dueTasks = $derived.by(() => {
+    const today = clock.today;
+    const due = home.tasks.filter((t) => t.targetDate && t.targetDate <= today && visibleToday(t));
+    const dueToday = due.filter((t) => t.targetDate === today);
+    const overdue = due.filter((t) => t.targetDate < today);
+    const open = overdue.filter((t) => !t.isCompleted).sort((a, b) => b.targetDate.localeCompare(a.targetDate));
+    const shown = [...dueToday, ...open.slice(0, Math.max(0, MAX_TASKS - dueToday.length)), ...overdue.filter((t) => t.isCompleted)];
+    return { shown, more: due.length - shown.length };
+  });
 
   const items = $derived.by(() => {
     const today = clock.today;
@@ -73,7 +85,7 @@
           { label: supps.includes(s.id) ? "Mark not taken" : "Mark taken", run: () => toggleSupplement(s.id) },
           { label: "Edit", run: () => suppDialogs.openEditor(s) },
           { label: "Pause (keep in stack)", run: () => toggleActive(s) },
-          { label: "Delete", danger: true, run: async () => { await deleteItem(s.id); snackbar.undo(`Removed ${s.name}`, () => restoreItem(s)); } },
+          { label: "Delete", danger: true, run: async () => { const taken = await deleteItem(s.id); snackbar.undo(`Removed ${s.name}`, () => restoreItem(s, taken)); } },
         ],
       });
     }
@@ -94,7 +106,7 @@
         ],
       });
     }
-    for (const t of home.tasks.filter((t) => t.targetDate && t.targetDate <= today && visibleToday(t))) {
+    for (const t of dueTasks.shown) {
       out.push({
         key: `task-${t.id}`, slot: "Anytime", emoji: "📌", title: t.title,
         subtitle: t.targetDate < today ? `Overdue · ${shortDateLabel(t.targetDate)}` : "Due today", done: t.isCompleted,
@@ -116,6 +128,8 @@
   });
 
   const done = $derived(items.filter((i) => i.done).length);
+  /** Overdue tasks left out of the list */
+  const overdueMore = $derived(dueTasks.more);
   // Today's birthdays, shown above the list (nothing to tick)
   const birthdays = $derived(occurrencesBetween(home.birthdays, clock.today, clock.today).get(clock.today) ?? []);
   // The part of the day we're in is highlighted; finished parts fold up
@@ -156,6 +170,9 @@
                 r.toggle?.();
               }} />
           {/each}
+          {#if slot === "Anytime" && overdueMore > 0}
+            <p class="muted small more">+ {overdueMore} more overdue {overdueMore === 1 ? "task" : "tasks"} in Tasks &amp; Deadlines</p>
+          {/if}
         {/if}
       {/if}
     {/each}
@@ -187,6 +204,9 @@
     color: var(--on-surface-variant);
     font-weight: 600;
     font-size: 0.85rem;
+  }
+  .more {
+    margin: 4px 8px;
   }
   .slot.current {
     color: var(--primary);

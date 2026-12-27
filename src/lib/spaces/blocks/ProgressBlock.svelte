@@ -1,6 +1,7 @@
 <script lang="ts">
   // A goal tracker: its title, − / + by one, a bar to drag, and "Edit target & unit" (current, target,
   // unit such as Pages or kg). Stored like the phone: progress 0–1 plus {current, max, unit}.
+  import { number } from "../../numbers";
   import { progressMeta, withProgress, type Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
   import { useEditor } from "../editorState.svelte";
@@ -17,10 +18,7 @@
 
   let editOpen = $state(false);
   let f = $state({ current: "", max: "", unit: "" });
-  const num = (t: string) => {
-    const v = Number(t.trim().replace(",", "."));
-    return t.trim() && Number.isFinite(v) ? v : null;
-  };
+  const num = (t: string) => number(t);
   const ok = $derived(num(f.current) !== null && (num(f.max) ?? 0) > 0 && num(f.current)! >= 0);
 </script>
 

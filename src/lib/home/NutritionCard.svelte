@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { profileSet, targetsFor } from "../data/body";
+  import { number } from "../numbers";
   import { rightClick } from "../ui/rightClick.svelte";
-  import { formatClock } from "../dates.svelte";
+  import { clock, formatClock } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { changeServings, fmtNum, removeMeal, restoreMeal, type ConsumedFoodLog } from "../data/food";
   import { decodeList } from "../data/live.svelte";
@@ -17,10 +19,7 @@
   let showAll = $state(false);
 
   const r = $derived(home.record);
-  const target = $derived({
-    calories: prefs.int("target_calories", 2800), protein: prefs.int("target_protein", 140),
-    carbs: prefs.int("target_carbs", 350), fats: prefs.int("target_fats", 75),
-  });
+  const target = $derived(targetsFor(clock.today, home.trainedToday));
   const over = $derived(target.calories > 0 && r.calories > target.calories);
   const meals = $derived(decodeList<ConsumedFoodLog>(r.consumedFoodsJson).sort((a, b) => b.timestamp - a.timestamp));
   const macros = $derived([
@@ -34,7 +33,7 @@
     servingsText = fmtNum(m.servings);
     detailsOpen = true;
   }
-  const newServings = $derived(parseFloat(servingsText.replace(",", ".")));
+  const newServings = $derived(((v) => (v <= 100 ? v : NaN))(number(servingsText) ?? NaN));
 
   async function saveServings() {
     if (details && newServings > 0 && newServings !== details.servings) await changeServings(details, newServings);
@@ -59,11 +58,15 @@
     <div class="spacer">
       <p>Calories</p>
       <p class="small" style:color={over ? "var(--error)" : "var(--on-surface-variant)"}>
-        {over ? `${r.calories - target.calories} kcal over` : `${Math.max(0, target.calories - r.calories)} kcal left`}
+        {over ? `${(r.calories - target.calories).toLocaleString("en")} kcal over` : `${Math.max(0, target.calories - r.calories).toLocaleString("en")} kcal left`}
       </p>
     </div>
-    <b style:color={over ? "var(--error)" : "var(--on-surface)"}>{r.calories} / {target.calories} kcal</b>
+    <b style:color={over ? "var(--error)" : "var(--on-surface)"}>{r.calories.toLocaleString("en")} / {target.calories.toLocaleString("en")} kcal</b>
   </div>
+  <!-- Before a profile sets real targets, say these are only the defaults -->
+  {#if !profileSet() && prefs.values["target_calories"] === undefined}
+    <p class="small muted default-note">Default targets · <a href="/health">set yours in Health ▸ Body & Goals</a></p>
+  {/if}
   <div class="progress cal" aria-hidden="true">
     <span style:width="{Math.min(100, (r.calories / Math.max(1, target.calories)) * 100)}%" style:background={over ? "var(--error)" : "var(--tertiary)"}></span>
   </div>
@@ -86,7 +89,7 @@
         <span class="emoji" aria-hidden="true">{m.emoji}</span>
         <span class="spacer text">
           <span dir="auto" class="name">{m.foodName}{m.servings !== 1 ? ` ×${fmtNum(m.servings)}` : ""}</span>
-          <span class="small muted">{m.calories} kcal • P:{m.protein} C:{m.carbs} F:{m.fats}</span>
+          <span class="small muted">{m.calories.toLocaleString("en")} kcal • P:{m.protein} C:{m.carbs} F:{m.fats}</span>
         </span>
         <span class="small muted">{formatClock(m.timestamp)}</span>
       </button>
@@ -123,6 +126,12 @@
 </Dialog>
 
 <style>
+  .default-note {
+    margin: 2px 0 4px;
+  }
+  .default-note a {
+    color: var(--primary);
+  }
   .cal {
     margin-top: 6px;
   }

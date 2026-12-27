@@ -60,6 +60,8 @@ describe("Spaces", () => {
   before(async () => {
     await $("nav").waitForExist({ timeout: 20_000 });
     await resize(1440, 900);
+    // These tests check the full list (every space at the top too); sub-pages are tested in features.e2e
+    await call("pref_set", { store: "laptop", key: "spaces_subpages", kind: "bool", value: "false" });
     await loadFixture({
       notionSpaces: [
         space("A", "Recipes", { icon: "dish|#D2791F", bannerUrl: "#E68917", tagsJson: '["University"]', updatedAt: Date.now() }, [
@@ -125,7 +127,7 @@ describe("Spaces", () => {
   describe("Blocks", () => {
     before(async () => {
       await listItem("Recipes").click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Recipes");
+      await expect(pageCard().$('#space-title')).toHaveValue("Recipes");
     });
     it("shows the block types and keeps unknown ones as they are", async () => {
       await expect(line("Breakfast")).toBeExisting();
@@ -166,7 +168,7 @@ describe("Spaces", () => {
       ];
       // On the linked page, so Recipes keeps its blocks for the tests below
       await pageCard().$('button[aria-label="Open Linked page"]').click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Linked page");
+      await expect(pageCard().$('#space-title')).toHaveValue("Linked page");
       for (const [label, kind] of kinds) {
         const count = (await blocks("B")).filter((b: any) => b.type === kind).length;
         await caretIn(await line("Inside B"));
@@ -189,10 +191,10 @@ describe("Spaces", () => {
       await browser.keys("Enter");
       await type("/");
       await expect($('div[aria-label="Add a block"]')).toBeExisting();
-      await pageCard().$('input[aria-label="Title"]').click();
+      await pageCard().$('#space-title').click();
       await expect($('div[aria-label="Add a block"]')).not.toBeExisting();
       await listItem("Recipes").click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Recipes");
+      await expect(pageCard().$('#space-title')).toHaveValue("Recipes");
     });
     it("styles selected text bold and red, saved as the phone's spans", async () => {
       const el = await line("Breakfast");
@@ -326,15 +328,15 @@ describe("Spaces", () => {
     });
     it("opens a linked space, and shows a missing one", async () => {
       await pageCard().$('button[aria-label="Open Linked page"]').click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Linked page");
+      await expect(pageCard().$('#space-title')).toHaveValue("Linked page");
       await listItem("Recipes").click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Recipes");
+      await expect(pageCard().$('#space-title')).toHaveValue("Recipes");
     });
   });
 
   describe("Page", () => {
     it("renames, changes the icon, cover and tags, pins and marks private", async () => {
-      const title = pageCard().$('input[aria-label="Title"]');
+      const title = pageCard().$('#space-title');
       await title.setValue("Cook Book");
       await browser.waitUntil(async () => (await spaceRow("A")).title === "Cook Book");
       await pageCard().$('button[aria-label="Change icon"]').click();
@@ -408,7 +410,7 @@ describe("Spaces", () => {
       d = await topDialog();
       await expect(d).toHaveText(expect.stringContaining("Your Layouts"));
       await d.$(`.//button[.//b[normalize-space()="My kitchen"]]`).click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("My kitchen");
+      await expect(pageCard().$('#space-title')).toHaveValue("My kitchen");
       await expect(line("Breakfast")).toBeExisting();
       // and a built-in one
       await btn($('section[aria-label="Spaces list"]'), "+ New").click();
@@ -426,20 +428,20 @@ describe("Spaces", () => {
       await $("button.trash-toggle").click();
       const trash = $('div[aria-label="Trash"]');
       await expect(trash).toHaveText(expect.stringContaining("Old space"));
-      await btn(trash.$(`.//div[contains(@class,"trash-row")][.//span[normalize-space()="Old space"]]`), "Restore").click();
+      await btn(trash.$(`.//div[contains(@class,"trash-row")][.//*[normalize-space()="Old space"]]`), "Restore").click();
       await browser.waitUntil(async () => !(await spaceRow("T")).isDeleted);
       await listItem("Old space").click();
       await pageCard().$('button[aria-label="Space options"]').click();
       await btn($('div[role="menu"]'), "Move to Trash").click();
       const n = await count();
-      await btn(trash.$(`.//div[contains(@class,"trash-row")][.//span[normalize-space()="Old space"]]`), "Delete").click();
+      await btn(trash.$(`.//div[contains(@class,"trash-row")][.//*[normalize-space()="Old space"]]`), "Delete").click();
       await btn(await topDialog(), "Delete Permanently").click();
       await browser.waitUntil(async () => (await count()) === n - 1);
     });
     it("makes a blank space", async () => {
       await btn($('section[aria-label="Spaces list"]'), "+ New").click();
       await btn($('div[role="menu"]'), "Blank space").click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("");
+      await expect(pageCard().$('#space-title')).toHaveValue("");
       await type("Ideas");
       await browser.waitUntil(async () => (await call<any[]>("db_list", { table: "notion_spaces" })).some((s) => s.title === "Ideas"));
     });
@@ -457,7 +459,7 @@ describe("Spaces", () => {
       await expect(await topDialog()).toHaveText(expect.stringContaining("Space card: Daily"));
       await closeDialogs();
       await c.$(".//a[normalize-space()=\"Open in Spaces\"]").click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Cook Book");
+      await expect(pageCard().$('#space-title')).toHaveValue("Cook Book");
       expect(dayOffset(0)).toBe(today());
     });
   });
@@ -526,7 +528,7 @@ describe("Spaces", () => {
         ],
       });
       await listItem("More blocks").click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("More blocks");
+      await expect(pageCard().$('#space-title')).toHaveValue("More blocks");
     });
 
     // SHOTS=1: pictures of every new block, light and dark, for a look
@@ -538,7 +540,7 @@ describe("Spaces", () => {
         await reload();
         await go("/spaces");
         await listItem("More blocks").click();
-        await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("More blocks");
+        await expect(pageCard().$('#space-title')).toHaveValue("More blocks");
         const ids = ["toc", "img", "aud", "link", "code", "sk", "kb", "ch", "db", "tl", "tm", "cd"];
         for (const id of ids) {
           await browser.execute((i) => document.querySelector(`[data-row-id="${i}"]`)?.scrollIntoView({ block: "start" }), id);
@@ -835,7 +837,7 @@ describe("Spaces", () => {
       }
       await browser.execute(() => (window as any).__loom.versions.bump("notion_spaces"));
       await go(`/spaces?id=${R}`);
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Fixes");
+      await expect(pageCard().$('#space-title')).toHaveValue("Fixes");
     });
 
     it("locks a card with everything inside it, and only the lock turns coloured", async () => {
@@ -910,7 +912,7 @@ describe("Spaces", () => {
       await btn(await topDialog(), "Open Canvas").click();
       await browser.waitUntil(async () => (await browser.getUrl()).includes("canvas=rev"));
       await expect(pageCard().$('input[aria-label="Event title"]')).toHaveValue("Gym");
-      await expect(pageCard().$('input[aria-label="Title"]')).not.toBeExisting();
+      await expect(pageCard().$('#space-title')).not.toBeExisting();
       await pageCard().$("button.below").click();
       await type("/");
       await expect($('div.slash[role="listbox"]')).toBeDisplayed();
@@ -918,7 +920,7 @@ describe("Spaces", () => {
       await type("Warm up");
       await browser.waitUntil(async () => (await get("rev")).children.some((b: any) => b.content === "/Warm up" || b.content === "Warm up"));
       await btn(pageCard(), "← Back").click();
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Fixes");
+      await expect(pageCard().$('#space-title')).toHaveValue("Fixes");
     });
 
     it("picks blocks by dragging across them, copies them into another space, and undoes it", async () => {
@@ -933,7 +935,7 @@ describe("Spaces", () => {
       await expect(pageCard().$$(".row.picked")).toBeElementsArrayOfSize(3);
       await browser.keys(["Control", "c"]);
       await go(`/spaces?id=${Q}`);
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Paste target");
+      await expect(pageCard().$('#space-title')).toHaveValue("Paste target");
       await caretIn(await line("Paste here"));
       await browser.keys(["Control", "v"]);
       await browser.waitUntil(async () => (await blocks(Q)).map((b) => b.content).join("|") === "Paste here|One|Two|Three", { timeoutMsg: "not pasted" });
@@ -1028,7 +1030,7 @@ describe("Spaces", () => {
         (window as any).__loom.versions.bump("note_tags");
       });
       await go("/spaces?id=H");
-      await expect(pageCard().$('input[aria-label="Title"]')).toHaveValue("Hidden one");
+      await expect(pageCard().$('#space-title')).toHaveValue("Hidden one");
     });
 
     it("hides a space from the list; it stays under the space linking it, in search, and under Hidden", async () => {

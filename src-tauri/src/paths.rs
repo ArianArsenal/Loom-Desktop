@@ -2,7 +2,11 @@
 
 use std::path::PathBuf;
 
-pub const IDENTIFIER: &str = "com.arian.loom";
+/// "com.arian.loom", or another identity set when building (Loom Test Features: com.arian.loom.features)
+pub const IDENTIFIER: &str = match option_env!("LOOM_IDENTIFIER") {
+    Some(id) => id,
+    None => "com.arian.loom",
+};
 
 /// `LOOM_DATA_DIR` (used by the tests), else Tauri's app data folder:
 /// Windows %APPDATA%\com.arian.loom, macOS ~/Library/Application Support/com.arian.loom.

@@ -1,57 +1,38 @@
 <script lang="ts">
+  // Today's water on Home. "+" logs the container chosen in Health ▸ Hydration (its size and how much it
+  // counts, e.g. coffee at 0.8), the same as the big button there; "−" takes the last drink off.
   import { clock } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
-  import { decodeList, uuid } from "../data/live.svelte";
-  import { syncLinks } from "../data/links";
-  import { editRecord } from "../data/records";
+  import { effectiveMl, logContainer, selectedContainer, takeLastDrink } from "../data/hydration";
+  import { goto } from "$app/navigation";
+  import { snackbar } from "../ui/snackbar.svelte";
   import Card from "../ui/Card.svelte";
   import Icon from "../ui/Icon.svelte";
   import { home } from "./homeData.svelte";
 
-  interface WaterLog {
-    id: string;
-    containerName: string;
-    emoji: string;
-    amountMl: number;
-    hydrationFactor: number;
-    timestamp: number;
-  }
-
-  const increment = $derived(prefs.int("default_water_ml", 250));
+  const container = $derived(selectedContainer());
+  const increment = $derived(container ? effectiveMl(container) : prefs.int("default_water_ml", 250));
   const goal = $derived(Math.max(1, prefs.int("water_daily_goal", 3000)));
   const intake = $derived(home.record.waterIntakeMl);
   const liters = (ml: number) => (Math.round(ml / 10) / 100).toString();
 
   async function addWater() {
-    const ml = increment;
-    const name = ml === 250 ? "Glass" : ml === 600 ? "Shaker" : ml === 1500 ? "Bottle" : `${ml}ml Drink`;
-    const emoji = ml === 600 ? "LocalCafe" : ml === 1500 ? "WaterDrop" : "LocalDrink";
-    const log: WaterLog = { id: uuid(), containerName: name, emoji, amountMl: ml, hydrationFactor: 1, timestamp: Date.now() };
-    const rec = await editRecord(clock.today, (r) => ({
-      ...r,
-      waterLogsJson: JSON.stringify([...decodeList<WaterLog>(r.waterLogsJson), log]),
-      waterIntakeMl: r.waterIntakeMl + ml,
-    }));
-    await syncLinks(rec, ["water"]);
+    const c = container ?? { id: "", name: "Glass", iconEmoji: "LocalDrink", volumeMl: increment, hydrationFactor: 1 };
+    await logContainer(c, clock.today);
   }
-
-  /** Removes the last drink logged today, whatever its size. */
+  /** Removes the last drink logged today, whatever its size (with Undo, as on Health) */
   async function removeWater() {
-    const rec = await editRecord(clock.today, (r) => {
-      const logs = decodeList<WaterLog>(r.waterLogsJson);
-      const last = logs.at(-1);
-      if (!last) return { ...r, waterIntakeMl: Math.max(0, r.waterIntakeMl - increment) };
-      return {
-        ...r,
-        waterLogsJson: JSON.stringify(logs.slice(0, -1)),
-        waterIntakeMl: Math.max(0, r.waterIntakeMl - Math.round(last.amountMl * last.hydrationFactor)),
-      };
-    });
-    await syncLinks(rec, ["water"]);
+    const { label, undo } = await takeLastDrink(clock.today, prefs.int("default_water_ml", 250));
+    snackbar.undo(label, undo);
   }
+  const menu = () => [
+    { label: `Log ${container?.name ?? "a drink"} (${increment} ml)`, run: addWater },
+    intake > 0 && { label: "Remove the last drink", run: removeWater },
+    { label: "Change the goal or containers…", run: () => goto("/health") },
+  ];
 </script>
 
-<Card title="Hydration">
+<Card title="Hydration" {menu}>
   <div class="row">
     <div class="spacer">
       <p class="amount">{liters(intake)} / {liters(goal)} L</p>
@@ -60,7 +41,7 @@
     <button class="icon-btn" onclick={removeWater} disabled={intake <= 0} aria-label="Remove last drink" title="Remove last drink">
       <Icon name="remove" />
     </button>
-    <button class="btn" onclick={addWater}>+ {increment}ml</button>
+    <button class="btn" onclick={addWater} title={container ? `Log ${container.name}` : undefined}>+ {increment}ml</button>
   </div>
   <div class="progress bar" aria-hidden="true"><span style:width="{Math.min(100, (intake / goal) * 100)}%"></span></div>
 </Card>

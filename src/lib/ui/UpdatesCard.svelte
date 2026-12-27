@@ -93,10 +93,10 @@
       {#if updates.available}
         <button class="btn" disabled={updates.installing || !installed} onclick={() => updates.install()}>{updates.installing ? "Updating…" : "Update now"}</button>
       {/if}
-      <button class="btn tonal" disabled={updates.checking || updates.installing} onclick={() => updates.checkNow()}>{updates.checking ? "Checking…" : "Check now"}</button>
+      <button class="btn tonal" disabled={updates.checking || updates.installing || !installed} title={installed ? undefined : "Checking and updating work in the installed app"} onclick={() => updates.checkNow()}>{updates.checking ? "Checking…" : "Check now"}</button>
       <span class="muted small spacer ver">This is Loom {version}</span>
     </div>
-    {#if !installed}<p class="muted small">Updating works in the installed app.</p>{/if}
+    {#if !installed}<p class="muted small">Checking for updates and updating work in the installed app.</p>{/if}
 
     {#if shown.length}
       <details class="whats-new" open>

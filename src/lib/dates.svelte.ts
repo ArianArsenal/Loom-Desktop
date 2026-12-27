@@ -31,7 +31,9 @@ export function stamp(id: string): number {
 }
 
 /** First day of the week from the "week starts on" setting (0 = Sunday). */
-export const weekStartDay = () => ({ SUNDAY: 0, MONDAY: 1, SATURDAY: 6 } as Record<string, number>)[prefs.str("week_start", "MONDAY")] ?? 1;
+/** The week's first day as Settings shows it: the user's choice, else Saturday with the Jalali calendar and Monday otherwise */
+export const weekStartKey = () => prefs.str("week_start") || (isJalali() ? "SATURDAY" : "MONDAY");
+export const weekStartDay = () => ({ SUNDAY: 0, MONDAY: 1, SATURDAY: 6 } as Record<string, number>)[weekStartKey()] ?? 1;
 
 /** A clock that ticks once a minute, and only while the window is visible (no work when hidden). */
 class Clock {

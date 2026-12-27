@@ -1,7 +1,7 @@
 // Spaces logic: the block tree, formatting spans, search, trash, table cells, progress and gallery settings.
 import { describe, expect, it } from "vitest";
 import {
-  adjustFormats, encodeCell, expired, filterSpaces, find, flatten, gallerySettings, indent, insertAfter, linkedChildren, move, moveBefore,
+  adjustFormats, encodeCell, expired, filterSpaces, find, flatten, gallerySettings, indent, insertAfter, linkedChildren, linksIn, move, moveBefore,
   newBlock, normalizeBlock, outdent, parseCell, progressMeta, removeBlock, splitFormats, toggleFormat, update, withProgress, type Block, type Space,
 } from "../data/spaces";
 
@@ -57,13 +57,16 @@ describe("Spaces", () => {
     space({ id: "3", title: "Tasks", isPinned: true, updatedAt: 2, tagsJson: '["Uni"]' }),
   ];
   const blocks = new Map([["1", [b("Omelette کیک")]], ["2", [b("secret fix")]], ["3", [newBlock("SPACE", { url: "1" })]]]);
-  it("searches titles and text (never private text), Persian letters both ways, pinned first", () => {
-    expect(filterSpaces(spaces, blocks, "", null).map((s) => s.id)).toEqual(["3", "2", "1"]);
-    expect(filterSpaces(spaces, blocks, "كيك", null).map((s) => s.id)).toEqual(["1"]);
-    expect(filterSpaces(spaces, blocks, "secret", null)).toEqual([]);
-    expect(filterSpaces(spaces, blocks, "", "Uni").map((s) => s.id)).toEqual(["3"]);
-    expect(filterSpaces(spaces, blocks, "", null, "TITLE").map((s) => s.title)).toEqual(["Tasks", "Bugs", "Cook Book"]);
-    expect(linkedChildren(spaces, blocks).get("3")).toEqual(["1"]);
+  // The text inside spaces is searched on the Rust side (space_index.rs); here: which spaces it found
+  it("searches titles and text (never private text), pinned first", () => {
+    const none = new Set<string>();
+    expect(filterSpaces(spaces, none, "", null).map((s) => s.id)).toEqual(["3", "2", "1"]);
+    expect(filterSpaces(spaces, new Set(["1"]), "كيك", null).map((s) => s.id)).toEqual(["1"]);
+    expect(filterSpaces(spaces, new Set(["2"]), "secret", null)).toEqual([]);
+    expect(filterSpaces(spaces, none, "COOK", null).map((s) => s.id)).toEqual(["1"]);
+    expect(filterSpaces(spaces, none, "", "Uni").map((s) => s.id)).toEqual(["3"]);
+    expect(filterSpaces(spaces, none, "", null, "TITLE").map((s) => s.title)).toEqual(["Tasks", "Bugs", "Cook Book"]);
+    expect(linkedChildren(spaces, new Map([["3", linksIn(blocks.get("3")!)]])).get("3")).toEqual(["1"]);
   });
   it("trash older than 30 days goes", () => {
     const now = Date.now();

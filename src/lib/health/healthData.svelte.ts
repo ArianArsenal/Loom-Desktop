@@ -7,6 +7,11 @@ import { prefs } from "../prefs.svelte";
 import type { SkincareProduct, SkincareRoutine } from "../data/routines";
 import type { FastingSession } from "../data/trends";
 
+const HISTORY_COLUMNS = [
+  "dateId", "weightLogKg", "sleepHours", "calories", "protein", "waterIntakeMl", "waterGoalMl",
+  "completedSupplementsJson", "completedSkincareRoutinesJson", "measurementsJson",
+];
+
 class HealthData {
   record = $state<DailyRecord>(emptyRecord(""));
   /** The whole workout log (small: a few hundred rows a year) for history, PRs and medals */
@@ -17,8 +22,8 @@ class HealthData {
   products = $state<SkincareProduct[]>([]);
   /** The last 7 days' records, oldest first (sleep average) */
   week = $state<DailyRecord[]>([]);
-  /** Two years of records, oldest first (trends, streaks, measurements) */
-  history = $state<DailyRecord[]>([]);
+  /** Every day's record, oldest first (trends, streaks, measurements): only HISTORY_COLUMNS are filled */
+  history = $state.raw<DailyRecord[]>([]);
   fasts = $state<FastingSession[]>([]);
   /** Journal days and their mood (0 = none), for the mood chart and journal streak */
   journal = $state<{ dateId: string; mood: number }[]>([]);
@@ -43,7 +48,10 @@ class HealthData {
     $effect(() => {
       const today = clock.today;
       versions.of("daily_records");
-      list<DailyRecord>("daily_records", { range: ["dateId", addDays(today, -730), today], order: "dateId" }).then((r) => (this.history = r));
+      // Only what charts, streaks and measurements use (not the meal and water logs of every day)
+      list<DailyRecord>("daily_records", { range: ["dateId", "", today], order: "dateId", columns: HISTORY_COLUMNS }).then(
+        (r) => (this.history = r),
+      );
     });
     $effect(() => {
       versions.of("fasting_sessions");
@@ -52,7 +60,7 @@ class HealthData {
     $effect(() => {
       const today = clock.today;
       versions.of("diary_notes");
-      list<{ dateId: string; mood: number }>("diary_notes", { range: ["dateId", addDays(today, -730), today] }).then(
+      list<{ dateId: string; mood: number }>("diary_notes", { range: ["dateId", "", today], columns: ["dateId", "mood"] }).then(
         (n) => (this.journal = n.map((x) => ({ dateId: x.dateId, mood: x.mood }))),
       );
     });

@@ -2,8 +2,8 @@
   // The festive theme's string of twinkling lights along the top of the window, and soft falling snow.
   // Both are pure CSS and never catch the mouse. Kept light on the graphics card: nothing is repainted
   // while it moves (the bulbs twinkle in 3 sets that only fade, and the snowflakes are
-  // tiny dots that only slide), and it all stands still while Loom isn't the window in use, or when the system asks
-  // for reduced motion.
+  // tiny dots that only slide), and it all stands still while Loom isn't the window in use, is minimised,
+  // nobody has touched it for a while, or when the system asks for reduced motion.
   let { snow = true }: { snow?: boolean } = $props();
 
   const COLORS = ["#FF4D4D", "#FFD54A", "#4FC3F7", "#7CDB7C", "#FF8AD8", "#FFA94D"];
@@ -27,7 +27,7 @@
 
   // Flakes: a fixed, random-looking spread (the same each time, so nothing jumps on re-render). Each is a
   // tiny layer that only slides, so the graphics card moves a few small dots, never the whole window.
-  const flakes = Array.from({ length: 34 }, (_, i) => ({
+  const flakes = Array.from({ length: 20 }, (_, i) => ({
     left: (i * 37.3) % 100,
     size: 3 + ((i * 13) % 5),
     duration: 9 + ((i * 7) % 9),
@@ -36,17 +36,41 @@
     opacity: 0.5 + ((i * 3) % 5) / 10,
   }));
 
-  // Stand still while Loom is in the background or minimised (no frames are drawn then)
-  let still = $state(typeof document !== "undefined" && (document.hidden || !document.hasFocus()));
+  // Stand still while Loom is in the background or minimised (no frames are drawn then), and after
+  // 45 s without the mouse or keyboard (it starts again with the next touch)
+  const IDLE_MS = 45_000;
+  let away = $state(typeof document !== "undefined" && (document.hidden || !document.hasFocus()));
+  let minimized = $state(false);
+  let idle = $state(false);
+  const still = $derived(away || minimized || idle);
   $effect(() => {
-    const update = () => (still = document.hidden || !document.hasFocus());
+    const update = () => (away = document.hidden || !document.hasFocus());
+    let last = Date.now();
+    const touched = () => {
+      last = Date.now();
+      if (idle) idle = false;
+    };
+    const tick = setInterval(() => {
+      if (!idle && Date.now() - last > IDLE_MS) idle = true;
+    }, 5000);
+    const inputs = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
+    for (const e of inputs) window.addEventListener(e, touched, { passive: true });
     window.addEventListener("focus", update);
     window.addEventListener("blur", update);
     document.addEventListener("visibilitychange", update);
+    // Windows doesn't always tell the page it's minimised: the app does
+    let unlisten: (() => void) | undefined;
+    import("@tauri-apps/api/event")
+      .then(({ listen }) => listen<boolean>("loom://minimized", (e) => (minimized = e.payload)))
+      .then((u) => (unlisten = u))
+      .catch(() => {});
     return () => {
+      clearInterval(tick);
+      for (const e of inputs) window.removeEventListener(e, touched);
       window.removeEventListener("focus", update);
       window.removeEventListener("blur", update);
       document.removeEventListener("visibilitychange", update);
+      unlisten?.();
     };
   });
   // Home's fireplace scene follows it too

@@ -112,8 +112,9 @@ pub const BUILT_IN_EXERCISES: &[(&str, &str)] = &[
     ("Yoga", "Other"),
 ];
 
-const TASK_SECTIONS: &[&str] = &["General", "University", "Dev Projects", "Fitness & Health"];
-const NOTE_TAGS: &[(&str, &str)] = &[("Personal", "#4CAF50"), ("University", "#2196F3"), ("Code", "#9C27B0"), ("Gym", "#F44336")];
+// Everyday starters anyone can use (the phone's were one person's: University, Code, Gym…)
+const TASK_SECTIONS: &[&str] = &["General", "Work", "Study", "Health & Fitness"];
+const NOTE_TAGS: &[(&str, &str)] = &[("Personal", "#4CAF50"), ("Work", "#2196F3"), ("Study", "#9C27B0"), ("Health", "#F44336")];
 const SKINCARE_PRODUCTS: &[&str] =
     &["Cleanser", "Vitamin C", "Hyaluronic Acid", "Niacinamide", "Salicylic Acid", "Moisturizer", "Sunscreen", "Retinol", "Toner", "Eye Cream"];
 

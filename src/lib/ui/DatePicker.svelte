@@ -68,12 +68,15 @@
 <Dialog bind:open {title} {onclose} confirmText="Done" confirmEnabled={!!day} onconfirm={() => { open = false; onpick(day, time === null ? null : at); }} width={380}>
   <div class="picker">
     <div class="head">
+      <button type="button" class="icon-btn mini" aria-label="Previous year" title="Previous year" onclick={() => (offset -= 12)}>«</button>
       <button type="button" class="icon-btn mini" aria-label="Previous month" onclick={() => offset--}>‹</button>
       <b class="spacer" dir={j ? "rtl" : "auto"}>{month.title}</b>
+      <button type="button" class="btn text tiny-today" onclick={() => ((offset = 0), (day = clock.today))}>Today</button>
       <button type="button" class="icon-btn mini" aria-label="Next month" onclick={() => offset++}>›</button>
+      <button type="button" class="icon-btn mini" aria-label="Next year" title="Next year" onclick={() => (offset += 12)}>»</button>
     </div>
-    <div class="grid names" aria-hidden="true">{#each names as n}<span>{n}</span>{/each}</div>
-    <div class="grid" role="grid" aria-label={month.title}>
+    <div class="grid names" aria-hidden="true" dir={j ? "rtl" : undefined}>{#each names as n}<span>{n}</span>{/each}</div>
+    <div class="grid" role="grid" aria-label={month.title} dir={j ? "rtl" : undefined}>
       {#each cells as id, i (id ?? `x${i}`)}
         {#if id}
           <button type="button" class={["day", { on: id === day, today: id === clock.today }]} data-day={id} disabled={!!min && id < min} aria-label={yearDateLabel(id, j)} aria-pressed={id === day} onclick={() => (day = id)}>{dayLabel(id, j)}</button>
@@ -99,6 +102,11 @@
     align-items: center;
     gap: 4px;
     text-align: center;
+  }
+  .tiny-today {
+    min-height: 28px;
+    padding: 0 8px;
+    font-size: 0.8rem;
   }
   .icon-btn.mini {
     width: 30px;

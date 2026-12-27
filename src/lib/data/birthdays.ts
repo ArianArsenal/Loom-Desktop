@@ -102,3 +102,55 @@ export const birthdayLine = (people: Birthday[], date: string) =>
 export const saveBirthday = (b: Birthday) => save<Birthday>("birthdays", { ...b, name: b.name.trim(), note: b.note.trim(), year: b.year ?? null });
 export const deleteBirthday = (b: Birthday) => remove("birthdays", { id: b.id });
 export const restoreBirthday = (b: Birthday) => save<Birthday>("birthdays", { ...b });
+
+// ---- Import from a contacts (.vcf) or calendar (.ics) file (laptop only)
+export interface Found {
+  name: string;
+  month: number;
+  day: number;
+  year: number | null;
+}
+/** Unfolds continued lines (a line starting with a space or tab belongs to the one before) */
+const unfold = (text: string) => text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "");
+const unescape = (v: string) => v.replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\n/gi, " ").trim();
+/** "1990-05-17", "19900517", "--05-17", "--0517" */
+function dateParts(v: string): Omit<Found, "name"> | null {
+  const t = v.trim();
+  let m = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(t);
+  if (m) return { year: Number(m[1]) > 1604 ? Number(m[1]) : null, month: Number(m[2]), day: Number(m[3]) };
+  m = /^--(\d{2})-?(\d{2})/.exec(t);
+  if (m) return { year: null, month: Number(m[1]), day: Number(m[2]) };
+  return null;
+}
+export function parseBirthdays(text: string): Found[] {
+  const lines = unfold(text).split("\n");
+  const out: Found[] = [];
+  const valid = (f: Found) => f.name && f.month >= 1 && f.month <= 12 && f.day >= 1 && f.day <= 31;
+  let card: { name: string; date: Omit<Found, "name"> | null; kind: "vcard" | "event" | null; birthdayish: boolean } = { name: "", date: null, kind: null, birthdayish: false };
+  for (const raw of lines) {
+    const i = raw.indexOf(":");
+    if (i < 0) continue;
+    const key = raw.slice(0, i).toUpperCase();
+    const value = raw.slice(i + 1);
+    const base = key.split(";")[0];
+    if (base === "BEGIN" && /^(VCARD|VEVENT)$/i.test(value.trim())) card = { name: "", date: null, kind: /VCARD/i.test(value) ? "vcard" : "event", birthdayish: false };
+    else if (base === "FN" || (base === "SUMMARY" && card.kind === "event")) card.name = unescape(value);
+    else if (base === "N" && !card.name) card.name = unescape(value.split(";").reverse().filter(Boolean).join(" "));
+    else if (base === "BDAY" || base === "DTSTART") card.date = dateParts(value);
+    else if (base === "RRULE" && /FREQ=YEARLY/i.test(value)) card.birthdayish = true;
+    else if (base === "CATEGORIES" && /birthday/i.test(value)) card.birthdayish = true;
+    else if (base === "END" && /^(VCARD|VEVENT)$/i.test(value.trim())) {
+      // A calendar event counts when it repeats every year or is called a birthday
+      const isEvent = card.kind === "event";
+      let name = card.name;
+      if (isEvent) {
+        const named = /birthday|تولد/i.test(name);
+        if (!card.birthdayish && !named) continue;
+        name = name.replace(/(['’]s)?\s*birthday/i, "").replace(/تولد\s*/, "").replace(/^🎂\s*/, "").trim() || name;
+      }
+      const f = card.date ? { name, ...card.date } : null;
+      if (f && valid(f)) out.push(f);
+    }
+  }
+  return out;
+}

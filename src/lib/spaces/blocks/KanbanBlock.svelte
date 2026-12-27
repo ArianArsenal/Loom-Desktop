@@ -184,8 +184,11 @@
     align-items: flex-start;
     padding-bottom: 6px;
   }
+  /* Columns share the line (at least 200 px each) and a long one scrolls inside itself */
   .col {
-    flex: 0 0 240px;
+    flex: 1 0 200px;
+    max-height: 560px;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 6px;

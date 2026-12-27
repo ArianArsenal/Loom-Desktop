@@ -2,7 +2,7 @@
 import { db } from "../api";
 import { addDays, logicalDateId, parseDateId } from "../dates.svelte";
 import { prefs } from "../prefs.svelte";
-import { remove, save, versions } from "./live.svelte";
+import { list, remove, save, versions } from "./live.svelte";
 
 export interface Habit {
   id: number;
@@ -25,6 +25,8 @@ export interface Streak {
 }
 
 export const AREAS = ["Sleep", "Body", "Work", "Mind"];
+/** A new habit's icon: a star (a green tick looked already done next to the tick circle) */
+export const DEFAULT_HABIT_ICON = "⭐";
 export const TIMES = ["Morning", "Afternoon", "Evening", "Anytime"];
 export const DAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -140,14 +142,16 @@ export function moved(habits: Habit[], id: number, by: number): Habit[] | null {
 
 export async function saveHabit(h: Habit, all: Habit[]): Promise<Habit> {
   const row = h.id === 0 ? { ...h, orderIndex: Math.max(-1, ...all.map((x) => x.orderIndex)) + 1, createdAt: Date.now() } : h;
-  return save<Habit>("habits", { ...row, name: row.name.trim(), emoji: row.emoji.trim() || "✅" });
+  return save<Habit>("habits", { ...row, name: row.name.trim(), emoji: row.emoji.trim() || DEFAULT_HABIT_ICON });
 }
 export async function reorderHabits(rows: Habit[]) {
   await db.upsertMany("habits", rows);
   versions.bump("habits");
 }
-/** Deletes the habit, its whole history and its link. */
-export async function deleteHabit(h: Habit) {
+/** Deletes the habit, its whole history and its link; returns how to bring it all back (Undo). */
+export async function deleteHabit(h: Habit): Promise<() => Promise<void>> {
+  const history = await list<HabitCheck>("habit_checks", { eq: { habitId: h.id } });
+  const link = prefs.json<Record<string, string>>("habit_links", {})[String(h.id)];
   await remove("habit_checks", { habitId: h.id });
   await remove("habits", { id: h.id });
   const links = prefs.json<Record<string, string>>("habit_links", {});
@@ -155,4 +159,16 @@ export async function deleteHabit(h: Habit) {
     delete links[String(h.id)];
     await prefs.setJson("habit_links", links);
   }
+  return async () => {
+    await save("habits", h);
+    if (history.length) await db.upsertMany("habit_checks", history);
+    if (link) await prefs.setJson("habit_links", { ...prefs.json<Record<string, string>>("habit_links", {}), [String(h.id)]: link });
+    versions.bump("habits", "habit_checks");
+  };
+}
+
+/** Ticks or unticks a habit on any day (a past day forgotten, from the heat map or Calendar). */
+export async function setCheck(habitId: number, dateId: string, done: boolean) {
+  if (done) await save("habit_checks", { habitId, dateId });
+  else await remove("habit_checks", { habitId, dateId });
 }

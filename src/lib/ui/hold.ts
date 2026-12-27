@@ -28,7 +28,16 @@ export function holdMenu(open: (x: number, y: number, e: Event) => void) {
       e.preventDefault();
       e.stopPropagation();
       clearTimeout(timer);
-      open(e.clientX, e.clientY, e);
+      // From the keyboard (no pointer position): under the element
+      if (e.clientX === 0 && e.clientY === 0) open(...below(), e);
+      else open(e.clientX, e.clientY, e);
+    };
+    // Shift+F10 or the Menu key on something inside: the same menu, under it
+    const key = (e: KeyboardEvent) => {
+      if (!((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") || nativeMenuWanted(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      open(...below(), e);
     };
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || nativeMenuWanted(e.target)) return;
@@ -52,6 +61,7 @@ export function holdMenu(open: (x: number, y: number, e: Event) => void) {
       e.stopImmediatePropagation();
     };
     node.addEventListener("contextmenu", ctx);
+    node.addEventListener("keydown", key);
     node.addEventListener("pointerdown", down);
     node.addEventListener("pointermove", move);
     node.addEventListener("pointerup", up);
@@ -60,6 +70,7 @@ export function holdMenu(open: (x: number, y: number, e: Event) => void) {
     return () => {
       clearTimeout(timer);
       node.removeEventListener("contextmenu", ctx);
+      node.removeEventListener("keydown", key);
       node.removeEventListener("pointerdown", down);
       node.removeEventListener("pointermove", move);
       node.removeEventListener("pointerup", up);

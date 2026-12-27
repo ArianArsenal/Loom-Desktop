@@ -2,7 +2,7 @@
   // Log a day's body measurements: fill what you measured, leave the rest empty (empty removes it).
   import { untrack } from "svelte";
   import { editRecord } from "../data/records";
-  import { FIELDS, historyOf, latestMeasurements, unitOf } from "../data/trends";
+  import { FIELDS, historyOf, latestMeasurements, shownMeasure, storedMeasure, unitOf } from "../data/trends";
   import { amount, fmtWeight } from "../data/workouts";
   import Dialog from "../ui/Dialog.svelte";
   import { health } from "./healthData.svelte";
@@ -17,7 +17,7 @@
     if (!open) return;
     untrack(() => {
       const day = history.find(([d]) => d === dateId)?.[1] ?? {};
-      texts = Object.fromEntries(FIELDS.map((f) => [f, day[f] ? fmtWeight(day[f]) : ""]));
+      texts = Object.fromEntries(FIELDS.map((f) => [f, day[f] ? fmtWeight(shownMeasure(f, day[f])) : ""]));
     });
   });
   const valid = (f: string, t: string) => {
@@ -36,7 +36,7 @@
       }
       for (const f of FIELDS) {
         const t = (texts[f] ?? "").trim();
-        if (t) cur[f] = amount(t)!;
+        if (t) cur[f] = storedMeasure(f, amount(t)!);
         else delete cur[f];
       }
       return { ...r, measurementsJson: JSON.stringify(cur) };
@@ -52,7 +52,7 @@
       {@const last = latest.find((l) => l.field === f)}
       <div>
         <label class="field-label" for="m-{f.replace(' ', '-')}">{f} ({unitOf(f)})</label>
-        <input id="m-{f.replace(' ', '-')}" class="field" inputmode="decimal" placeholder={last ? `Last: ${fmtWeight(last.value)}` : ""} bind:value={texts[f]} />
+        <input id="m-{f.replace(' ', '-')}" class="field" inputmode="decimal" placeholder={last ? `Last: ${fmtWeight(shownMeasure(f, last.value))}` : ""} bind:value={texts[f]} />
         {#if !valid(f, texts[f] ?? "")}<p class="error-text">{f === "Body fat" ? "Up to 70 %" : "Up to 300 cm"}</p>{/if}
       </div>
     {/each}

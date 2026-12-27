@@ -1,17 +1,23 @@
-// The open space's editor: its block tree, Undo/Redo (snapshots of the tree; typing in one block groups
-// into one step), and where the caret should go next. Every block component reaches it through context.
+// The open space's editor: its block tree, Undo/Redo (earlier trees; typing in one block groups into one
+// step), and where the caret should go next. Every block component reaches it through context.
+// The tree is never changed in place: every edit makes a new tree that shares the untouched blocks, so
+// Undo keeps the old trees themselves (no copies) and an id -> block index is built once per change.
 import { getContext, setContext } from "svelte";
 import {
-  CONTAINERS, find, flatten, indent, insertAfter, insertChild, move, moveBefore, newBlock, outdent, removeBlock, reId, TEXT_TYPES, update,
+  CONTAINERS, flatten, indent, insertAfter, insertChild, move, moveBefore, newBlock, outdent, removeBlock, reId, TEXT_TYPES, update,
   type Block,
   type Space,
 } from "../data/spaces";
 
 const KEY = Symbol("space-editor");
+/** An Undo step: the tree as it was (trees are never changed in place) and the page's own fields */
+type Step = { blocks: Block[]; page: unknown };
+/** A block, where it sits, and whether it (or a block it's inside) is locked */
+type Place = { block: Block; path: number[]; parent: Block | null; locked: boolean };
 const LIMIT = 200;
 
 export class Editor {
-  blocks = $state<Block[]>([]);
+  blocks = $state.raw<Block[]>([]);
   readOnly = $state(false);
   /** The block (and caret offset) that should take focus once it's drawn */
   focusAt = $state<{ id: string; at: number | "end" } | null>(null);
@@ -25,6 +31,8 @@ export class Editor {
   selected = $state<string[]>([]);
   /** The timeline event whose canvas fills the page (null = the space itself) */
   canvas = $state<string | null>(null);
+  /** Draw every block of a very long page (finding, printing) */
+  showAll = $state(false);
   canUndo = $state(false);
   canRedo = $state(false);
   /** The other spaces (for links), and how to open or create one: set by the page */
@@ -38,14 +46,18 @@ export class Editor {
   createLinkedSpace: () => Promise<Space | null> = async () => null;
   /** Page fields (title, icon, cover, tags) kept with the blocks in Undo: read and written by the page */
   pageState: { get: () => unknown; set: (v: unknown) => void } | null = null;
-  #past: string[] = [];
-  #future: string[] = [];
+  #past: Step[] = [];
+  #future: Step[] = [];
   #group = "";
   #groupAt = 0;
 
+  /** Changes kept out of Undo (a running timer): the latest value per block, put back after Undo/Redo */
+  #quiet = new Map<string, Partial<Block>>();
+
   constructor(
     blocks: Block[],
-    private onchange: (blocks: Block[]) => void,
+    /** `quiet`: a change that isn't an edit (a timer ticking over), so the page's "last edited" stays */
+    private onchange: (blocks: Block[], quiet?: boolean) => void,
   ) {
     this.blocks = blocks;
   }
@@ -63,20 +75,28 @@ export class Editor {
     this.blocks = next;
     this.#sync();
   }
-  #snap = () => JSON.stringify({ blocks: $state.snapshot(this.blocks), page: this.pageState?.get() ?? null });
-  #restore(raw: string) {
-    const { blocks, page } = JSON.parse(raw);
+  #snap = (): Step => ({ blocks: this.blocks, page: this.pageState?.get() ?? null });
+  #restore({ blocks, page }: Step) {
     const pageChanged = JSON.stringify(page) !== JSON.stringify(this.pageState?.get() ?? null);
-    const blocksChanged = JSON.stringify(blocks) !== JSON.stringify($state.snapshot(this.blocks));
+    const blocksChanged = blocks !== this.blocks;
     if (page !== null && pageChanged) this.pageState?.set(page);
-    this.blocks = blocks;
+    // A timer keeps running through Undo: its latest state goes back into the older tree
+    let tree = blocks;
+    for (const [id, patch] of this.#quiet) tree = update(tree, id, patch);
+    this.blocks = tree;
     return blocksChanged;
+  }
+  /** Changes a block without an Undo step or a new "last edited" (a timer starting, pausing, ending). */
+  quiet(id: string, patch: Partial<Block>) {
+    this.#quiet.set(id, { ...this.#quiet.get(id), ...patch });
+    this.blocks = update(this.blocks, id, patch);
+    this.onchange(this.blocks, true);
   }
   /** Records a change of the page's own fields (title, icon…) as an Undo step; `before` is the old value. */
   pageChanged(before: unknown, group = "") {
     const now = Date.now();
     if (!(group && group === this.#group && now - this.#groupAt < 1000)) {
-      this.#past.push(JSON.stringify({ blocks: $state.snapshot(this.blocks), page: before }));
+      this.#past.push({ blocks: this.blocks, page: before });
       if (this.#past.length > LIMIT) this.#past.shift();
     }
     this.#group = group;
@@ -107,26 +127,38 @@ export class Editor {
     if (save) this.onchange(this.blocks);
   }
 
+  // ---- Where each block is: built once per tree (reading it from a $derived follows the tree)
+  #ix: { tree: Block[]; map: Map<string, Place> } | null = null;
+  #index(): Map<string, Place> {
+    const tree = this.blocks;
+    if (this.#ix?.tree === tree) return this.#ix.map;
+    const map = new Map<string, Place>();
+    const walk = (list: Block[], path: number[], parent: Block | null, lockedAbove: boolean) => {
+      list.forEach((b, i) => {
+        const at = [...path, i];
+        const locked = lockedAbove || b.isLocked;
+        map.set(b.id, { block: b, path: at, parent, locked });
+        if (b.children.length) walk(b.children, at, b, locked);
+      });
+    };
+    walk(tree, [], null, false);
+    this.#ix = { tree, map };
+    return map;
+  }
+
   // ---- Edits (each is one Undo step unless grouped)
-  get = (id: string) => find(this.blocks, id)?.block ?? null;
+  get = (id: string) => this.#index().get(id)?.block ?? null;
   /** Inside a locked block (or the editor is read-only): the block can't be moved, removed or unlocked. */
   isFixed(id: string): boolean {
     if (this.readOnly) return true;
-    const p = this.parentOf(id);
-    return !!p && this.isReadOnly(p.id);
+    const ix = this.#index();
+    const p = ix.get(id)?.parent;
+    return !!p && !!ix.get(p.id)?.locked;
   }
   /** Read-only: the whole editor, the block itself, or a locked block it sits inside (a card's lines). */
   isReadOnly(id: string): boolean {
     if (this.readOnly) return true;
-    const at = find(this.blocks, id);
-    if (!at) return false;
-    let list = this.blocks;
-    for (const i of at.path) {
-      const b = list[i];
-      if (b.isLocked) return true;
-      list = b.children;
-    }
-    return false;
+    return !!this.#index().get(id)?.locked;
   }
   update = (id: string, patch: Partial<Block> | ((b: Block) => Block), group = "") => this.set(update(this.blocks, id, patch), group);
   insertAfter(afterId: string | null, nb: Block, focus = true) {
@@ -157,7 +189,7 @@ export class Editor {
   moveTo(id: string, targetId: string, after: boolean) {
     if (id === targetId) return;
     const b = this.get(id);
-    if (!b || find(b.children, targetId)) return;
+    if (!b || flatten(b.children).some((x) => x.block.id === targetId)) return;
     const rest = removeBlock(this.blocks, id);
     this.set(after ? insertAfter(rest, targetId, b) : moveBefore([...rest, b], id, targetId));
   }
@@ -191,20 +223,15 @@ export class Editor {
   }
   /** The block before this one in its own list (Backspace joins onto it). */
   previousSibling(id: string): Block | null {
-    const at = find(this.blocks, id);
+    const at = this.#index().get(id);
     if (!at) return null;
-    let siblings = this.blocks;
-    for (const i of at.path.slice(0, -1)) siblings = siblings[i].children;
+    const siblings = at.parent ? at.parent.children : this.blocks;
     return siblings[at.path[at.path.length - 1] - 1] ?? null;
   }
   parentOf(id: string): Block | null {
-    const at = find(this.blocks, id);
-    if (!at || at.path.length < 2) return null;
-    let p = this.blocks[at.path[0]];
-    for (const i of at.path.slice(1, -1)) p = p.children[i];
-    return p;
+    return this.#index().get(id)?.parent ?? null;
   }
-  count = () => flatten(this.blocks).length;
+  count = () => this.#index().size;
 
   // ---- Whole-block selection
   /** The list the editor shows: the space, or the open timeline event's canvas */
@@ -246,7 +273,7 @@ export class Editor {
   }
   /** Removes the picked blocks in one Undo step; returns how to bring them back. */
   deleteSelected(): () => void {
-    const before = $state.snapshot(this.blocks) as Block[];
+    const before = this.blocks;
     const ids = this.selected.filter((id) => !this.isFixed(id));
     let tree = this.blocks;
     for (const id of ids) tree = removeBlock(tree, id);

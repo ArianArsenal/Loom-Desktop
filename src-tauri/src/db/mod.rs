@@ -57,9 +57,16 @@ const EXTRA_SQL: &[&str] = &[
 ];
 const DB_VERSION: i32 = 1;
 
+/// Writes the write-ahead log into the database file and empties it (on quit, after an import), so
+/// `loom.db` alone holds everything.
+pub fn checkpoint(conn: &Connection) {
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+}
+
 pub fn open(path: &Path, foods_seed: &[u8]) -> Result<Connection, String> {
     let conn = Connection::open(path).map_err(e)?;
-    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;").map_err(e)?;
+    // The write-ahead log is cut back to 4 MB after each checkpoint, so it never stays large
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA journal_size_limit=4194304;").map_err(e)?;
     let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(e)?;
     if version == 0 {
         let tx = conn.unchecked_transaction().map_err(e)?;
@@ -172,11 +179,12 @@ pub struct Query {
     pub order: Option<String>,
     pub desc: bool,
     pub limit: Option<i64>,
+    /// Only these columns (empty = all): long histories skip the big JSON fields they don't use
+    pub columns: Vec<String>,
 }
 
-pub fn list(conn: &Connection, table_name: &str, q: &Query) -> Result<Vec<Value>, String> {
-    let t = table(table_name)?;
-    let mut sql = format!("SELECT * FROM `{}`", t.name);
+/// The WHERE part of a query (eq and range) and its arguments.
+fn where_of(t: &Table, q: &Query) -> Result<(String, Vec<Sql>), String> {
     let mut args: Vec<Sql> = vec![];
     let mut wh: Vec<String> = vec![];
     for (k, v) in &q.eq {
@@ -190,9 +198,25 @@ pub fn list(conn: &Connection, table_name: &str, q: &Query) -> Result<Vec<Value>
         args.push(to_sql(c, from));
         args.push(to_sql(c, to));
     }
-    if !wh.is_empty() {
-        sql += &format!(" WHERE {}", wh.join(" AND "));
-    }
+    Ok((if wh.is_empty() { String::new() } else { format!(" WHERE {}", wh.join(" AND ")) }, args))
+}
+
+/// How many rows a query would list (eq and range only).
+pub fn count(conn: &Connection, table_name: &str, q: &Query) -> Result<i64, String> {
+    let t = table(table_name)?;
+    let (wh, args) = where_of(t, q)?;
+    conn.prepare_cached(&format!("SELECT COUNT(*) FROM `{}`{wh}", t.name)).map_err(e)?.query_row(params_from_iter(args), |r| r.get(0)).map_err(e)
+}
+
+pub fn list(conn: &Connection, table_name: &str, q: &Query) -> Result<Vec<Value>, String> {
+    let t = table(table_name)?;
+    let (wh, args) = where_of(t, q)?;
+    let cols = if q.columns.is_empty() {
+        "*".to_string()
+    } else {
+        q.columns.iter().map(|c| t.column(c).map(|_| format!("`{c}`"))).collect::<Result<Vec<_>, _>>()?.join(", ")
+    };
+    let mut sql = format!("SELECT {cols} FROM `{}`{wh}", t.name);
     if let Some(o) = &q.order {
         t.column(o)?;
         sql += &format!(" ORDER BY `{o}` {}", if q.desc { "DESC" } else { "ASC" });
@@ -285,6 +309,36 @@ pub fn delete(conn: &Connection, table_name: &str, eq: &Map<String, Value>) -> R
 
 /// Food search like the phone: full-text prefix match on every word first, then plain "contains".
 /// lang: "en" = names without Persian letters, "fa" = names with them, anything else = all
+/// English names of Persian dishes (the Persian names are what the food list has), so "kebab" or
+/// "ghormeh sabzi" also finds them.
+const PERSIAN_ALIASES: &[(&str, &str)] = &[
+    ("kebab", "کباب"), ("kabab", "کباب"), ("kabob", "کباب"), ("koobideh", "کوبیده"), ("joojeh", "جوجه"), ("jujeh", "جوجه"),
+    ("ghormeh", "قورمه"), ("ghorme", "قورمه"), ("sabzi", "سبزی"), ("gheymeh", "قیمه"), ("fesenjan", "فسنجان"), ("fesenjoon", "فسنجان"),
+    ("tahdig", "ته دیگ"), ("polo", "پلو"), ("polow", "پلو"), ("chelo", "چلو"), ("zereshk", "زرشک"), ("baghali", "باقالی"),
+    ("ash", "آش"), ("reshteh", "رشته"), ("abgoosht", "آبگوشت"), ("dizi", "دیزی"), ("kotlet", "کتلت"), ("kuku", "کوکو"), ("kookoo", "کوکو"),
+    ("halim", "حلیم"), ("sholeh", "شله"), ("doogh", "دوغ"), ("kashk", "کشک"), ("lavash", "لواش"), ("barbari", "بربری"), ("sangak", "سنگک"),
+    ("taftoon", "تافتون"), ("mast", "ماست"), ("khoresh", "خورش"), ("khoresht", "خورش"), ("adas", "عدس"), ("dolmeh", "دلمه"),
+    ("mirza ghasemi", "میرزا قاسمی"), ("kashke bademjan", "کشک بادمجان"), ("bademjan", "بادمجان"), ("faloodeh", "فالوده"), ("bastani", "بستنی"),
+];
+/// Other spellings people type for foods in the English list
+const SPELLINGS: &[(&str, &str)] = &[("nan", "naan"), ("yoghurt", "yogurt"), ("yoghourt", "yogurt"), ("donut", "doughnut"), ("ketchup", "catsup"), ("bbq", "barbecue"), ("hummous", "hummus"), ("houmous", "hummus")];
+/// Words that make a food the usual one ("chicken breast", "rice, white, cooked") or an odd cut
+const COMMON: &[&str] = &["breast", "white", "cooked", "raw", "plain", "boiled", "grilled", "roasted", "steamed", "fresh", "whole", "baked"];
+const ODD: &[&str] = &["feet", "skin", "kiev", "back", "liver", "gizzard", "giblets", "neck", "heart", "cake", "milk", "chips", "split", "dirty"];
+
+/// How well a food's name fits the words typed (lower is better): the name itself, the words at the
+/// start, whole words rather than parts of words ("nan" isn't "banana"), then usual foods and short names.
+fn food_rank(name: &str, words: &[String]) -> (u8, u8, u8, i32, usize) {
+    let lower = name.to_lowercase();
+    let name_words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let typed = words.join(" ");
+    let exact = (lower.trim() == typed) as u8 ^ 1;
+    let starts = (lower.starts_with(&typed) || name_words.first().is_some_and(|w| words.first().is_some_and(|q| w == q))) as u8 ^ 1;
+    let whole = words.iter().all(|q| name_words.iter().any(|w| w == q || (w.starts_with(q.as_str()) && q.chars().count() >= 4))) as u8 ^ 1;
+    let usual = name_words.iter().filter(|w| COMMON.contains(w)).count() as i32 - 2 * name_words.iter().filter(|w| ODD.contains(w)).count() as i32;
+    (exact, whole, starts, -usual, name.chars().count())
+}
+
 pub fn search_foods(conn: &Connection, text: &str, limit: i64, lang: &str) -> Result<Vec<Value>, String> {
     let filter = match lang {
         "fa" => " AND food_items.name GLOB '*[\u{0600}-\u{06FF}]*'",
@@ -292,31 +346,56 @@ pub fn search_foods(conn: &Connection, text: &str, limit: i64, lang: &str) -> Re
         _ => "",
     };
     let t = table("food_items")?;
-    let words: Vec<String> = text
-        .split_whitespace()
-        .map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
-        .filter(|w| !w.is_empty())
-        .map(|w| format!("{w}*"))
-        .collect();
+    // Arabic-keyboard letters (ي ك ى) are the Persian ones (ی ک), and a half-space (ZWNJ) splits words
+    // like a space does
+    let text = text.replace('ي', "ی").replace('ى', "ی").replace('ك', "ک").replace(['\u{200c}', '\u{200d}'], " ");
+    let clean = |s: &str| -> Vec<String> {
+        s.split_whitespace().map(|w| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()).filter(|w| !w.is_empty()).collect()
+    };
+    let words: Vec<String> = clean(&text).into_iter().map(|w| SPELLINGS.iter().find(|(a, _)| *a == w).map(|(_, b)| b.to_string()).unwrap_or(w)).collect();
     if words.is_empty() {
         return Ok(vec![]);
     }
-    let mut found = rows(
-        conn,
-        t,
-        &format!(
-            "SELECT food_items.* FROM food_items JOIN food_items_fts ON food_items.rowid = food_items_fts.rowid
-             WHERE food_items_fts MATCH ?{filter} ORDER BY food_items.isUserCreated DESC, length(food_items.name) LIMIT ?"
-        ),
-        vec![Sql::Text(words.join(" ")), Sql::Integer(limit)],
-    )?;
-    if (found.len() as i64) < limit {
-        let more = rows(
+    let fts = |ws: &[String]| -> Result<Vec<Value>, String> {
+        rows(
             conn,
             t,
-            &format!("SELECT * FROM food_items WHERE name LIKE '%' || ? || '%'{filter} ORDER BY isUserCreated DESC, length(name) LIMIT ?"),
-            vec![Sql::Text(text.trim().to_string()), Sql::Integer(limit)],
+            &format!(
+                "SELECT food_items.* FROM food_items JOIN food_items_fts ON food_items.rowid = food_items_fts.rowid
+                 WHERE food_items_fts MATCH ?{filter} LIMIT 600"
+            ),
+            vec![Sql::Text(ws.iter().map(|w| format!("{w}*")).collect::<Vec<_>>().join(" "))],
+        )
+    };
+    // The best matches first: own foods, then by how well the name fits
+    let mut found = fts(&words)?;
+    found.sort_by_key(|f| (f["isUserCreated"] != Value::Bool(true), food_rank(f["name"].as_str().unwrap_or_default(), &words)));
+    found.truncate(limit as usize);
+    // English words for a Persian dish: its Persian foods follow the English ones
+    if lang != "en" {
+        let typed = words.join(" ");
+        let persian: Vec<String> = PERSIAN_ALIASES.iter().filter(|(en, _)| typed.contains(en)).map(|(_, fa)| fa.to_string()).collect();
+        if !persian.is_empty() {
+            let mut more = fts(&clean(&persian.join(" ")))?;
+            more.sort_by_key(|f| f["name"].as_str().unwrap_or_default().chars().count());
+            for m in more {
+                if (found.len() as i64) < limit && !found.iter().any(|f| f["id"] == m["id"]) {
+                    found.push(m);
+                }
+            }
+        }
+    }
+    if (found.len() as i64) < limit {
+        let mut more = rows(
+            conn,
+            t,
+            &format!(
+                "SELECT * FROM food_items WHERE replace(replace(replace(replace(name, 'ي', 'ی'), 'ى', 'ی'), 'ك', 'ک'), char(8204), ' ') LIKE '%' || ? || '%'{filter}
+                 ORDER BY isUserCreated DESC, length(name) LIMIT ?"
+            ),
+            vec![Sql::Text(text.split_whitespace().collect::<Vec<_>>().join(" ")), Sql::Integer(limit)],
         )?;
+        more.sort_by_key(|f| food_rank(f["name"].as_str().unwrap_or_default(), &words));
         for m in more {
             if (found.len() as i64) < limit && !found.iter().any(|f| f["id"] == m["id"]) {
                 found.push(m);

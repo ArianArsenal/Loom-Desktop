@@ -1,23 +1,27 @@
 <script lang="ts">
+  import { fromWeight, showHeight, showWeight, toWeight, weightText, weightUnit, imperial, fromLength, toLength, lengthUnit } from "$lib/units";
   // One day in Calendar (the phone's day card): fuel and water, meals, supplements, workouts,
   // skincare, sleep / weight / measurements, tasks and the journal entry. Past days can be edited.
+  import { targetsFor, trainedOn } from "../data/body";
   import { goto } from "$app/navigation";
   import { birthdayLine, type Birthday } from "../data/birthdays";
   import { tasksOfDay } from "../data/calendar";
   import { fmtNum, removeMeal, restoreMeal, setTotals, type ConsumedFoodLog } from "../data/food";
-  import { containers, logContainer, removeLastDrink, selectedContainer } from "../data/hydration";
+  import { containers, logContainer, selectedContainer, takeLastDrink } from "../data/hydration";
   import { entryPreview, moodFace, moodLabel, type DiaryNote } from "../data/journal";
   import { decodeList, list, versions } from "../data/live.svelte";
   import { emptyRecord, getRecord, type DailyRecord } from "../data/records";
   import { productNames, roster, setRoutineDone, stepId, supplementScheduled, toggleStep, toggleSupplement, type SkincareRoutine } from "../data/routines";
   import { products as productsOf } from "../data/skincare";
   import { timeRank } from "../data/supplements";
-  import { deleteTask, restoreTask, toggleDone, type Task } from "../data/tasks";
+  import { setCheck, status, type Habit, type HabitCheck } from "../data/habits";
+  import Glyph from "../ui/Glyph.svelte";
+  import { deleteTask, restoreTask, setStatus, toggleDone, type Task } from "../data/tasks";
   import { rightClick } from "../ui/rightClick.svelte";
   import TaskEditor from "../home/TaskEditor.svelte";
   import { FIELDS, unitOf } from "../data/trends";
   import { deleteExercise, fmtWeight, restoreExercises, setSummary, setsOf, toggleCompletion, whole, type Exercise } from "../data/workouts";
-  import { formatClock, homeDateLabel, isJalali } from "../dates.svelte";
+  import { addDays, clock, formatClock, homeDateLabel, isJalali } from "../dates.svelte";
   import LogMealDialog from "../home/LogMealDialog.svelte";
   import LogWorkoutDialog from "../health/LogWorkoutDialog.svelte";
   import MeasurementsDialog from "../health/MeasurementsDialog.svelte";
@@ -72,7 +76,7 @@
     }
   });
   const dayTasks = $derived(tasksOfDay(tasks, dateId));
-  const target = $derived(prefs.int("target_calories", 2500));
+  const target = $derived(targetsFor(dateId, trainedOn(health.exercises, dateId)).calories);
   const waterStep = $derived(selectedContainer()?.volumeMl ?? prefs.int("default_water_increment", 250));
 
   // ---- Food
@@ -81,6 +85,39 @@
   let detailsOpen = $state(false);
   let editTask = $state<Task | null>(null);
   let taskOpen = $state(false);
+
+  // Ctrl+N on this page
+  $effect(() => {
+    const onNew = () => { editTask = null; taskOpen = true; };
+    window.addEventListener("loom:new", onNew);
+    return () => window.removeEventListener("loom:new", onNew);
+  });
+  /** A day that hasn't come yet: nothing to log (planning workouts and tasks still works) */
+  const future = $derived(dateId > clock.today);
+
+  // ---- Habits on this day: tick one forgotten earlier (days more than a week back ask first)
+  let habitRows = $state<{ h: Habit; done: boolean }[]>([]);
+  $effect(() => {
+    const id = dateId;
+    versions.of("habits");
+    versions.of("habit_checks");
+    Promise.all([list<Habit>("habits", { order: "orderIndex" }), list<HabitCheck>("habit_checks", { eq: { dateId: id } })]).then(([hs, cs]) => {
+      const checked = new Set(cs.map((c) => c.habitId));
+      habitRows = hs.filter((h) => !h.archived).flatMap((h) => {
+        const st = status(h, id, checked.has(h.id) ? new Set([id]) : new Set());
+        return st === null ? [] : [{ h, done: st }];
+      });
+    });
+  });
+  let askHabit = $state<{ h: Habit; done: boolean } | null>(null);
+  async function tickHabit(h: Habit, done: boolean) {
+    if (dateId < addDays(clock.today, -7)) return void (askHabit = { h, done: !done });
+    await setCheck(h.id, dateId, !done);
+  }
+  async function tickTask(t: Task) {
+    const saved = await toggleDone(t);
+    if (!t.isCompleted) snackbar.undo(`“${t.title}” done`, () => setStatus(saved, t.status));
+  }
   async function delMeal(m: ConsumedFoodLog) {
     const day = dateId;
     detailsOpen = false;
@@ -120,7 +157,7 @@
   // ---- Sleep / weight / measurements
   let metrics: DayMetricsDialogs;
   let measureOpen = $state(false);
-  const measureSummary = $derived(FIELDS.filter((f) => measurements[f]).map((f) => `${f} ${fmtWeight(measurements[f])} ${unitOf(f)}`).join(", "));
+  const measureSummary = $derived(FIELDS.filter((f) => measurements[f]).map((f) => `${f} ${fmtWeight(f === "Body fat" ? measurements[f] : Math.round(toLength(measurements[f]) * 10) / 10)} ${f === "Body fat" ? "%" : lengthUnit()}`).join(", "));
 
   const journalText = $derived.by(() => {
     if (!journal) return "Write about this day...";
@@ -148,28 +185,30 @@
               stroke-dasharray="{Math.min(1, record.calories / target) * ringC} {ringC}" transform="rotate(-90 23 23)" />
           {/if}
         </svg>
-        <span><b>{record.calories}</b><small>kcal</small></span>
+        <span><b>{record.calories.toLocaleString("en")}</b><small>kcal</small></span>
       </div>
       <div class="spacer">
         <div class="row tight">
           <b class="small">Fuel</b>
-          <button class="icon-btn mini" aria-label="Edit macros" onclick={openMacros}><Icon name="edit" size={14} /></button>
+          {#if !future}<button class="icon-btn mini" aria-label="Edit macros" onclick={openMacros}><Icon name="edit" size={14} /></button>{/if}
         </div>
         <span class="small muted">P: {record.protein}g  C: {record.carbs}g  F: {record.fats}g</span>
       </div>
       <div class="water">
+        {#if !future}
         <div class="row tight">
-          <button class="icon-btn mini" aria-label="Remove last drink" onclick={() => removeLastDrink(dateId, waterStep)}><Icon name="remove" size={16} /></button>
+          <button class="icon-btn mini" aria-label="Remove last drink" onclick={async () => { const { label, undo } = await takeLastDrink(dateId, waterStep); snackbar.undo(label, undo); }}><Icon name="remove" size={16} /></button>
           <span aria-hidden="true">💧</span>
           <button class="icon-btn mini" aria-label="Add {waterStep} ml water" onclick={addWater}><Icon name="add" size={16} /></button>
         </div>
+        {/if}
         <b class="small" aria-label="Water {(record.waterIntakeMl / 1000).toFixed(2)} litres">{(record.waterIntakeMl / 1000).toFixed(2)} L</b>
       </div>
     </div>
 
     <div class="body">
     <div class="sec">
-      <div class="row"><span class="label spacer">Nutrition</span><button class="btn text small-btn" onclick={() => (mealOpen = true)}>+ Add Food</button></div>
+      <div class="row"><span class="label spacer">Nutrition</span>{#if !future}<button class="btn text small-btn" onclick={() => (mealOpen = true)}>+ Add Food</button>{/if}</div>
       {#each meals as m (m.id)}
         <div class="row line" {@attach rightClick(() => [
           { label: "Details", run: () => { details = m; detailsOpen = true; } },
@@ -177,8 +216,10 @@
         ], `${m.foodName} options`)}>
           <button class="entry" onclick={() => { details = m; detailsOpen = true; }}>
             <span aria-hidden="true">{m.emoji}</span>
-            <span class="spacer ellipsis" dir="auto">{m.foodName}</span>
-            <span class="small">· {m.calories} kcal</span>
+            <!-- The name keeps its own direction; the calories stay right after it -->
+            <span class="ellipsis"><bdi>{m.foodName}</bdi></span>
+            <span class="small">· {m.calories.toLocaleString("en")} kcal</span>
+            <span class="spacer"></span>
             <span class="small muted">{formatClock(m.timestamp)}</span>
           </button>
           <button class="icon-btn mini" aria-label="Remove {m.foodName}" onclick={() => delMeal(m)}><Icon name="close" size={14} /></button>
@@ -188,11 +229,24 @@
       {/each}
     </div>
 
+    {#if habitRows.length && !future}
+      <div class="sec">
+        <span class="label">Habits</span>
+        {#each habitRows as r (r.h.id)}
+          <button class={["tick", { done: r.done }]} role="checkbox" aria-checked={r.done} onclick={() => tickHabit(r.h, r.done)}>
+            <Icon name={r.done ? "checkCircle" : "circle"} size={16} />
+            <span aria-hidden="true"><Glyph value={r.h.emoji} size={16} /></span>
+            <span class="spacer" dir="auto">{r.h.name}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
     <div class="sec">
       <div class="row"><span class="label spacer">Supplements</span><button class="btn text small-btn" onclick={() => suppDialogs.openStack()}>Manage</button></div>
       {#each supplements as s (s.id)}
         {@const done = taken.has(s.id)}
-        <button class={["tick", { done }]} role="checkbox" aria-checked={done} onclick={() => toggleSupplement(s.id, dateId)}
+        <button class={["tick", { done }]} role="checkbox" aria-checked={done} disabled={future} title={future ? "This day hasn't come yet" : undefined} onclick={() => toggleSupplement(s.id, dateId)}
           {@attach rightClick(() => [
             { label: done ? "Mark not taken" : "Mark taken", run: () => toggleSupplement(s.id, dateId) },
             { label: "Edit", run: () => suppDialogs.openEditor(s) },
@@ -221,7 +275,7 @@
           <button class="icon-btn mini" aria-label="Delete {e.exerciseName}" onclick={() => delExercise(e)}><Icon name="close" size={14} /></button>
         </div>
       {:else}
-        <p class="small muted">Rest day.</p>
+        <p class="small muted">{future ? "Nothing planned." : dateId === clock.today ? "No workout yet." : "Rest day."}</p>
       {/each}
     </div>
 
@@ -263,6 +317,7 @@
       {/each}
     </div>
 
+    {#if !future}
     <div class="sec">
       <span class="label">Daily Metrics</span>
       <button class="metric" onclick={() => metrics.openSleep(record)} {@attach rightClick(() => [{ label: record.sleepHours > 0 ? "Edit sleep" : "Log sleep", run: () => metrics.openSleep(record) }], "Sleep options")}>
@@ -276,38 +331,43 @@
       </button>
       <button class="metric" onclick={() => metrics.openWeight(record)} {@attach rightClick(() => [{ label: record.weightLogKg > 0 ? "Edit weight" : "Log weight", run: () => metrics.openWeight(record) }], "Weight options")}>
         <span aria-hidden="true">⚖️</span>
-        {#if record.weightLogKg > 0}<span class="spacer">Weight · {fmtWeight(record.weightLogKg)} kg</span>{:else}<span class="spacer link">Log Weight...</span>{/if}
+        {#if record.weightLogKg > 0}<span class="spacer">Weight · {showWeight(record.weightLogKg)}</span>{:else}<span class="spacer link">Log Weight...</span>{/if}
       </button>
       <button class="metric" onclick={() => (measureOpen = true)}>
         <span aria-hidden="true">📏</span>
         {#if measureSummary}<span class="spacer ellipsis2">Measurements · {measureSummary}</span>{:else}<span class="spacer link">Log Measurements...</span>{/if}
       </button>
     </div>
+    {/if}
 
     <div class="sec">
-      <span class="label">Tasks</span>
+      <div class="row"><span class="label spacer">Tasks</span><button class="btn text small-btn" onclick={() => { editTask = null; taskOpen = true; }}>+ Task</button></div>
       {#each dayTasks as t (t.id)}
-        <div class={["tick", "static", { done: t.isCompleted }]} role="checkbox" aria-checked={t.isCompleted} aria-readonly="true"
+        <!-- Click to tick it (with Undo); right-click to edit or delete -->
+        <button class={["tick", { done: t.isCompleted }]} role="checkbox" aria-checked={t.isCompleted} onclick={() => tickTask(t)}
           {@attach rightClick(() => [
             { label: "Edit", run: () => { editTask = t; taskOpen = true; } },
-            { label: t.isCompleted ? "Mark not done" : "Mark done", run: () => toggleDone(t) },
+            { label: t.isCompleted ? "Mark not done" : "Mark done", run: () => tickTask(t) },
             { label: "Delete", danger: true, run: async () => { await deleteTask(t); snackbar.undo(`Deleted “${t.title}”`, () => restoreTask(t)); } },
           ], `${t.title} options`)}>
           <Icon name={t.isCompleted ? "checkCircle" : "circle"} size={16} />
           <span class="spacer" dir="auto">{t.title}</span>
-        </div>
+        </button>
       {:else}
         <p class="small muted">No tasks scheduled.</p>
       {/each}
     </div>
 
-    <div class="sec">
-      <span class="label">Journal</span>
-      <button class="metric" onclick={() => goto(`/diary?date=${dateId}`)}>
-        <span aria-hidden="true">{(journal && moodFace(journal.mood)) || "📔"}</span>
-        <span class={["spacer", "ellipsis", { link: !journal }]} dir="auto">{journalText}</span>
-      </button>
-    </div>
+    <!-- The journal only reaches today: a future day has nothing to write about yet -->
+    {#if dateId <= clock.today}
+      <div class="sec">
+        <span class="label">Journal</span>
+        <button class="metric" onclick={() => goto(`/diary?date=${dateId}`)}>
+          <span aria-hidden="true">{(journal && moodFace(journal.mood)) || "📔"}</span>
+          <span class={["spacer", "ellipsis", { link: !journal }]} dir="auto">{journalText}</span>
+        </button>
+      </div>
+    {/if}
     </div>
   {/if}
 </section>
@@ -316,7 +376,11 @@
 <LogWorkoutDialog bind:open={workoutOpen} {dateId} />
 <MeasurementsDialog bind:open={measureOpen} {dateId} title="Measurements" />
 <SkincareEditor bind:this={skincare} />
-<TaskEditor bind:open={taskOpen} task={editTask} />
+<TaskEditor bind:open={taskOpen} task={editTask} date={dateId} />
+<Dialog open={askHabit !== null} onclose={() => (askHabit = null)} title={askHabit?.done ? "Tick an older day?" : "Untick an older day?"} confirmText={askHabit?.done ? "Tick it" : "Untick it"}
+  onconfirm={async () => { const a = askHabit!; askHabit = null; await setCheck(a.h.id, dateId, a.done); }}>
+  <p>{askHabit?.done ? "Mark" : "Unmark"} “{askHabit?.h.name}” for {homeDateLabel(dateId)}? Its streak counts it right away.</p>
+</Dialog>
 <SupplementDialogs bind:this={suppDialogs} />
 <DayMetricsDialogs bind:this={metrics} {dateId} />
 

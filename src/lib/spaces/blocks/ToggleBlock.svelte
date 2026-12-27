@@ -20,7 +20,8 @@
     <TextLine {block} placeholder="Toggle" />
   </div>
   {#if block.isExpanded}
-    <div class="inside">
+    <!-- Deep down, each level indents less, so text never squeezes to a letter per line -->
+    <div class="inside" style:padding-left={depth >= 3 ? "12px" : undefined}>
       {#if block.children.length}
         <BlockList blocks={block.children} depth={depth + 1} />
       {:else if !ed.isReadOnly(block.id)}

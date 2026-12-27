@@ -1,10 +1,12 @@
 // Colour roles from the phone's ui/theme/Theme.kt, as CSS variables on <html>.
 import { laptop, prefs } from "./prefs.svelte";
+import { isTestApp } from "./flavor";
 
 const SAGE = "#6B8E76";
 const ACCENT_WARM = "#DDBEA9";
 const TEXT_DARK = "#2C362F";
-const TEXT_MUTED = "#78857A";
+// Darker than the phone's #78857A so small hints are readable on white (about 5:1)
+const TEXT_MUTED = "#5F6B61";
 
 type RGB = [number, number, number];
 const rgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as RGB;
@@ -20,7 +22,21 @@ const luminance = (h: string) => {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
+const contrast = (a: string, b: string) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+};
+/** Text on a coloured fill: white or dark, whichever reads better */
+const textOn = (fill: string, darkText = TEXT_DARK) => (contrast(fill, "#FFFFFF") >= contrast(fill, darkText) ? "#FFFFFF" : darkText);
+/** A light accent (gold, teal) made a little deeper until it reads as text on the light background */
+function readable(p: string, bg = "#F9F8F4", min = 3): string {
+  let c = p;
+  for (let i = 0; i < 12 && contrast(c, bg) < min; i++) c = lerp(c, "#000000", 0.07);
+  return c;
+}
 
+/** Any colour as the phone's signed ARGB Int (for a custom accent) */
+export const argbOf = (hexColour: string) => (0xff000000 | parseInt(hexColour.slice(1, 7), 16)) | 0;
 /** The phone stores the accent as a signed ARGB Int; 0 = sage. */
 export function accentHex(argb: number): string {
   if (!argb) return SAGE;
@@ -31,9 +47,10 @@ export const ACCENTS: [number, string][] = [
   [0xffc0705a | 0, "Terracotta"], [0xffc49a3a | 0, "Gold"], [0xff4e9a9a | 0, "Teal"],
 ];
 
-function light(p: string): Record<string, string> {
+function light(accent: string): Record<string, string> {
+  const p = readable(accent);
   return {
-    primary: p, "on-primary": luminance(p) > 0.5 ? TEXT_DARK : "#FFFFFF",
+    primary: p, "on-primary": textOn(p),
     "primary-container": lerp(p, "#FFFFFF", 0.78), "on-primary-container": lerp(p, "#000000", 0.55),
     secondary: lerp(p, TEXT_MUTED, 0.45), "secondary-container": lerp(p, "#FFFFFF", 0.85), "on-secondary-container": TEXT_DARK,
     tertiary: ACCENT_WARM, "tertiary-container": lerp(ACCENT_WARM, "#FFFFFF", 0.6),
@@ -41,7 +58,8 @@ function light(p: string): Record<string, string> {
     "surface-variant": "#EDEBE4", "on-surface-variant": TEXT_MUTED,
     "surface-container-low": "#F6F5F0", "surface-container": "#F1F0EA",
     "surface-container-high": "#ECEAE3", "surface-container-highest": "#E6E4DC",
-    outline: "#B4B9B0", "outline-variant": "#DCDDD5",
+    // Field borders dark enough to see (the phone's #B4B9B0 was 2:1 on white)
+    outline: "#8E948B", "outline-variant": "#DCDDD5",
     error: "#B3261E", "error-container": "#FBE3E1", "on-error-container": "#7A1C17",
     scrim: "rgba(0,0,0,.32)",
   };
@@ -69,12 +87,13 @@ const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 /** The Christmas look (a laptop setting, on top of Light/Dark): red, pine green and gold, warm backgrounds. */
 export const festiveOn = () => laptop.bool("festive");
 function festive(roles: Record<string, string>, isDark: boolean): Record<string, string> {
-  const red = isDark ? "#E0605A" : "#B3261E";
+  // "Festive with my accent": the accent stays, the rest turns festive
+  const red = laptop.bool("festive_keep_accent") ? roles.primary : isDark ? "#E0605A" : "#B3261E";
   const pine = isDark ? "#5FA37A" : "#2E6B47";
   const gold = "#D9A441";
   return {
     ...roles,
-    primary: red, "on-primary": "#FFFFFF",
+    primary: red, "on-primary": textOn(red, "#1B1B1B"),
     "primary-container": isDark ? "#4A1714" : "#F9DEDA", "on-primary-container": isDark ? "#FFDAD5" : "#5C110D",
     secondary: pine, "secondary-container": isDark ? "#1F3A2A" : "#DCEFE2", "on-secondary-container": isDark ? "#CDEBD7" : "#123222",
     tertiary: gold, "tertiary-container": isDark ? "#4A3812" : "#FBEBC8",
@@ -90,10 +109,16 @@ function festive(roles: Record<string, string>, isDark: boolean): Record<string,
   };
 }
 
-export function applyTheme() {
+/** Whether the dark theme is showing (Dark, or System on a dark Windows) */
+export const isDarkTheme = () => {
   const mode = prefs.str("app_theme", "System");
-  const isDark = mode === "Dark" || (mode === "System" && systemDark.matches);
-  const p = accentHex(prefs.int("accent_color", 0));
+  return mode === "Dark" || (mode === "System" && systemDark.matches);
+};
+
+export function applyTheme() {
+  const isDark = isDarkTheme();
+  // Loom Test Features: purple unless an accent was picked, so it's never mistaken for the real Loom
+  const p = isTestApp && !prefs.int("accent_color", 0) ? "#7B4FB8" : accentHex(prefs.int("accent_color", 0));
   const base = isDark ? dark(p, prefs.bool("amoled_black")) : light(p);
   const roles = festiveOn() ? festive(base, isDark) : base;
   const root = document.documentElement;

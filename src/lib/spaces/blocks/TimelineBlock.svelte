@@ -278,6 +278,11 @@
     color: var(--on-surface);
     outline: none;
   }
+  /* An empty title still reads clearly in the dark theme */
+  .title::placeholder {
+    color: var(--on-surface-variant);
+    opacity: 1;
+  }
   .small-btn {
     min-height: 30px;
     font-size: 0.8rem;

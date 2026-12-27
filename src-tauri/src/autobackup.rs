@@ -20,12 +20,12 @@ fn now_ms() -> i64 {
 }
 
 /// Writes a backup into `folder` now and keeps only the newest four automatic ones there.
-pub fn backup_into(conn: &Connection, media_dir: &Path, folder: &Path) -> Result<PathBuf, String> {
+pub fn backup_into(json: &serde_json::Value, media_dir: &Path, folder: &Path) -> Result<PathBuf, String> {
     if !folder.is_dir() {
         return Err(format!("The backup folder can't be found: {}", folder.display()));
     }
     let dest = folder.join(format!("{PREFIX}{}.zip", chrono::Local::now().format("%Y-%m-%d")));
-    backup::export_zip(conn, media_dir, &dest)?;
+    backup::write_zip(json, Some(media_dir), &dest)?;
     // Older automatic backups beyond the newest four go (the user's own backups are never touched)
     let mut old: Vec<PathBuf> = std::fs::read_dir(folder)
         .map_err(db::e)?
@@ -41,8 +41,21 @@ pub fn backup_into(conn: &Connection, media_dir: &Path, folder: &Path) -> Result
 
 /// Backs up now (the "Back up now" button, or when a week has passed) and records the result.
 pub fn run(conn: &Connection, media_dir: &Path) -> Result<PathBuf, String> {
-    let folder = pref(conn, "auto_backup_folder").filter(|f| !f.is_empty()).ok_or("Choose a backup folder first")?;
-    match backup_into(conn, media_dir, Path::new(&folder)) {
+    run_with(|| conn, media_dir)
+}
+
+/// `run`, taking the database only to read the data and to note the result: the photos are zipped
+/// without it, so Loom keeps answering during a long backup.
+pub fn run_with<G: std::ops::Deref<Target = Connection>>(lock: impl Fn() -> G, media_dir: &Path) -> Result<PathBuf, String> {
+    let (folder, json) = {
+        let conn = lock();
+        let folder = pref(&conn, "auto_backup_folder").filter(|f| !f.is_empty()).ok_or("Choose a backup folder first")?;
+        (folder, backup::build_json(&conn)?)
+    };
+    let result = backup_into(&json, media_dir, Path::new(&folder));
+    let conn = lock();
+    let conn = &*conn;
+    match result {
         Ok(path) => {
             db::set_pref(conn, STORE, "auto_backup_last", "long", Some(&now_ms().to_string()))?;
             db::set_pref(conn, STORE, "auto_backup_error", "string", None)?;

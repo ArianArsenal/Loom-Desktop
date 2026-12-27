@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { showWeight } from "$lib/units";
   import { rightClick } from "../ui/rightClick.svelte";
   // Log a workout: one exercise (pre-filled from last time), or a routine — pick, build, edit, log.
   import { untrack } from "svelte";
@@ -153,7 +154,7 @@
     {#if stats?.last}
       <div class="row last">
         <span class="muted small spacer">
-          Last: {setSummary(setsOf(stats.last), stats.last.isTimeBased)} ({shortDateLabel(stats.last.dateId)}){stats.prWeight > 0 ? ` · PR ${fmtWeight(stats.prWeight)} kg` : ""}
+          Last: {setSummary(setsOf(stats.last), stats.last.isTimeBased)} ({shortDateLabel(stats.last.dateId)}){stats.prWeight > 0 ? ` · PR ${showWeight(stats.prWeight)}` : ""}
         </span>
         <button type="button" class="btn text" onclick={() => (historyOpen = true)}>History</button>
       </div>
@@ -201,7 +202,7 @@
   {#if stats}
     <p class="muted small">Top weight per session</p>
     {#each [...stats.sessions].reverse() as [d, w] (d)}
-      <div class="row hist"><span class="spacer">{shortDateLabel(d)}</span><b>{fmtWeight(w)} kg</b></div>
+      <div class="row hist"><span class="spacer">{shortDateLabel(d)}</span><b>{showWeight(w)}</b></div>
     {:else}
       <p class="muted">No finished sessions yet.</p>
     {/each}

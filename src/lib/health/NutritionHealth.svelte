@@ -1,11 +1,13 @@
 <script lang="ts">
+  import { targetsFor, trainedOn } from "../data/body";
+  import { number } from "../numbers";
   import { rightClick } from "../ui/rightClick.svelte";
   // Nutrition on Health: macro ring, macro lines, calories bar and every meal (servings / delete),
   // plus shortcuts: copy yesterday's meals and meal templates. Logging uses Home's Log Meal dialog.
   import { addDays, clock, formatClock } from "../dates.svelte";
   import { applyMealTemplate, changeServings, copyMeals, deleteMealTemplate, fmtNum, mealTemplates, removeMeal, restoreMeal, saveMealTemplate, type ConsumedFoodLog } from "../data/food";
   import { decodeList } from "../data/live.svelte";
-  import { prefs } from "../prefs.svelte";
+  import { laptop, prefs } from "../prefs.svelte";
   import LogMealDialog from "../home/LogMealDialog.svelte";
   import Card from "../ui/Card.svelte";
   import Dialog from "../ui/Dialog.svelte";
@@ -15,10 +17,7 @@
   import { health } from "./healthData.svelte";
 
   const r = $derived(health.record);
-  const t = $derived({
-    calories: prefs.int("target_calories", 2800), protein: prefs.int("target_protein", 140),
-    carbs: prefs.int("target_carbs", 350), fats: prefs.int("target_fats", 75),
-  });
+  const t = $derived(targetsFor(clock.today, trainedOn(health.exercises, clock.today)));
   const meals = $derived(decodeList<ConsumedFoodLog>(r.consumedFoodsJson).sort((a, b) => b.timestamp - a.timestamp));
   const over = $derived(t.calories > 0 && r.calories > t.calories);
   const fmt = (n: number) => n.toLocaleString();
@@ -43,11 +42,30 @@
         });
   });
 
+  // Meal slots (laptop only): by the time it was logged, or moved by hand (right-click)
+  const SLOTS = ["Breakfast", "Lunch", "Dinner", "Snacks"] as const;
+  type Slot = (typeof SLOTS)[number];
+  const moved = $derived(laptop.json<Record<string, Slot>>("meal_slots", {}));
+  function slotOf(m: ConsumedFoodLog): Slot {
+    const own = moved[String(m.id)];
+    if (own) return own;
+    const h = new Date(m.timestamp).getHours();
+    return h >= 4 && h < 11 ? "Breakfast" : h >= 11 && h < 16 ? "Lunch" : h >= 18 && h < 23 ? "Dinner" : "Snacks";
+  }
+  const moveSlot = (m: ConsumedFoodLog, slot: Slot) => laptop.setJson("meal_slots", { ...moved, [String(m.id)]: slot });
+
   let logOpen = $state(false);
+
+  // Ctrl+N on this page
+  $effect(() => {
+    const onNew = () => (logOpen = true);
+    window.addEventListener("loom:new", onNew);
+    return () => window.removeEventListener("loom:new", onNew);
+  });
   let editing = $state<ConsumedFoodLog | null>(null);
   let editOpen = $state(false);
   let servings = $state("");
-  const servingsValue = $derived(((v) => (Number.isFinite(v) && v > 0 ? v : null))(parseFloat(servings.replace(",", "."))));
+  const servingsValue = $derived(((v) => (Number.isFinite(v) && v > 0 && v <= 100 ? v : null))(number(servings) ?? NaN));
   function openMeal(m: ConsumedFoodLog) {
     editing = m;
     servings = fmtNum(m.servings);
@@ -118,21 +136,27 @@
   </div>
 
   <p class="meals-title">Meals today</p>
-  {#each meals as m (m.id)}
-    <button class="meal" onclick={() => openMeal(m)} {@attach rightClick(() => [
-      { label: "Edit servings", run: () => openMeal(m) },
-      { label: "Delete", danger: true, run: () => del(m) },
-    ], `${m.foodName} options`)}>
-      <span class="emoji" aria-hidden="true">{m.emoji}</span>
-      <span class="spacer text">
-        <span class="row name-row"><span class="serving">{fmtNum(m.servings)} × {m.servingUnit || "serving"}</span><b class="name" dir="auto">{m.foodName}</b></span>
-        <span class="small muted">{m.calories} kcal · P {m.protein} · C {m.carbs} · F {m.fats} g</span>
-      </span>
-      <span class="small muted">{formatClock(m.timestamp)}</span>
-    </button>
-  {:else}
-    <p class="muted">No meals logged yet.</p>
+  {#each SLOTS as slot (slot)}
+    {@const list = meals.filter((m) => slotOf(m) === slot)}
+    {#if list.length}
+      <p class="slot small"><b>{slot}</b><span class="muted"> · {fmt(Math.round(list.reduce((a, m) => a + m.calories, 0)))} kcal</span></p>
+      {#each list as m (m.id)}
+        <button class="meal" onclick={() => openMeal(m)} {@attach rightClick(() => [
+          { label: "Edit servings", run: () => openMeal(m) },
+          ...SLOTS.filter((x) => x !== slot).map((x) => ({ label: `Move to ${x}`, run: () => moveSlot(m, x) })),
+          { label: "Delete", danger: true, run: () => del(m) },
+        ], `${m.foodName} options`)}>
+          <span class="emoji" aria-hidden="true">{m.emoji}</span>
+          <span class="spacer text">
+            <span class="row name-row"><span class="serving">{fmtNum(m.servings)} × {m.servingUnit || "serving"}</span><b class="name" dir="auto">{m.foodName}</b></span>
+            <span class="small muted">{m.calories.toLocaleString("en")} kcal · P {m.protein} · C {m.carbs} · F {m.fats} g</span>
+          </span>
+          <span class="small muted">{formatClock(m.timestamp)}</span>
+        </button>
+      {/each}
+    {/if}
   {/each}
+  {#if !meals.length}<p class="muted">No meals logged yet.</p>{/if}
 </Card>
 
 <LogMealDialog bind:open={logOpen} />
@@ -153,7 +177,7 @@
     <label class="field-label" for="h-serv">Servings (× {editing.servingUnit || "serving"})</label>
     <input id="h-serv" class="field" inputmode="decimal" bind:value={servings} />
     {#if servingsValue === null}
-      <p class="error-text">Enter an amount above 0, like 1 or 0.5</p>
+      <p class="error-text">Enter an amount above 0 and up to 100, like 1 or 0.5</p>
     {:else}
       {@const k = servingsValue / (editing.servings > 0 ? editing.servings : 1)}
       <p class="small">{Math.round(editing.calories * k)} kcal · P {Math.round(editing.protein * k)} · C {Math.round(editing.carbs * k)} · F {Math.round(editing.fats * k)} g</p>
@@ -206,6 +230,9 @@
 </Dialog>
 
 <style>
+  .slot {
+    margin: 10px 0 2px;
+  }
   .top {
     display: flex;
     align-items: center;

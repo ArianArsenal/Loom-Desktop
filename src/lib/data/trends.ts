@@ -1,5 +1,6 @@
 // Trends and streaks (port of TrendMath.kt and the trends/streaks parts of HealthViewModel.kt),
 // fasting history (FastingMath) and body measurements (MeasurementMath).
+import { fromLength, lengthUnit, toLength } from "../units";
 import { addDays, logicalDateId } from "../dates.svelte";
 import { computeStreak, type Streak } from "./habits";
 import { decodeList } from "./live.svelte";
@@ -42,9 +43,10 @@ export interface Streaks {
   workoutsLast7Days: number;
 }
 
-/** The phone's four streaks over the last year. */
+/** The phone's four streaks, counted over all the history there is ("Best" is the best ever). */
 export function streaks(records: DailyRecord[], exercises: Exercise[], waterGoal: number, roster: SupplementItem[], routines: SkincareRoutine[], today: string): Streaks {
-  const from = addDays(today, -365);
+  const first = [...records.map((r) => r.dateId), ...exercises.map((e) => e.dateId)].filter((d): d is string => !!d && d <= today).sort()[0];
+  const from = first ?? today;
   const byDate = new Map(records.map((r) => [r.dateId, r]));
   // Only workouts actually done count; planned routine rows don't
   const workoutDays = new Set(exercises.filter((e) => e.dateId >= from && doneSets(e).length > 0).map((e) => e.dateId));
@@ -98,7 +100,10 @@ export function formatDuration(millis: number) {
 // ---- Measurements
 
 export const FIELDS = ["Waist", "Chest", "Arms", "Thighs", "Hips", "Neck", "Body fat"];
-export const unitOf = (f: string) => (f === "Body fat" ? "%" : "cm");
+export const unitOf = (f: string) => (f === "Body fat" ? "%" : lengthUnit());
+/** A measurement as shown (cm or in; body fat stays %) and back */
+export const shownMeasure = (f: string, v: number) => (f === "Body fat" ? v : Math.round(toLength(v) * 10) / 10);
+export const storedMeasure = (f: string, v: number) => (f === "Body fat" ? v : Math.round(fromLength(v) * 100) / 100);
 export interface MeasurementLatest {
   field: string;
   value: number;

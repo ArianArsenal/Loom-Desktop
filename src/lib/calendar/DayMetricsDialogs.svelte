@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromWeight, showHeight, showWeight, toWeight, weightText, weightUnit, imperial, fromLength, toLength, lengthUnit } from "$lib/units";
   // Calendar's sleep and weight dialogs for one day: set, change or delete (with Undo).
   import { logWeightOn, removeWeight, restoreWeight } from "../data/body";
   import { editRecord, type DailyRecord } from "../data/records";
@@ -32,14 +33,14 @@
   // ---- Weight: 20–250 kg, typed or nudged by ±1 / ±0.1
   let weightOpen = $state(false);
   let kgText = $state("");
-  const kg = $derived(((v) => (v !== null && v >= 20 && v <= 250 ? v : null))(amount(kgText)));
+  const kg = $derived(((v) => (v !== null && v >= 20 && v <= 250 ? v : null))(((t) => (t === null ? null : fromWeight(t)))(amount(kgText))));
   export function openWeight(r: DailyRecord) {
     current = r;
     const start = r.weightLogKg > 0 ? r.weightLogKg : prefs.int("bio_weight", 70);
-    kgText = Math.min(250, Math.max(20, start)).toFixed(1);
+    kgText = toWeight(Math.min(250, Math.max(20, start))).toFixed(1);
     weightOpen = true;
   }
-  const nudge = (by: number) => (kgText = Math.min(250, Math.max(20, (kg ?? 70) + by)).toFixed(1));
+  const nudge = (by: number) => (kgText = (toWeight(Math.min(250, Math.max(20, kg ?? 70))) + by).toFixed(1));
   async function deleteWeight() {
     const [w, day] = [current!.weightLogKg, dateId];
     weightOpen = false;
@@ -78,10 +79,10 @@
   }}>
   {#snippet extra()}{#if current && current.weightLogKg > 0}<button type="button" class="btn text danger" onclick={deleteWeight}>Delete</button>{/if}{/snippet}
   <div class="kg">
-    <input class="field big-input" inputmode="decimal" aria-label="Weight in kg" bind:value={kgText} />
-    <span class="big">kg</span>
+    <input class="field big-input" inputmode="decimal" aria-label="Weight in {weightUnit()}" bind:value={kgText} />
+    <span class="big">{weightUnit()}</span>
   </div>
-  {#if kg === null}<p class="error-text">Between 20 and 250 kg</p>{/if}
+  {#if kg === null}<p class="error-text">Between {showWeight(20)} and {showWeight(250)}</p>{/if}
   <div class="nudges">
     <button type="button" class="btn tonal" onclick={() => nudge(-1)}>-1</button>
     <button type="button" class="btn tonal" onclick={() => nudge(-0.1)}>-.1</button>

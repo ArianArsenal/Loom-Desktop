@@ -95,19 +95,24 @@ pub fn build_json(conn: &Connection) -> Result<Value, String> {
 }
 
 pub fn export_zip(conn: &Connection, media_dir: &Path, dest: &Path) -> Result<(), String> {
-    let json = build_json(conn)?;
+    write_zip(&build_json(conn)?, Some(media_dir), dest)
+}
+
+/// Writes a backup ZIP from data already read (no database needed, so the app keeps working while
+/// photos are zipped). `media_dir: None` leaves the media out (safety copies keep theirs in a pool).
+pub fn write_zip(json: &Value, media_dir: Option<&Path>, dest: &Path) -> Result<(), String> {
     let tmp = dest.with_extension("part");
     {
         let mut zip = zip::ZipWriter::new(fs::File::create(&tmp).map_err(e)?);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         zip.start_file("backup.json", opts).map_err(e)?;
-        zip.write_all(serde_json::to_string(&json).map_err(e)?.as_bytes()).map_err(e)?;
-        if let Ok(dir) = fs::read_dir(media_dir) {
+        zip.write_all(serde_json::to_string(json).map_err(e)?.as_bytes()).map_err(e)?;
+        if let Some(Ok(dir)) = media_dir.map(fs::read_dir) {
             for f in dir.flatten() {
                 let name = f.file_name().to_string_lossy().into_owned();
                 if is_media_name(&name) && f.path().is_file() {
                     zip.start_file(format!("media/{name}"), opts).map_err(e)?;
-                    zip.write_all(&fs::read(f.path()).map_err(e)?).map_err(e)?;
+                    std::io::copy(&mut fs::File::open(f.path()).map_err(e)?, &mut zip).map_err(e)?;
                 }
             }
         }
@@ -175,9 +180,28 @@ pub fn add_media(media_dir: &Path, media: &[(String, Vec<u8>)]) -> Result<usize,
 
 /// Replaces everything with the backup.
 pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<ImportResult, String> {
-    let Backup { root, media } = read_backup(src)?;
-    let root = &root;
+    let b = read_backup(src)?;
+    let media = write_media(media_dir, &b)?;
+    let rows = apply_backup(conn, &b.root)?;
+    Ok(ImportResult { rows, media })
+}
 
+/// Puts the backup's media files in the media folder (before its data goes in, so photos are there
+/// when the pages reload). Files a safety copy left in the pool come back too. Needs no database.
+pub fn write_media(media_dir: &Path, b: &Backup) -> Result<usize, String> {
+    fs::create_dir_all(media_dir).map_err(e)?;
+    for (name, data) in &b.media {
+        let dest = media_dir.join(name);
+        // A new file, never written through an old one (the pool may share it)
+        let _ = fs::remove_file(&dest);
+        fs::write(dest, data).map_err(e)?;
+    }
+    restore_from_pool(media_dir, &b.root);
+    Ok(b.media.len())
+}
+
+/// The data part of an import: replaces every list, space and setting in one transaction.
+pub fn apply_backup(conn: &mut Connection, root: &Map<String, Value>) -> Result<usize, String> {
     let tx = conn.transaction().map_err(e)?;
     // Old rows out (built-in foods stay)
     for (_, table) in LISTS.iter().chain(LATE_LISTS) {
@@ -233,25 +257,33 @@ pub fn import(conn: &mut Connection, media_dir: &Path, src: &Path) -> Result<Imp
     tx.commit().map_err(e)?;
     // The data here was replaced: the next sync with the phone matches everything again
     crate::sync::store::reset(conn)?;
-
-    fs::create_dir_all(media_dir).map_err(e)?;
-    for (name, data) in &media {
-        fs::write(media_dir.join(name), data).map_err(e)?;
-    }
-    Ok(ImportResult { rows, media: media.len() })
+    // A whole import rewrites most of the file: give the write-ahead log's space back now
+    db::checkpoint(conn);
+    Ok(rows)
 }
 
-/// Keeps the newest safety copies (written before an import replaces everything).
-/// Deletes every log, task, entry, space and setting (built-in foods and the laptop's own window
-/// settings stay) and the copied photos. The caller writes a safety copy first.
+/// Laptop settings an erase keeps: how the window looks, nothing about the data or its safety
+/// (the app password, weekly backups, the paired phone and the rest all go).
+const ERASE_KEEPS_LAPTOP: &[&str] = &["sidebar_collapsed", "autostart_setup"];
+/// Phone-store settings an erase keeps (the theme).
+const ERASE_KEEPS_PREFS: &[&str] = &["app_theme"];
+
+/// Deletes every log, task, entry, space and setting (built-in foods, the theme and the window layout
+/// stay) and the copied photos. The caller writes a safety copy first.
 pub fn erase_all(conn: &mut Connection, media_dir: &Path) -> Result<(), String> {
     let tx = conn.transaction().map_err(e)?;
     for (_, table) in LISTS.iter().chain(LATE_LISTS) {
         let sql = if *table == "food_items" { "DELETE FROM food_items WHERE isUserCreated = 1".into() } else { format!("DELETE FROM `{table}`") };
         tx.execute(&sql, []).map_err(e)?;
     }
-    tx.execute_batch("DELETE FROM notion_spaces; DELETE FROM space_blocks; DELETE FROM prefs WHERE store IN ('prefs', 'templates', 'reminders');")
-        .map_err(e)?;
+    tx.execute_batch("DELETE FROM notion_spaces; DELETE FROM space_blocks; DELETE FROM prefs WHERE store IN ('templates', 'reminders');").map_err(e)?;
+    let keep = |list: &[&str]| list.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", ");
+    tx.execute_batch(&format!(
+        "DELETE FROM prefs WHERE store = 'prefs' AND key NOT IN ({}); DELETE FROM prefs WHERE store = 'laptop' AND key NOT IN ({});",
+        keep(ERASE_KEEPS_PREFS),
+        keep(ERASE_KEEPS_LAPTOP)
+    ))
+    .map_err(e)?;
     tx.commit().map_err(e)?;
     crate::sync::store::reset(conn)?;
     if let Ok(dir) = fs::read_dir(media_dir) {
@@ -265,15 +297,90 @@ pub fn erase_all(conn: &mut Connection, media_dir: &Path) -> Result<(), String> 
 }
 
 pub fn write_safety_copy(conn: &Connection, media_dir: &Path, dir: &Path, label: &str) -> Result<(), String> {
+    write_safety(&build_json(conn)?, media_dir, dir, label)
+}
+
+/// The shared folder of photos and files the safety copies point at (`backups\media`).
+fn pool_of(backups_dir: &Path) -> std::path::PathBuf {
+    backups_dir.join("media")
+}
+/// The pool next to a media folder (`<data>\media` -> `<data>\backups\media`).
+fn pool_for_media(media_dir: &Path) -> std::path::PathBuf {
+    pool_of(&media_dir.parent().unwrap_or(media_dir).join("backups"))
+}
+
+/// A safety copy from data already read: its `backup.json` in a ZIP, and its media in the pool.
+/// Media files never change once written (each has its own name), so the pool keeps one hard link per
+/// file instead of zipping every photo again for each copy (a copy where linking isn't possible).
+pub fn write_safety(json: &Value, media_dir: &Path, dir: &Path, label: &str) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(e)?;
+    let pool = pool_of(dir);
+    fs::create_dir_all(&pool).map_err(e)?;
+    if let Ok(files) = fs::read_dir(media_dir) {
+        for f in files.flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            let to = pool.join(&name);
+            if is_media_name(&name) && f.path().is_file() && !to.exists() {
+                if fs::hard_link(f.path(), &to).is_err() {
+                    fs::copy(f.path(), &to).map_err(e)?;
+                }
+            }
+        }
+    }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(e)?.as_millis();
-    export_zip(conn, media_dir, &dir.join(format!("{label}-{stamp}.zip")))?;
+    write_zip(json, None, &dir.join(format!("{label}-{stamp}.zip")))?;
     prune_safety_copies(dir);
     Ok(())
 }
 
+/// Media a backup mentions that aren't in the media folder but are in the safety copies' pool
+/// (importing a safety copy brings its photos back).
+fn restore_from_pool(media_dir: &Path, root: &Map<String, Value>) {
+    let pool = pool_for_media(media_dir);
+    let Ok(files) = fs::read_dir(&pool) else { return };
+    let text = serde_json::to_string(root).unwrap_or_default();
+    for f in files.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let to = media_dir.join(&name);
+        if is_media_name(&name) && !to.exists() && text.contains(&name) {
+            if fs::hard_link(f.path(), &to).is_err() {
+                let _ = fs::copy(f.path(), &to);
+            }
+        }
+    }
+}
+
+/// The safety copies kept (newest first): path, kind ("pre-import", "pre-erase", "pre-sync") and when.
+pub fn safety_copies(dir: &Path) -> Vec<(String, String, u128)> {
+    let Ok(entries) = fs::read_dir(dir) else { return vec![] };
+    let mut out: Vec<(String, String, u128)> = entries
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "zip"))
+        .filter_map(|p| {
+            let stem = p.file_stem()?.to_str()?.to_string();
+            let (kind, stamp) = stem.rsplit_once('-')?;
+            if !matches!(kind, "pre-import" | "pre-erase" | "pre-sync") {
+                return None;
+            }
+            Some((p.to_string_lossy().into_owned(), kind.to_string(), stamp.parse().ok()?))
+        })
+        .collect();
+    out.sort_by(|a, b| b.2.cmp(&a.2));
+    out
+}
+
+/// Just the `backup.json` text of a backup ZIP (without reading its media).
+fn backup_text(zip_path: &Path) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(zip_path).ok()?).ok()?;
+    let mut s = String::new();
+    zip.by_name("backup.json").ok()?.read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
 /// Keeps the five newest safety copies, oldest by their time stamp (not their name, so a new
 /// "pre-erase" copy isn't taken for older than "pre-import" ones). Other files are never touched.
+/// Pool files no kept copy mentions go too.
 fn prune_safety_copies(dir: &Path) {
     let stamp = |p: &Path| -> Option<u128> {
         let name = p.file_stem()?.to_str()?;
@@ -290,6 +397,17 @@ fn prune_safety_copies(dir: &Path) {
     copies.sort();
     while copies.len() > 5 {
         let _ = fs::remove_file(copies.remove(0).1);
+    }
+    let Ok(pooled) = fs::read_dir(pool_of(dir)) else { return };
+    let texts: Vec<String> = copies.iter().filter_map(|(_, p)| backup_text(p)).collect();
+    if texts.len() < copies.len() {
+        return; // a copy can't be read: keep everything rather than lose its photos
+    }
+    for f in pooled.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if is_media_name(&name) && !texts.iter().any(|t| t.contains(&name)) {
+            let _ = fs::remove_file(f.path());
+        }
     }
 }
 
@@ -356,6 +474,9 @@ mod tests {
         let media = dir.join("media");
         import(&mut conn, &media, &src).unwrap();
         db::set_pref(&conn, "laptop", "sidebar_collapsed", "bool", Some("true")).unwrap();
+        db::set_pref(&conn, "laptop", "lock_password", "string", Some("hash")).unwrap();
+        db::set_pref(&conn, "laptop", "auto_backup_folder", "string", Some("C:\\b")).unwrap();
+        db::set_pref(&conn, "prefs", "app_theme", "string", Some("Dark")).unwrap();
         erase_all(&mut conn, &media).unwrap();
         let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         for t in ["daily_records", "tasks", "habits", "habit_checks", "workout_presets", "notion_spaces"] {
@@ -363,9 +484,68 @@ mod tests {
         }
         assert_eq!(count("SELECT count(*) FROM food_items WHERE isUserCreated = 1"), 0);
         assert!(count("SELECT count(*) FROM food_items") > 7000);
-        assert_eq!(count("SELECT count(*) FROM prefs WHERE store = 'prefs'"), 0);
+        // Only the theme and the window layout stay: no password, weekly backups or other settings
+        assert_eq!(count("SELECT count(*) FROM prefs WHERE store = 'prefs' AND key <> 'app_theme'"), 0);
+        assert_eq!(count("SELECT count(*) FROM prefs WHERE store = 'prefs' AND key = 'app_theme'"), 1);
         assert_eq!(count("SELECT count(*) FROM prefs WHERE store = 'laptop'"), 1);
         assert!(!media.join("media_1.jpg").exists());
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn safety_copies_keep_photos_in_a_pool_and_bring_them_back() {
+        let dir = std::env::temp_dir().join(format!("loom-pool-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db")).unwrap();
+        let (media, backups) = (dir.join("media"), dir.join("backups"));
+        fs::create_dir_all(&media).unwrap();
+        fs::write(media.join("media_1.jpg"), b"photo").unwrap();
+        db::set_space_blocks(&conn, "S", &json!([{"id": "b", "type": "MEDIA", "url": "file:///data/user/0/com.example.loom/files/media_1.jpg"}])).unwrap();
+        db::save(&conn, "notion_spaces", &json!({"id": "S", "title": "Trip", "icon": "📄", "bannerUrl": "", "updatedAt": 1, "isPinned": false,
+            "tagsJson": "[]", "isPrivate": false, "isDeleted": false, "deletedAt": 0}).as_object().unwrap().clone()).unwrap();
+        write_safety_copy(&conn, &media, &backups, "pre-erase").unwrap();
+        let copy = fs::read_dir(&backups).unwrap().flatten().map(|f| f.path()).find(|p| p.extension().is_some_and(|x| x == "zip")).unwrap();
+        // The ZIP holds only the data; the photo sits once in the pool
+        let zip = zip::ZipArchive::new(fs::File::open(&copy).unwrap()).unwrap();
+        assert_eq!(zip.len(), 1);
+        assert_eq!(fs::read(backups.join("media").join("media_1.jpg")).unwrap(), b"photo");
+        // Erased, then the safety copy imported: the photo is back
+        erase_all(&mut conn, &media).unwrap();
+        assert!(!media.join("media_1.jpg").exists());
+        import(&mut conn, &media, &copy).unwrap();
+        assert_eq!(fs::read(media.join("media_1.jpg")).unwrap(), b"photo");
+        assert_eq!(db::space_blocks(&conn, "S").unwrap()[0]["type"], "MEDIA");
+        // A pool file no kept copy mentions goes when copies are pruned
+        fs::write(backups.join("media").join("media_9.jpg"), b"old").unwrap();
+        prune_safety_copies(&backups);
+        assert!(!backups.join("media").join("media_9.jpg").exists());
+        assert!(backups.join("media").join("media_1.jpg").exists());
+        drop(conn);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn counts_and_picks_columns() {
+        let dir = std::env::temp_dir().join(format!("loom-cols-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut conn = db::open(&dir.join("loom.db"), include_bytes!("../resources/foods.db")).unwrap();
+        let src = dir.join("in.zip");
+        {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&src).unwrap());
+            zip.start_file("backup.json", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(backup_json().to_string().as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        import(&mut conn, &dir.join("media"), &src).unwrap();
+        let q = |eq: Value| db::Query { eq: eq.as_object().unwrap().clone(), ..Default::default() };
+        assert_eq!(db::count(&conn, "tasks", &q(json!({"isCompleted": false}))).unwrap(), 1);
+        assert_eq!(db::count(&conn, "tasks", &q(json!({"isCompleted": true}))).unwrap(), 0);
+        let rows = db::list(&conn, "daily_records", &db::Query { columns: vec!["dateId".into(), "weightLogKg".into()], ..Default::default() }).unwrap();
+        assert_eq!(rows[0], json!({"dateId": "2026-12-12", "weightLogKg": 66.5}));
+        assert!(db::list(&conn, "daily_records", &db::Query { columns: vec!["nope".into()], ..Default::default() }).is_err());
         drop(conn);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -416,6 +596,23 @@ mod tests {
         let fa = db::search_foods(&conn, "آب", 10, "fa").unwrap();
         assert!(!fa.is_empty() && fa.iter().all(|f| f["id"].as_i64().unwrap() < db::ENGLISH_FOODS_FROM));
         assert!(db::search_foods(&conn, "آب", 10, "en").unwrap().is_empty());
+        // Arabic-keyboard letters and a half-space find the same foods as Persian letters and a space
+        let ids = |q: &str| db::search_foods(&conn, q, 30, "all").unwrap().iter().map(|f| f["id"].clone()).collect::<Vec<_>>();
+        assert!(!ids("کباب").is_empty());
+        assert_eq!(ids("كباب"), ids("کباب"));
+        assert_eq!(ids("قورمه\u{200c}سبزی"), ids("قورمه سبزی"));
+        assert!(!ids("قورمه سبزی").is_empty());
+        // The usual food first: chicken breast before chicken feet, plain rice before rice cake, naan for "nan"
+        let names = |q: &str| db::search_foods(&conn, q, 30, "en").unwrap().iter().map(|f| f["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let chicken = names("chicken");
+        let pos = |list: &[String], f: &dyn Fn(&str) -> bool| list.iter().position(|n| f(n)).unwrap_or(usize::MAX);
+        assert!(pos(&chicken, &|n| n.to_lowercase().contains("breast")) < pos(&chicken, &|n| n.to_lowercase().contains("feet")), "{chicken:?}");
+        let rice = names("rice");
+        assert!(pos(&rice, &|n| n.to_lowercase().contains("white")) < pos(&rice, &|n| n.to_lowercase().contains("cake")), "{rice:?}");
+        assert!(names("nan").iter().take(3).any(|n| n.to_lowercase().contains("naan")), "{:?}", names("nan"));
+        // English names find Persian dishes
+        let kebab = db::search_foods(&conn, "kebab", 30, "all").unwrap();
+        assert!(kebab.iter().any(|f| f["name"].as_str().unwrap().contains("کباب")));
         // Built-in English foods never go into a backup
         assert!(build_json(&conn).unwrap()["foodItems"].as_array().unwrap().iter().all(|f| f["isUserCreated"] == json!(true)));
 

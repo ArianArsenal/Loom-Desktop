@@ -1,6 +1,7 @@
 // Tasks & Deadlines (port of the phone's HomeViewModel task actions and util/Recurrence.kt)
 import { clock, dayStartMillis, addDays, parseDateId, dateIdOf } from "../dates.svelte";
 import { decodeList, list, save, remove, uuid } from "./live.svelte";
+import { laptop } from "../prefs.svelte";
 
 export interface Task {
   id: number;
@@ -70,16 +71,88 @@ export function nextRecurrence(current: string, interval: string): string {
 export const sectionsList = () => list<TaskSection>("task_sections", { order: "orderIndex" });
 export const allTasks = () => list<Task>("tasks");
 
-async function spawnNext(task: Task) {
-  const current = /^\d{4}-\d{2}-\d{2}$/.test(task.targetDate) ? task.targetDate : clock.today;
-  const subtasks = decodeList<SubTask>(task.subtasksJson).map((s) => ({ ...s, isCompleted: false }));
-  await save("tasks", {
-    ...task, id: 0, targetDate: nextRecurrence(current, task.recurringInterval), isCompleted: false,
-    status: "TO DO", completionDateMillis: 0, subtasksJson: JSON.stringify(subtasks),
-  });
+// ---- Extra repeat rules (laptop only, kept per task id; the phone keeps the plain interval)
+export interface RepeatRule {
+  /** "2nd Monday" of the month: [which (1–4, 5 = last), ISO weekday 1–7] */
+  nth?: [number, number];
+  /** The next one counts from the day it's finished, not from its deadline */
+  after?: boolean;
+  /** No more repeats after this day */
+  until?: string;
+}
+export const repeatRules = () => laptop.json<Record<string, RepeatRule>>("task_rules", {});
+export const ruleOf = (id: number) => repeatRules()[String(id)] ?? null;
+export async function setRule(id: number, rule: RepeatRule | null) {
+  const all = { ...repeatRules() };
+  if (rule && (rule.nth || rule.after || rule.until)) all[String(id)] = rule;
+  else delete all[String(id)];
+  await laptop.setJson("task_rules", all);
+}
+/** The nth ISO weekday of a month ("YYYY-MM"), 5 = the last one */
+export function nthWeekday(year: number, month: number, n: number, iso: number): string {
+  const jsDay = iso % 7;
+  if (n >= 5) {
+    const last = new Date(year, month + 1, 0);
+    last.setDate(last.getDate() - ((last.getDay() - jsDay + 7) % 7));
+    return dateIdOf(last);
+  }
+  const d = new Date(year, month, 1);
+  d.setDate(1 + ((jsDay - d.getDay() + 7) % 7) + 7 * (n - 1));
+  return dateIdOf(d);
+}
+/** The next due day with a task's extra rule applied (null = the repeats are over) */
+export function nextWithRule(task: Task, rule: RepeatRule | null, today = clock.today): string | null {
+  const dated = /^\d{4}-\d{2}-\d{2}$/.test(task.targetDate);
+  const from = rule?.after || !dated ? today : task.targetDate;
+  let next: string;
+  if (rule?.nth) {
+    const parts = task.recurringInterval.trim().split(" ");
+    const months = parts[1] === "MONTHS" ? Math.max(1, parseInt(parts[0]) || 1) : 1;
+    const d = parseDateId(from);
+    next = nthWeekday(d.getFullYear(), d.getMonth() + months, rule.nth[0], rule.nth[1]);
+  } else next = nextRecurrence(from, task.recurringInterval);
+  return rule?.until && next > rule.until ? null : next;
 }
 
-/** Status change; finishing a recurring task creates its next one. */
+async function spawnNext(task: Task) {
+  const rule = ruleOf(task.id);
+  const next = nextWithRule(task, rule);
+  if (!next) return; // past the end date: no more repeats
+  const subtasks = decodeList<SubTask>(task.subtasksJson).map((s) => ({ ...s, isCompleted: false }));
+  const row = await save<Task>("tasks", {
+    ...task, id: 0, targetDate: next, isCompleted: false,
+    status: "TO DO", completionDateMillis: 0, subtasksJson: JSON.stringify(subtasks),
+  });
+  // The next copy follows the same rule
+  if (rule) await setRule(row.id, rule);
+}
+
+/**
+ * A finished recurring task made its next copy and stopped repeating itself. Opening it again (Undo,
+ * "Mark not done") takes that copy back, if nothing was done with it yet, and it repeats again.
+ * Returns whether it should repeat again.
+ */
+async function takeBackNext(task: Task): Promise<boolean> {
+  if (!task.isCompleted || task.isRecurring || task.recurringInterval === "NONE") return false;
+  const dated = /^\d{4}-\d{2}-\d{2}$/.test(task.targetDate);
+  // With an extra rule the next date isn't the plain interval's: match the newest copy instead
+  const expected = dated && !ruleOf(task.id) ? nextRecurrence(task.targetDate, task.recurringInterval) : null;
+  const copies = (await list<Task>("tasks", { eq: { isCompleted: false } })).filter(
+    (t) => t.id > task.id && t.isRecurring && t.title === task.title && t.sectionId === task.sectionId && t.recurringInterval === task.recurringInterval &&
+      (!expected || t.targetDate === expected),
+  );
+  const copy = copies.sort((a, b) => b.id - a.id)[0];
+  if (!copy) return false;
+  const untouched = copy.status === "TO DO" && decodeList<SubTask>(copy.subtasksJson).every((s) => !s.isCompleted);
+  if (untouched) {
+    await remove("tasks", { id: copy.id });
+    await setRule(copy.id, null);
+  }
+  // A copy already worked on stays, and carries the repeating on
+  return untouched;
+}
+
+/** Status change; finishing a recurring task creates its next one (and opening it again takes that back). */
 export async function setStatus(task: Task, status: string) {
   const done = status === "DONE";
   const completion = done ? (task.isCompleted ? task.completionDateMillis : Date.now()) : 0;
@@ -87,7 +160,8 @@ export async function setStatus(task: Task, status: string) {
     await spawnNext(task);
     return save<Task>("tasks", { ...task, status, isCompleted: true, isRecurring: false, completionDateMillis: completion });
   }
-  return save<Task>("tasks", { ...task, status, isCompleted: done, completionDateMillis: completion });
+  const repeatsAgain = !done && (await takeBackNext(task));
+  return save<Task>("tasks", { ...task, status, isCompleted: done, completionDateMillis: completion, ...(repeatsAgain ? { isRecurring: true } : {}) });
 }
 
 export const toggleDone = (task: Task) => setStatus(task, task.isCompleted ? "TO DO" : "DONE");
@@ -98,6 +172,7 @@ export async function saveEdited(previous: Task | null, edited: Task) {
     await spawnNext(edited);
     return save<Task>("tasks", { ...edited, isRecurring: false });
   }
+  if (previous && previous.isCompleted && !edited.isCompleted && (await takeBackNext(previous))) return save<Task>("tasks", { ...edited, isRecurring: true });
   return save<Task>("tasks", edited);
 }
 

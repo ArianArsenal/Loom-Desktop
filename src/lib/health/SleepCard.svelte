@@ -8,6 +8,7 @@
   import Icon from "../ui/Icon.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
   import { health } from "./healthData.svelte";
+  import { laptop } from "../prefs.svelte";
 
   const WORDS = ["", "Poor", "Fair", "Okay", "Good", "Great"];
   const STEPS = Array.from({ length: 31 }, (_, i) => (i + 2) / 2);
@@ -17,6 +18,25 @@
   const rating = $derived(health.record.sleepRating);
   const week = $derived(health.week.map((r) => r.sleepHours).filter((h) => h > 0));
 
+  // Bedtime and wake time (laptop only, by day): fill in the hours, and show how regular bedtime is
+  const times = $derived(laptop.json<Record<string, [string, string]>>("sleep_times", {}));
+  const tonight = $derived(times[clock.today] ?? null);
+  let bed = $state("");
+  let wake = $state("");
+  const minutes = (t: string) => ((h, m) => h * 60 + m)(...(t.split(":").map(Number) as [number, number]));
+  function fromTimes() {
+    if (!bed || !wake) return;
+    const span = (minutes(wake) - minutes(bed) + 1440) % 1440;
+    pickHours = Math.min(16, Math.max(1, Math.round((span / 60) * 2) / 2));
+  }
+  // How far bedtimes wander over the last 7 nights with times (minutes, around midnight)
+  const spread = $derived.by(() => {
+    const beds = health.week.map((r) => times[r.dateId]?.[0]).filter(Boolean).map((t) => ((minutes(t!) + 720) % 1440) - 720);
+    if (beds.length < 3) return null;
+    const avg = beds.reduce((a, b) => a + b, 0) / beds.length;
+    return Math.round(Math.sqrt(beds.reduce((a, b) => a + (b - avg) ** 2, 0) / beds.length));
+  });
+
   let open = $state(false);
   let pickHours = $state(7.5);
   let pickRating = $state(3);
@@ -25,6 +45,7 @@
   function openDialog() {
     pickHours = hours > 0 ? Math.min(16, Math.max(1, Math.round(hours * 2) / 2)) : 7.5;
     pickRating = rating > 0 ? rating : 3;
+    [bed, wake] = tonight ?? ["", ""];
     open = true;
     // Bring the chosen value into view
     setTimeout(() => strip?.querySelector(".sel")?.scrollIntoView({ inline: "center", block: "nearest" }), 30);
@@ -32,6 +53,10 @@
   const log = (h: number, r: number, dateId = clock.today) => editRecord(dateId, (rec) => ({ ...rec, sleepHours: h, sleepRating: r }));
   async function save() {
     await log(pickHours, pickRating);
+    const all = { ...times };
+    if (bed && wake) all[clock.today] = [bed, wake];
+    else delete all[clock.today];
+    await laptop.setJson("sleep_times", all);
     open = false;
   }
   async function removeSleep() {
@@ -51,7 +76,7 @@
       { label: "Remove", danger: true, run: removeSleep },
     ], "Sleep options")}>
       <div class="spacer">
-        <p class="hours">{hoursText(hours)}</p>
+        <p class="hours">{hoursText(hours)}{#if tonight}<span class="small muted"> · {tonight[0]} → {tonight[1]}</span>{/if}</p>
         {#if rating > 0}
           <p class="stars" aria-label="Rated {rating} of 5, {WORDS[rating]}">
             {#each [1, 2, 3, 4, 5] as s}<span class={{ on: s <= rating }}>★</span>{/each}
@@ -66,12 +91,16 @@
   {/if}
   {#if week.length}
     <p class="small muted avg">
-      7-day average {hoursText(Math.round((week.reduce((a, b) => a + b, 0) / week.length) * 10) / 10)} ({week.length} night{week.length === 1 ? "" : "s"} logged)
+      {#if spread !== null}Bedtime varies by about {spread} min · {/if}7-day average {hoursText(Math.round((week.reduce((a, b) => a + b, 0) / week.length) * 10) / 10)} ({week.length} night{week.length === 1 ? "" : "s"} logged)
     </p>
   {/if}
 </Card>
 
 <Dialog bind:open title="Last night's sleep" onconfirm={save}>
+  <div class="row times">
+    <label class="small">Went to bed <input class="field" type="time" bind:value={bed} onchange={fromTimes} aria-label="Bedtime" /></label>
+    <label class="small">Woke up <input class="field" type="time" bind:value={wake} onchange={fromTimes} aria-label="Wake time" /></label>
+  </div>
   <p class="big">{hoursText(pickHours)}</p>
   <div class="strip" bind:this={strip} role="radiogroup" aria-label="Hours slept">
     {#each STEPS as h (h)}
@@ -90,6 +119,13 @@
 </Dialog>
 
 <style>
+  .times {
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .times .field {
+    width: auto;
+  }
   .hours {
     font-size: 1.5rem;
     font-weight: 700;

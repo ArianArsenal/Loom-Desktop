@@ -4,6 +4,7 @@
 // (Loom's own key), installs it and restarts. Settings are kept in the laptop-only store.
 import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { flushAll } from "./flush";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { laptop } from "./prefs.svelte";
 
@@ -80,6 +81,8 @@ class Updates {
     let total = 0;
     let got = 0;
     try {
+      // The installer closes Loom: everything typed is saved first
+      await flushAll();
       await this.#update.downloadAndInstall((ev) => {
         if (ev.event === "Started") {
           total = ev.data.contentLength ?? 0;

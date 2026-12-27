@@ -90,6 +90,20 @@ export async function removeLastDrink(dateId: string, step: number) {
 }
 export const restoreWaterLog = (log: WaterLog, dateId: string) => editWaterLogs((logs) => [...logs, log], dateId);
 
+/** "−" on Home, Health or Calendar: takes the last drink off and says how to put it back (for Undo). */
+export async function takeLastDrink(dateId: string, step: number): Promise<{ label: string; undo: () => Promise<unknown> }> {
+  const last = decodeList<WaterLog>((await getRecord(dateId)).waterLogsJson).at(-1);
+  await removeLastDrink(dateId, step);
+  if (last) return { label: `Removed ${last.containerName}`, undo: () => restoreWaterLog(last, dateId) };
+  return {
+    label: `Removed ${step} ml`,
+    undo: async () => {
+      const rec = await editRecord(dateId, (x) => ({ ...x, waterIntakeMl: x.waterIntakeMl + step }));
+      await syncLinks(rec, ["water"], dateId);
+    },
+  };
+}
+
 /** Profile weight × 35 ml, to the nearest 50 ml. */
 export const autoWaterGoal = (weightKg: number) => Math.round((weightKg * 35) / 50) * 50;
 
@@ -103,4 +117,15 @@ export async function saveWaterGoal(goal: number, auto: boolean) {
   }
   await prefs.set("water_daily_goal", "int", auto ? autoWaterGoal(prefs.int("bio_weight", 70)) : goal);
   await prefs.set("auto_water_goal", "bool", auto);
+  // A habit linked to the water goal follows the new goal right away
+  await syncLinks(await getRecord(clock.today), ["water"]);
+}
+
+/**
+ * Whether the goal follows the weight: as saved, or (never chosen) only when the goal already matches
+ * the weight formula, so opening the dialog and pressing Save never changes a goal set by hand.
+ */
+export function goalFollowsWeight(): boolean {
+  if (prefs.str("auto_water_goal") !== "") return prefs.bool("auto_water_goal");
+  return prefs.int("water_daily_goal", 3000) === autoWaterGoal(prefs.int("bio_weight", 70));
 }

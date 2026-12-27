@@ -17,10 +17,14 @@
   import type { Exercise } from "../data/workouts";
   import type { NoteTag } from "../home/homeData.svelte";
   import Dialog from "../ui/Dialog.svelte";
+  import { goto } from "$app/navigation";
+  import { onFlush } from "../flush";
   import Icon from "../ui/Icon.svelte";
   import { sideScroll } from "../ui/sideScroll";
   import { snackbar } from "../ui/snackbar.svelte";
   import PhotoBlock from "./PhotoBlock.svelte";
+  import VoiceNotes from "./VoiceNotes.svelte";
+  import { laptop } from "../prefs.svelte";
   import { rightClick } from "../ui/rightClick.svelte";
   import TagDialogs from "./TagDialogs.svelte";
 
@@ -68,6 +72,8 @@
 
   const draft = (): DiaryNote => ({ ...note, blocksJson: JSON.stringify(blocks), feelingsJson: JSON.stringify(feelings) });
   let lastSaved = untrack(() => JSON.stringify(draft()));
+  /** When it was last saved (shown as "Last edited"; follows the autosave) */
+  let savedAt = $state(untrack(() => (entry.id ? entry.timestamp : 0)));
   let saving: Promise<void> = Promise.resolve();
   // Once deleted, nothing may save it back
   let deleted = false;
@@ -80,6 +86,7 @@
       if (text === lastSaved || (d.id === 0 && !hasContent(d))) return;
       const row = await saveEntry(d);
       lastSaved = JSON.stringify({ ...d, id: row.id });
+      savedAt = row.timestamp;
       if (note.id === 0) note.id = row.id;
       onsaved(row);
     });
@@ -93,7 +100,10 @@
     const t = setTimeout(saveNow, 500);
     return () => clearTimeout(t);
   });
+  // Closing the window or installing an update saves what's waiting
+  const unflush = onFlush(() => saveNow());
   onDestroy(() => {
+    unflush();
     saveNow();
   });
   export const flush = () => saveNow();
@@ -127,6 +137,9 @@
 
   // ---- Blocks
   let focused = $state<string | null>(null);
+
+  // ---- Laptop only: photos side by side
+  const grid = $derived(laptop.bool("diary_photo_grid"));
   const els: Record<string, HTMLTextAreaElement | HTMLInputElement> = {};
   async function focusBlock(id: string, at: number | "end" = "end") {
     await tick();
@@ -219,8 +232,12 @@
     const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
     if (!file) return;
     e.preventDefault();
-    const ext = file.type.split("/")[1].replace("jpeg", "jpg");
-    insertPhoto(await backupApi.mediaAddBytes([...new Uint8Array(await file.arrayBuffer())], ext));
+    const ext = file.type.split("/")[1].replace("jpeg", "jpg").replace("svg+xml", "svg");
+    try {
+      insertPhoto(await backupApi.mediaAddBytes(await file.arrayBuffer(), ext));
+    } catch (err) {
+      snackbar.show(String(err));
+    }
   }
   function removePhoto(b: NoteBlock) {
     const i = indexOf(b.id);
@@ -236,10 +253,17 @@
   }
 
   const edited = $derived(
-    entry.id
-      ? new Date(entry.timestamp).toLocaleString(undefined, { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
-      : "",
+    savedAt ? new Date(savedAt).toLocaleString(undefined, { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "",
   );
+  // Private needs the in-app password, or the lock would protect nothing
+  let needPassword = $state(false);
+  function togglePrivate() {
+    if (!note.isPrivate && !lock.hasPassword) return void (needPassword = true);
+    note.isPrivate = !note.isPrivate;
+    if (note.isPrivate && note.id) lock.allow(note.id); // stays open for you until Loom closes
+  }
+  // An entry's tag that isn't in the tag list (e.g. "Personal" after importing a backup without it) still shows
+  const missingTag = $derived(note.tag && !tags.some((t) => t.name === note.tag) ? note.tag : null);
   let tagDialogs: TagDialogs;
   const tagColor = (t: NoteTag) => (/^#[0-9a-f]{6}$/i.test(t.colorHex) ? t.colorHex : "var(--primary)");
 </script>
@@ -263,10 +287,7 @@
       <button class="icon-btn" title="Add photo" aria-label="Add photo" onclick={addPhoto}><Icon name="image" size={20} /></button>
       <button class="icon-btn" title="Checklist item" aria-label="Checklist item" onmousedown={(e) => e.preventDefault()} onclick={toggleChecklist}><Icon name="checklist" size={20} /></button>
       <button class={["icon-btn", { on: note.isPinned }]} title={note.isPinned ? "Unpin" : "Pin"} aria-label={note.isPinned ? "Unpin" : "Pin"} aria-pressed={note.isPinned} onclick={() => (note.isPinned = !note.isPinned)}><Icon name="pin" size={20} /></button>
-      <button class={["icon-btn", { on: note.isPrivate }]} title={note.isPrivate ? "Make not private" : "Make private"} aria-label={note.isPrivate ? "Make not private" : "Make private"} aria-pressed={note.isPrivate} onclick={() => {
-        note.isPrivate = !note.isPrivate;
-        if (note.isPrivate && note.id) lock.allow(note.id); // stays open for you until Loom closes
-      }}><Icon name="lock" size={20} /></button>
+      <button class={["icon-btn", { on: note.isPrivate }]} title={note.isPrivate ? "Make not private" : "Make private"} aria-label={note.isPrivate ? "Make not private" : "Make private"} aria-pressed={note.isPrivate} onclick={togglePrivate}><Icon name="lock" size={20} /></button>
       <button class={["icon-btn", "fav", { on: note.isFavorite }]} title={note.isFavorite ? "Remove favourite" : "Favourite"} aria-label={note.isFavorite ? "Remove favourite" : "Favourite"} aria-pressed={note.isFavorite} onclick={() => (note.isFavorite = !note.isFavorite)}><Icon name={note.isFavorite ? "favorite" : "favoriteBorder"} size={20} /></button>
       {#if note.id}<button class="icon-btn" title="Delete entry" aria-label="Delete entry" onclick={async () => {
             deleted = true;
@@ -290,6 +311,7 @@
     {/if}
     <div class="chips tags" {@attach sideScroll}>
       <button type="button" class="chip" onclick={() => tagDialogs.openNew((name) => (note.tag = name))}>+ New Tag</button>
+      {#if missingTag}<button type="button" class="chip tag selected" aria-pressed="true" title="This tag isn't in your tag list; pick another to change it">{missingTag}</button>{/if}
       {#each tags as t (t.name)}
         <button
           type="button"
@@ -311,7 +333,11 @@
     <input class="title" placeholder="Title (optional)" aria-label="Title" bind:value={note.title} dir="auto" />
     {#if edited}<p class="small muted edited">Last edited: {edited}</p>{/if}
 
-    <div class="blocks">
+    <div class="row fmt">
+      <span class="spacer"></span>
+      <label class="small muted"><input type="checkbox" checked={grid} onchange={(e) => laptop.set("diary_photo_grid", "bool", e.currentTarget.checked)} /> Photos side by side</label>
+    </div>
+    <div class={["blocks", { grid }]}>
       {#each blocks as b, i (b.id)}
         {#if b.type === "check"}
           <div class="check">
@@ -355,10 +381,14 @@
       {/each}
       <button type="button" class="below" aria-label="Write at the end" tabindex="-1" onclick={typeAtEnd}></button>
     </div>
+    {#if note.id && !note.isPrivate}<VoiceNotes dateId={note.dateId} />{/if}
   {/if}
 </section>
 
 <TagDialogs scope="diary" bind:this={tagDialogs} />
+<Dialog bind:open={needPassword} title="Set a password first" confirmText="Open Settings" onconfirm={() => { needPassword = false; goto("/settings#privacy"); }}>
+  <p>Private entries ask for a password before they open. Set one in Settings ▸ Privacy, then lock this entry.</p>
+</Dialog>
 
 <Dialog
   bind:open={otherOpen}
@@ -373,6 +403,27 @@
 </Dialog>
 
 <style>
+  .fmt {
+    gap: 2px;
+    align-items: center;
+    margin: 4px 0;
+  }
+  .blocks.grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .blocks.grid > :global(:not(.photo)) {
+    flex-basis: 100%;
+  }
+  .blocks.grid > :global(.photo) {
+    flex: 0 1 calc(33.3% - 10px);
+    min-width: 160px;
+  }
+  .blocks.grid > :global(.photo .frame) {
+    width: 100% !important;
+    height: 200px !important;
+  }
   .editor {
     display: flex;
     flex-direction: column;
@@ -382,8 +433,13 @@
     border-radius: 24px;
     padding: 12px 24px 24px;
   }
+  /* Rows keep their height in a short window (the editor scrolls instead of squashing them) */
+  .editor > :global(*:not(.blocks)) {
+    flex-shrink: 0;
+  }
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 2px;
     position: sticky;
@@ -419,6 +475,7 @@
     font-size: 1.05rem;
     font-weight: 700;
     color: var(--primary);
+    white-space: nowrap;
   }
   .dayname:hover {
     background: color-mix(in srgb, var(--on-surface) 6%, transparent);
@@ -475,10 +532,11 @@
   .tags > :global(*) {
     flex: none;
   }
+  /* The tag's colour tints the chip; the text stays readable in both themes */
   .tag.selected {
-    color: var(--tag);
+    color: var(--on-surface);
     border-color: var(--tag);
-    background: color-mix(in srgb, var(--tag) 18%, transparent);
+    background: color-mix(in srgb, var(--tag) 22%, transparent);
   }
   .facts {
     display: flex;
@@ -528,6 +586,8 @@
   }
   .text {
     resize: none;
+    /* Grows with its text: never a scrollbar of its own */
+    overflow: hidden;
     field-sizing: content;
     min-height: 1.6em;
     width: 100%;

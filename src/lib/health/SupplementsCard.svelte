@@ -18,8 +18,8 @@
   const takenCount = $derived(today.filter((s) => taken.has(s.id)).length);
 
   async function del(item: SupplementItem) {
-    await deleteItem(item.id);
-    snackbar.undo(`Removed ${item.name}`, () => restoreItem(item));
+    const taken = await deleteItem(item.id);
+    snackbar.undo(`Removed ${item.name}`, () => restoreItem(item, taken));
   }
 
   let dialogs: SupplementDialogs;

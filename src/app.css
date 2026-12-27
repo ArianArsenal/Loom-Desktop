@@ -193,3 +193,28 @@ label.field-label {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+
+/* Printing a space (Spaces ▸ ⋮ ▸ Print / Export as PDF): only the page itself */
+@media print {
+  html[data-print-space] body * {
+    visibility: hidden;
+  }
+  html[data-print-space] section.card.page[data-space-page],
+  html[data-print-space] section.card.page[data-space-page] * {
+    visibility: visible;
+  }
+  html[data-print-space] section.card.page[data-space-page] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    box-shadow: none;
+    background: white;
+    color: black;
+  }
+  html[data-print-space] .tools,
+  html[data-print-space] .snack,
+  html[data-print-space] .find {
+    display: none !important;
+  }
+}

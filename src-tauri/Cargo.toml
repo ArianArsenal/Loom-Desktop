@@ -1,7 +1,7 @@
 [package]
 name = "loom-app"
 default-run = "loom-app"
-version = "0.5.4"
+version = "1.0.0"
 description = "Loom for your computer"
 authors = ["Arian"]
 edition = "2024"
@@ -28,7 +28,7 @@ path = "src/bin/loom.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
@@ -48,6 +48,7 @@ hmac = "0.12"
 aes-gcm = "0.10"
 getrandom = "0.2"
 mdns-sd = "0.23.1"
+tauri-plugin-notification = "2"
 
 # Only to ask WebView2 for less memory while Loom is minimized (same versions Tauri already uses)
 [target.'cfg(windows)'.dependencies]

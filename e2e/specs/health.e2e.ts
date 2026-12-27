@@ -285,7 +285,7 @@ describe("Health", () => {
       await expect(body().$(".badges")).toHaveText(expect.stringContaining("3139"));
       expect(await pref("target_protein")).toBe("147");
       await go("/");
-      await expect(card("Nutrition Log").$("b")).toHaveText(expect.stringContaining("/ 3139 kcal"));
+      await expect(card("Nutrition Log").$("b")).toHaveText(expect.stringContaining("/ 3,139 kcal"));
       await go("/health");
       await body().$('button[aria-label="Remove today\'s weight"]').click();
       await expect(btn(body(), "Log today's weight")).toBeExisting();

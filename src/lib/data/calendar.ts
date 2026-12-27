@@ -82,11 +82,12 @@ export interface MonthOverview {
   totalTasks: number;
 }
 
-export function overview(m: VisibleMonth, records: DailyRecord[], exercises: Exercise[], tasks: Task[]): MonthOverview {
+export function overview(m: VisibleMonth, records: DailyRecord[], exercises: Exercise[], tasks: Task[], today = ""): MonthOverview {
   const inMonth = (id: string) => id >= m.from && id <= m.to;
   const recs = records.filter((r) => inMonth(r.dateId));
   const sleep = recs.filter((r) => r.sleepHours > 0);
-  const cals = recs.filter((r) => r.calories > 0);
+  // Today's calories aren't finished yet: the average counts whole days only
+  const cals = recs.filter((r) => r.calories > 0 && r.dateId !== today);
   const monthTasks = tasks.filter((t) => inMonth(t.targetDate) || (t.isCompleted && t.completionDateMillis > 0 && inMonth(logicalDateId(t.completionDateMillis))));
   return {
     averageSleep: sleep.length ? sleep.reduce((a, r) => a + r.sleepHours, 0) / sleep.length : 0,

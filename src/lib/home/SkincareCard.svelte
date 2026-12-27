@@ -62,7 +62,7 @@
         </div>
         {#if isOpen}
           <div class="steps">
-            {#each products as p (p)}
+            {#each products as p, i (i)}
               <CheckRow title={p} done={steps.has(stepId(r.name, p))} ontoggle={() => toggleStep(r.name, p, products)} />
             {/each}
           </div>

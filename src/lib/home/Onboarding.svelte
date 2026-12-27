@@ -1,0 +1,109 @@
+<script lang="ts">
+  // The first time Loom opens on a fresh install: three short steps (your name and calendar, bringing
+  // your data over, a few tips). Anyone who already has data never sees it.
+  import { goto } from "$app/navigation";
+  import { invoke } from "@tauri-apps/api/core";
+  import { list } from "../data/live.svelte";
+  import { laptop, prefs } from "../prefs.svelte";
+  import Dialog from "../ui/Dialog.svelte";
+
+  let open = $state(false);
+  let step = $state(0);
+  let name = $state("");
+  let jalali = $state(false);
+  // Under the end-to-end tests it opens only when a test asks (fresh test data would show it every time)
+  (window as any).__loomOnboarding = () => ((step = 0), (open = true));
+  $effect(() => {
+    if (laptop.bool("onboarding_done")) return;
+    invoke<boolean>("test_mode").then((testing) => !testing && firstRun());
+  });
+  function firstRun() {
+    // Existing data (a name, habits or any logged day): not a first run
+    Promise.all([list("habits"), list("daily_records", { limit: 1 }), list("diary_notes", { limit: 1 })]).then(([h, r, d]) => {
+      if (prefs.str("user_name") || h.length || r.length || d.length) laptop.set("onboarding_done", "bool", true);
+      else open = true;
+    });
+  }
+  async function finish(next?: string) {
+    if (name.trim()) await prefs.set("user_name", "string", name.trim());
+    await prefs.set("calendar_system", "string", jalali ? "Jalali" : "Gregorian");
+    await laptop.set("onboarding_done", "bool", true);
+    await laptop.set("getting_started_on", "bool", true);
+    open = false;
+    if (next) goto(next);
+  }
+  const TITLES = ["Welcome to Loom", "Bring your data", "You're set"];
+</script>
+
+<Dialog
+  bind:open
+  title={TITLES[step]}
+  width={480}
+  confirmText={step === 2 ? "Start" : "Next"}
+  dismissText="Skip"
+  onclose={async () => {
+    await laptop.set("onboarding_done", "bool", true);
+    await laptop.set("getting_started_on", "bool", true);
+  }}
+  onconfirm={() => {
+    if (step < 2) step++;
+    else return finish();
+  }}>
+  {#snippet extra()}
+    {#if step > 0}<button type="button" class="btn text" onclick={() => step--}>Back</button>{/if}
+  {/snippet}
+  {#if step === 0}
+    <p>Habits, health, tasks, a diary and your notes in one place. A few things first:</p>
+    <label class="field-label" for="ob-name">Your name (for the greeting)</label>
+    <input id="ob-name" class="field" bind:value={name} dir="auto" placeholder="Name" />
+    <label class="switch-row">
+      <span>Jalali calendar<span class="muted small sub">Dates in the Solar Hijri calendar, weeks from Saturday</span></span>
+      <input type="checkbox" aria-label="Jalali calendar" bind:checked={jalali} />
+    </label>
+    <p class="small muted">Everything stays on this computer. You can change all of this in Settings.</p>
+  {:else if step === 1}
+    <p>Already use Loom on your phone? Bring everything over, or start fresh.</p>
+    <div class="choices">
+      <button type="button" class="choice" onclick={() => finish("/settings?import=1")}><b>Import a backup</b><span class="small muted">A Loom backup ZIP from your phone or another computer</span></button>
+      <button type="button" class="choice" onclick={() => finish("/settings?pair=1")}><b>Pair my phone</b><span class="small muted">Sync over Wi-Fi with Loom on your phone</span></button>
+      <button type="button" class="choice" onclick={() => step++}><b>Start fresh</b><span class="small muted">Begin with an empty Loom</span></button>
+    </div>
+  {:else}
+    <ul class="tips">
+      <li><b>Right-click</b> (or press and hold) anything to edit, move or delete it.</li>
+      <li><b>Ctrl 1–6</b> opens Home, Health, Calendar, Diary, Spaces and Settings; <b>Ctrl K</b> finds anything; <b>?</b> lists every shortcut.</li>
+      <li>The <b>Getting started</b> card on Home lists a few first steps; hide it any time.</li>
+    </ul>
+  {/if}
+</Dialog>
+
+<style>
+  .choices {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--on-surface) 14%, transparent);
+    border-radius: 14px;
+    background: transparent;
+    color: var(--on-surface);
+    text-align: start;
+  }
+  .choice:hover {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 8%, transparent);
+  }
+  .tips {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+</style>

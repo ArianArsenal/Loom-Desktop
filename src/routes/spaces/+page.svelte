@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { save as saveFile } from "@tauri-apps/plugin-dialog";
+  import { invoke } from "@tauri-apps/api/core";
+  import { vault } from "$lib/security/vault";
   // Spaces: the list on the left (search, tags, sort, pinned first, linked spaces nested under the space
   // that links them, the trash) and the open space on the right (cover, icon, title, tags, its blocks).
   // Edits save themselves; /spaces?id=… opens a space.
@@ -7,8 +10,8 @@
   import { onDestroy, untrack } from "svelte";
   import { list, versions } from "$lib/data/live.svelte";
   import {
-    cleanTrash, createSpace, deleteForever, duplicateSpace, filterSpaces, linkedChildren, loadBlocks, loadSpaces, restoreSpace, saveBlocks,
-    saveSpace, tagsOf, trashSpace, type Block, type Space,
+    cleanTrash, createSpace, deleteForever, duplicateSpace, filterSpaces, flatten, linkedChildren, newBlock, removeBlock, loadBlocks, loadSpaces, restoreSpace, saveBlocks,
+    saveSpace, spacesApi, tagsOf, trashSpace, type Block, type Space,
   } from "$lib/data/spaces";
   import TagDialogs from "$lib/diary/TagDialogs.svelte";
   import { colorOf, placeTags, scoped } from "$lib/data/tags";
@@ -30,10 +33,15 @@
   import { lock } from "$lib/security/lock.svelte";
   import { laptop } from "$lib/prefs.svelte";
   import { rightClick, type MenuItem } from "$lib/ui/rightClick.svelte";
+  import { onFlush } from "$lib/flush";
+  import { autosize } from "$lib/ui/autosize";
 
-  // ---- All spaces and their blocks (for search and the nesting of linked spaces)
+  // ---- All spaces, and what links where (the Rust side keeps an index, so no space's blocks are
+  // loaded here but the open one's)
   let spaces = $state<Space[]>([]);
-  let blocksOf = $state(new Map<string, Block[]>());
+  let linksOf = $state(new Map<string, string[]>());
+  /** Spaces whose text holds the search words */
+  let textHits = $state(new Set<string>());
   let tagRows = $state<NoteTag[]>([]);
   const tags = $derived(scoped(tagRows, "space"));
   let loaded = $state(false);
@@ -41,11 +49,9 @@
     versions.of("notion_spaces");
     versions.of("space_blocks");
     untrack(async () => {
-      const all = await loadSpaces();
-      const map = new Map<string, Block[]>();
-      await Promise.all(all.map(async (s) => map.set(s.id, s.id === openId && editor ? editor.blocks : await loadBlocks(s.id))));
+      const [all, index] = await Promise.all([loadSpaces(), spacesApi.index()]);
       spaces = all;
-      blocksOf = map;
+      linksOf = new Map(index.map((x) => [x.id, x.links]));
       if (!loaded) {
         loaded = true;
         cleanTrash(all);
@@ -67,8 +73,19 @@
   let tagFilter = $state<string | null>(null);
   let sort = $state<"LATEST" | "OLDEST" | "TITLE">("LATEST");
   const filtering = $derived(!!query.trim() || !!tagFilter);
-  const shown = $derived(filterSpaces(live, blocksOf, query, tagFilter, sort));
-  const children = $derived(linkedChildren(spaces, blocksOf));
+  // Searching inside spaces: asked of the Rust side as the words change (and after each save)
+  $effect(() => {
+    const q = query.trim();
+    versions.of("space_blocks");
+    if (!q) return void (textHits = new Set());
+    const t = setTimeout(async () => {
+      const ids = await spacesApi.search(q);
+      if (query.trim() === q) textHits = new Set(ids);
+    }, 120);
+    return () => clearTimeout(t);
+  });
+  const shown = $derived(filterSpaces(live, textHits, query, tagFilter, sort));
+  const children = $derived(linkedChildren(spaces, linksOf));
   // Hidden spaces (a laptop setting) leave the list but still show under spaces that link them, and in search
   const hiddenIds = $derived(new Set(laptop.json<string[]>("hidden_spaces", [])));
   const hidden = $derived(live.filter((s) => hiddenIds.has(s.id)));
@@ -78,8 +95,80 @@
     if (hide) snackbar.undo(`“${s.title || "Untitled"}” hidden from the list`, () => setHidden(s, false));
   }
   let showHidden = $state(false);
+
+  // Ctrl+N on this page
+  $effect(() => {
+    const onNew = () => newSpace();
+    window.addEventListener("loom:new", onNew);
+    return () => window.removeEventListener("loom:new", onNew);
+  });
+  // The spaces list can be hidden to give the open space the whole width (remembered)
+  const listHidden = $derived(laptop.bool("spaces_list_hidden"));
+  const setListHidden = (hide: boolean) => laptop.set("spaces_list_hidden", "bool", hide);
+
   // Every space is listed on its own; spaces linked from another one are also shown under it
-  const roots = $derived(query.trim() ? shown : shown.filter((s) => !hiddenIds.has(s.id)));
+  // Sub-pages (laptop, on by default here): a space linked from another is listed only under it.
+  // Spaces that only link to each other in a ring stay at the top, so nothing goes missing.
+  const subPages = $derived(laptop.bool("spaces_subpages", true));
+  const parentsOf = $derived.by(() => {
+    const m = new Map<string, string[]>();
+    for (const [p, kids] of children) for (const k of kids) m.set(k, [...(m.get(k) ?? []), p]);
+    return m;
+  });
+  const underParent = $derived.by(() => {
+    if (!subPages) return new Set<string>();
+    const kidIds = new Set(parentsOf.keys());
+    const top = live.filter((x) => !kidIds.has(x.id)).map((x) => x.id);
+    const reached = new Set(top);
+    const queue = [...top];
+    while (queue.length) for (const k of children.get(queue.shift()!) ?? []) if (!reached.has(k)) (reached.add(k), queue.push(k));
+    // Not reachable from the top (a ring): the first of each stays at the top
+    for (const x of live) if (!reached.has(x.id)) {
+      reached.add(x.id);
+      const q2 = [x.id];
+      while (q2.length) for (const k of children.get(q2.shift()!) ?? []) if (!reached.has(k)) (reached.add(k), q2.push(k));
+      kidIds.delete(x.id);
+    }
+    return kidIds;
+  });
+  const roots = $derived(query.trim() ? shown : shown.filter((s) => !hiddenIds.has(s.id) && !underParent.has(s.id)));
+  // Breadcrumbs: the open space's first parent, its parent… (no loops)
+  const crumbs = $derived.by(() => {
+    const out: Space[] = [];
+    let id = openId;
+    const seen = new Set<string>([id ?? ""]);
+    for (let i = 0; i < 8 && id; i++) {
+      const p = (parentsOf.get(id) ?? []).find((x) => !seen.has(x));
+      const sp = p ? live.find((x) => x.id === p) : undefined;
+      if (!sp) break;
+      out.unshift(sp);
+      seen.add(sp.id);
+      id = sp.id;
+    }
+    return out;
+  });
+  // ---- Move to… another parent (or the top): the link blocks move with it
+  let moveFor = $state<Space | null>(null);
+  let moveTo = $state("");
+  async function runMove() {
+    const s = moveFor!;
+    moveFor = null;
+    const drop = (blocks: Block[]) => flatten(blocks).filter((x) => x.block.type === "SPACE" && x.block.url === s.id).reduce((t, x) => removeBlock(t, x.block.id), blocks);
+    for (const p of parentsOf.get(s.id) ?? []) {
+      if (p === openId && editor) editor.set(drop(editor.blocks));
+      else {
+        const b = await loadBlocks(p);
+        await saveBlocks(p, drop(b));
+      }
+    }
+    if (moveTo) {
+      const link = newBlock("SPACE", { url: s.id, content: s.title });
+      if (moveTo === openId && editor) editor.set([...editor.blocks, link]);
+      else await saveBlocks(moveTo, [...(await loadBlocks(moveTo)), link]);
+    }
+    versions.bump("space_blocks");
+    snackbar.show(moveTo ? `Moved under “${live.find((x) => x.id === moveTo)?.title || "Untitled"}”` : "Moved to the top level");
+  }
   // Grouped by tag (a laptop setting): a space with two tags shows under both; "No tag" last
   const grouped = $derived(laptop.bool("spaces_group_by_tag"));
   const groups = $derived.by(() => {
@@ -115,9 +204,11 @@
   // ---- The open space
   let openId = $state<string | null>(null);
   let editor = $state<EditorState | null>(null);
+  /** Each space's editor while Spaces is open (keeps Undo when switching spaces) */
+  const editors = new Map<string, EditorState>();
   const space = $derived(spaces.find((s) => s.id === openId) ?? null);
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  let pending: { id: string; blocks: Block[] } | null = null;
+  let pending: { id: string; blocks: Block[]; quiet: boolean } | null = null;
   async function flush() {
     clearTimeout(saveTimer);
     const p = pending;
@@ -125,7 +216,7 @@
     if (!p) return;
     await saveBlocks(p.id, p.blocks);
     const s = spaces.find((x) => x.id === p.id);
-    if (s) await saveSpace({ ...s, updatedAt: Date.now() });
+    if (s && !p.quiet) await saveSpace({ ...s, updatedAt: Date.now() });
   }
   /** Private spaces ask for the password first; false when that's cancelled */
   async function mayOpen(id: string): Promise<boolean> {
@@ -147,8 +238,20 @@
     if (!id) return void (editor = null);
     const blocks = await loadBlocks(id);
     if (openId !== id) return;
-    const e = new EditorState(blocks, (b) => {
-      pending = { id, blocks: $state.snapshot(b) as Block[] };
+    // Back to a space opened before: the same editor, so its Undo history is still there (unless the
+    // space changed meanwhile, e.g. on Home or from the phone)
+    const kept = editors.get(id);
+    if (kept && JSON.stringify(kept.blocks) === JSON.stringify(blocks)) {
+      kept.selected = [];
+      kept.slashFor = null;
+      kept.focusAt = null;
+      editor = kept;
+      (window as any).__loomEditor = kept;
+      return;
+    }
+    const e = new EditorState(blocks, (b, quiet = false) => {
+      // trees are never changed in place, so no copy is needed; one real edit makes it "edited"
+      pending = { id, blocks: b, quiet: quiet && (pending?.id !== id || pending.quiet) };
       clearTimeout(saveTimer);
       saveTimer = setTimeout(flush, 400);
     });
@@ -174,11 +277,16 @@
       return s;
     };
     editor = e;
+    editors.set(id, e);
     (window as any).__loomEditor = e; // the tests drive time-based blocks through it
   }
   // Keep the editor's list of spaces current (for links)
   $effect(() => {
     if (editor) editor.spaces = spaces;
+  });
+  // A space in the trash opens read-only (to look before restoring it)
+  $effect(() => {
+    if (editor && space) editor.readOnly = space.isDeleted;
   });
   // /spaces?id=… opens that space; otherwise the newest one
   $effect(() => {
@@ -205,7 +313,10 @@
   // A timeline event's canvas, shown in place of the space
   const canvasCard = $derived(editor?.canvas ? editor.get(editor.canvas) : null);
   const canvasParent = $derived(editor?.canvas && canvasCard ? editor.parentOf(editor.canvas) : null);
+  // Closing the window or installing an update saves the last edits (they wait 0.4 s otherwise)
+  const unflush = onFlush(flush);
   onDestroy(() => {
+    unflush();
     flush();
   });
 
@@ -235,16 +346,21 @@
     if (s.isPrivate) {
       // Only someone who can open it may make it not private
       if (!(await mayOpen(s.id))) return;
-      return saveSpace({ ...s, isPrivate: false });
+      await saveSpace({ ...s, isPrivate: false });
+      // Encrypted: stored as plain text again
+      if (vault.enabled) await saveBlocks(s.id, s.id === openId && editor ? editor.blocks : await loadBlocks(s.id));
+      return;
     }
     if (!lock.hasPassword) return void (needPassword = true);
     lock.allow(s.id); // stays open for you until Loom closes
     await saveSpace({ ...s, isPrivate: true });
+    // Encryption on and unlocked: sealed right away (otherwise at the next unlock)
+    if (vault.enabled) await saveBlocks(s.id, s.id === openId && editor ? editor.blocks : await loadBlocks(s.id));
     snackbar.show("Private: it asks for your password next time Loom opens");
   }
   async function duplicate(s: Space) {
     await flush();
-    const c = await duplicateSpace(s, s.id === openId && editor ? editor.blocks : (blocksOf.get(s.id) ?? (await loadBlocks(s.id))));
+    const c = await duplicateSpace(s, s.id === openId && editor ? editor.blocks : (await loadBlocks(s.id)));
     snackbar.show("Duplicated");
     goto(`/spaces?id=${c.id}`);
   }
@@ -256,6 +372,7 @@
     { label: hiddenIds.has(s.id) ? "Show in the list" : "Hide from the list", run: () => setHidden(s, !hiddenIds.has(s.id)) },
     { label: s.isPrivate ? "Make not private" : "Make private", run: () => togglePrivate(s) },
     { label: "Duplicate Space", run: () => duplicate(s) },
+    { label: "Move to…", run: () => ((moveFor = s), (moveTo = parentsOf.get(s.id)?.[0] ?? "")) },
     { label: "Move to Trash", danger: true, run: () => toTrash(s) },
   ];
   // Folded tag groups (a laptop setting; "" = No tag)
@@ -301,6 +418,33 @@
   async function copyMarkdown() {
     if (!space || !editor) return;
     await navigator.clipboard.writeText(toMarkdown(space.title, editor.blocks));
+  }
+  // The list draws 200 spaces at a time
+  let listLimit = $state(200);
+  // ---- Export (laptop only): a .md file, or print / PDF of just this page
+  async function exportMarkdown() {
+    if (!space || !editor) return;
+    const safe = (space.title.trim() || "Untitled").replace(/[\\/:*?"<>|]+/g, " ").slice(0, 80);
+    const path = await saveFile({ defaultPath: `${safe}.md`, filters: [{ name: "Markdown", extensions: ["md"] }] });
+    if (!path) return;
+    try {
+      await invoke("export_text", { path, text: toMarkdown(space.title, editor.blocks) });
+      snackbar.show("Exported");
+    } catch (e) {
+      snackbar.show(String(e));
+    }
+  }
+  function printSpace(pdf: boolean) {
+    if (pdf) snackbar.show("Pick “Save as PDF” (or Microsoft Print to PDF) as the printer");
+    if (editor) editor.showAll = true;
+    document.documentElement.dataset.printSpace = "";
+    const done = () => {
+      delete document.documentElement.dataset.printSpace;
+      if (editor) editor.showAll = false;
+      window.removeEventListener("afterprint", done);
+    };
+    window.addEventListener("afterprint", done);
+    setTimeout(() => window.print(), pdf ? 600 : 50);
     snackbar.show("Copied as Markdown");
   }
   function importMarkdown() {
@@ -315,10 +459,12 @@
   const relTime = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 </script>
 
-<div class="spaces">
+<div class={["spaces", { "list-hidden": listHidden }]}>
+  {#if !listHidden}
   <section class="card listing" aria-label="Spaces list">
     <header class="row">
       <h1 class="spacer">Spaces</h1>
+      <button class="icon-btn" aria-label="Hide the spaces list" title="Hide the spaces list" onclick={() => setListHidden(true)}><Icon name="menuOpen" size={20} /></button>
       <Menu label="New space" text="+ New">
         {#snippet items(close)}
           <button onclick={() => { close(); newSpace(); }}>Blank space</button>
@@ -338,6 +484,8 @@
       </div>
       <button class={["icon-btn", "group-btn", { on: grouped }]} aria-label="Group by tag" aria-pressed={grouped} title={grouped ? "Stop grouping by tag" : "Group by tag"}
         onclick={() => laptop.set("spaces_group_by_tag", "bool", !grouped)}><Icon name="label" size={20} /></button>
+      <button class={["icon-btn", "group-btn", { on: subPages }]} aria-label="Sub-pages under their parent" aria-pressed={subPages} title={subPages ? "Linked spaces show only under their parent (click to list every space)" : "List linked spaces only under their parent"}
+        onclick={() => laptop.set("spaces_subpages", "bool", !subPages)}>⤷</button>
       <select class="field sort" aria-label="Sort spaces" bind:value={sort}>
         <option value="LATEST">Latest</option>
         <option value="OLDEST">Oldest</option>
@@ -388,9 +536,10 @@
           {/if}
         {/each}
       {:else}
-        {#each roots as s (s.id)}
+        {#each roots.slice(0, listLimit) as s (s.id)}
           {@render item(s, 0, new Set([s.id]))}
         {/each}
+        {#if roots.length > listLimit}<button class="btn text tiny" onclick={() => (listLimit += 200)}>Show {Math.min(200, roots.length - listLimit)} more of {roots.length - listLimit}</button>{/if}
       {/if}
     </nav>
 
@@ -429,7 +578,7 @@
               { label: "Delete forever", danger: true, run: () => (forever = s) },
             ], `${s.title || "Untitled"} options`)}>
               <SpaceIcon icon={s.icon} size={18} />
-              <span class="name spacer" dir="auto">{s.title || "Untitled"}</span>
+              <a class="name spacer" dir="auto" href="/spaces?id={s.id}" title="Look inside (read-only)">{s.title || "Untitled"}</a>
               <button class="btn text tiny" onclick={() => restoreSpace(s)}>Restore</button>
               <button class="btn text tiny danger" onclick={() => (forever = s)}>Delete</button>
             </div>
@@ -439,6 +588,7 @@
       </div>
     {/if}
   </section>
+  {/if}
 
   {#if space && editor}
     <section class="card page" aria-label="Space" data-space-page>
@@ -454,6 +604,21 @@
           oninput={(e) => editor!.update(canvasCard.id, { content: e.currentTarget.value }, `canvas-title:${canvasCard.id}`)} />
         <p class="small muted canvas-note">This event's canvas: only reachable from its timeline.</p>
       {:else}
+      <!-- The list hidden: its button waits at the top left, over the cover -->
+      {#if listHidden}<button class="show-list" aria-label="Show the spaces list" title="Show the spaces list" onclick={() => setListHidden(false)}><Icon name="menu" size={20} /></button>{/if}
+      {#if space.isDeleted}
+        <div class="trash-banner" role="status">
+          <Icon name="delete" size={18} /><span class="spacer">This space is in the trash, so it's read-only.</span>
+          <button class="btn tonal tiny" onclick={() => restoreSpace(space)}>Restore</button>
+          <button class="btn text tiny danger" onclick={() => (forever = space)}>Delete forever</button>
+        </div>
+      {/if}
+      {#if crumbs.length}
+        <nav class="crumbs small" aria-label="Where this space is">
+          {#each crumbs as c (c.id)}<a href="/spaces?id={c.id}" dir="auto">{c.title || "Untitled"}</a><span aria-hidden="true"> ▸ </span>{/each}
+          <span dir="auto">{space.title || "Untitled"}</span>
+        </nav>
+      {/if}
       <SpaceCover banner={space.bannerUrl} onchange={(b) => patchPage({ bannerUrl: b })} />
       <div class="page-head">
         <button class="icon-pick" aria-label="Change icon" title="Change icon" onclick={() => (iconOpen = true)}><SpaceIcon icon={space.icon} size={44} /></button>
@@ -468,20 +633,25 @@
               <button onclick={() => { close(); layoutName = space.title; saveLayoutOpen = true; }}>Save as a layout…</button>
               <button onclick={() => { close(); setHidden(space, !hiddenIds.has(space.id)); }}>{hiddenIds.has(space.id) ? "Show in the list" : "Hide from the list"}</button>
               <button onclick={() => { close(); copyMarkdown(); }}>Copy as Markdown</button>
+              <button onclick={() => { close(); exportMarkdown(); }}>Export as Markdown file…</button>
+              <button onclick={() => { close(); printSpace(true); }}>Export as PDF…</button>
+              <button onclick={() => { close(); printSpace(false); }}>Print…</button>
               <button onclick={() => { close(); mdText = ""; mdOpen = true; }}>Import Markdown…</button>
               <button class="danger" onclick={() => { close(); toTrash(space); }}>Move to Trash</button>
             {/snippet}
           </Menu>
         </div>
       </div>
-      <input id="space-title" class="title" placeholder="Untitled" aria-label="Title" value={space.title} oninput={(e) => setTitle(e.currentTarget.value)} dir="auto"
+      <!-- Long titles wrap onto more lines instead of being cut off -->
+      <textarea id="space-title" class="title" rows="1" placeholder="Untitled" aria-label="Title" value={space.title} use:autosize={space.title} readonly={space.isDeleted}
+        oninput={(e) => setTitle(e.currentTarget.value.replace(/\n/g, " "))} dir="auto"
         onkeydown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
             const first = editor!.blocks[0];
             if (first) editor!.focus(first.id, 0);
           }
-        }} />
+        }}></textarea>
       <div class="meta">
         {#each tagsOf(space) as t (t)}
           <span class="chip tag selected" style:--tag={tagColor(t)}>{t}</span>
@@ -497,11 +667,20 @@
     </section>
   {:else if loaded}
     <section class="card page empty-page">
+      {#if listHidden}<button class="btn text" onclick={() => setListHidden(false)}>Show the spaces list</button>{/if}
       <p class="muted">{live.length ? "Pick a space on the left." : "Your spaces will show here."}</p>
       <button class="btn" onclick={() => newSpace()}>+ New space</button>
     </section>
   {/if}
 </div>
+
+<Dialog open={moveFor !== null} onclose={() => (moveFor = null)} title="Move “{moveFor?.title || 'Untitled'}”" confirmText="Move" onconfirm={runMove}>
+  <p class="small muted">It's listed under the space you pick (a link to it goes at the end there), and leaves its old place.</p>
+  <select class="field" aria-label="New parent" bind:value={moveTo}>
+    <option value="">Top level (no parent)</option>
+    {#each live.filter((x) => x.id !== moveFor?.id) as x (x.id)}<option value={x.id}>{x.title || "Untitled"}</option>{/each}
+  </select>
+</Dialog>
 
 {#if space}
   <GlyphPicker bind:open={iconOpen} value={space.icon} onpick={(i) => patchPage({ icon: i })} title="Space Icon" />
@@ -542,6 +721,20 @@
 </Dialog>
 
 <style>
+  .crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin-bottom: 4px;
+    color: var(--on-surface-variant);
+  }
+  .crumbs a {
+    color: var(--primary);
+    text-decoration: none;
+  }
+  .crumbs a:hover {
+    text-decoration: underline;
+  }
   .spaces {
     box-sizing: border-box;
     height: 100%;
@@ -553,6 +746,9 @@
   }
   .spaces > :global(section) {
     min-height: 0;
+  }
+  .spaces.list-hidden {
+    grid-template-columns: minmax(0, 1fr);
   }
   @media (max-width: 900px) {
     .spaces {
@@ -603,10 +799,11 @@
     box-sizing: border-box;
     padding: 0 8px;
   }
+  /* The tag's colour tints the chip; the text stays readable in both themes */
   .tag.selected {
-    color: var(--tag);
+    color: var(--on-surface);
     border-color: var(--tag);
-    background: color-mix(in srgb, var(--tag) 18%, transparent);
+    background: color-mix(in srgb, var(--tag) 22%, transparent);
   }
   .tree {
     flex: 1;
@@ -786,6 +983,10 @@
     width: 100%;
     border: none;
     background: transparent;
+    resize: none;
+    overflow: hidden;
+    field-sizing: content;
+    font: inherit;
     font-size: 2rem;
     font-weight: 800;
     color: var(--on-surface);
@@ -824,6 +1025,35 @@
   }
   .canvas-note {
     margin: 0 0 12px;
+  }
+  .show-list {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 6;
+    display: flex;
+    padding: 6px;
+    border: none;
+    border-radius: 10px;
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--surface-container) 55%, transparent);
+    backdrop-filter: blur(4px);
+    opacity: 0.75;
+  }
+  .show-list:hover,
+  .show-list:focus-visible {
+    opacity: 1;
+    background: color-mix(in srgb, var(--surface-container) 85%, transparent);
+  }
+  .trash-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--error) 12%, transparent);
+    color: var(--on-surface);
   }
   .empty-page {
     display: flex;

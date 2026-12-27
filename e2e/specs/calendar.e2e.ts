@@ -71,7 +71,8 @@ describe("Calendar", () => {
     it("shows the month overview and upcoming birthdays under the grid", async () => {
       const o = $('div[aria-label="Month overview"]');
       await expect(o).toHaveText(expect.stringContaining("7.0h")); // only the 3-days-ago sleep this month
-      await expect(o).toHaveText(expect.stringContaining("900 kcal"));
+      // The only calories are today's, and an unfinished day isn't averaged
+      await expect(o).toHaveText(expect.stringContaining("—"));
       await expect($('div[aria-label="Upcoming birthdays"]')).toHaveText(expect.stringContaining("Add birthdays to see them here"));
     });
     it("fills the window: the calendar is wider and both cards are the same height", async () => {

@@ -144,7 +144,7 @@
     {/if}
   {:else if st.stage === "error"}
     <p class="err" data-testid="sync-error">{st.message}</p>
-    <p class="small muted">Nothing was changed. Press Sync on your phone to try again{st.open ? "" : " after opening this window again"}.</p>
+    <p class="small muted">Nothing was changed. {st.open ? "Press Sync on your phone to try again." : "Get a new code, then press Sync on your phone."}</p>
   {:else if st.stage === "closed"}
     <p>{st.message || "Stopped listening for your phone."}</p>
   {/if}
@@ -160,6 +160,7 @@
     {:else}
       <div class="spacer"></div>
       {#if st.stage === "closed"}<button type="button" class="btn tonal" onclick={() => sync.open()}>Listen again</button>{/if}
+      {#if st.stage === "error" && !st.open}<button type="button" class="btn tonal" onclick={() => sync.open()}>Get a new code</button>{/if}
       <button type="button" class={["btn", st.stage === "done" ? "" : "text"]} onclick={close}>{st.stage === "done" ? "Done" : "Close"}</button>
     {/if}
   {/snippet}

@@ -1,7 +1,9 @@
 // Spaces (port of data/models/SandboxModels.kt, ui/sandbox/SandboxViewModel.kt and the hub's search
 // and sorting). A space is a row in notion_spaces; its blocks are one nested JSON tree in space_blocks,
 // exactly as backups carry it. Blocks keep every field the phone has, even ones this app doesn't edit.
+import { openBlocks, sealBlocks, vault } from "../security/vault";
 import { spacesApi } from "../api";
+export { spacesApi };
 import { list, remove, save, uuid, versions } from "./live.svelte";
 import { normalize } from "./journal";
 import { isJalali } from "../dates.svelte";
@@ -86,7 +88,7 @@ const ZWSP = String.fromCharCode(0x200b);
 
 export function newBlock(type = "TEXT", p: Partial<Block> = {}): Block {
   return {
-    id: uuid(), type, content: "", textFormats: [], secondaryContent: "", icon: "💡", url: "", isChecked: false,
+    id: p.id ?? uuid(), type, content: "", textFormats: [], secondaryContent: "", icon: "💡", url: "", isChecked: false,
     isExpanded: type === "TOGGLE", progress: 0, tableData: type === "TABLE" ? [["", "", ""], ["", "", ""], ["", "", ""]] : [],
     colWidths: [], rowHeights: [], calendarEvents: {}, kanbanColumns: [], sketchStrokes: [], children: [], galleryItems: [],
     pinnedTab: "", isLocked: false, ...(DATE_BLOCKS.includes(type) ? { dateSystem: isJalali() ? "JALALI" : "GREGORIAN" } : {}), ...p,
@@ -98,7 +100,8 @@ export function newBlock(type = "TEXT", p: Partial<Block> = {}): Block {
  * start of typed text; here it's dropped (and the formatting moved back by one) so offsets match.
  */
 export function normalizeBlock(raw: Partial<Block>): Block {
-  const b = { ...newBlock(raw.type ?? "TEXT"), ...raw } as Block;
+  // Its own id is kept (no new one is made just to be replaced)
+  const b = { ...newBlock(raw.type ?? "TEXT", raw.id ? { id: raw.id } : {}), ...raw } as Block;
   b.children = (raw.children ?? []).map(normalizeBlock);
   if (typeof b.content === "string" && b.content.startsWith(ZWSP)) {
     b.content = b.content.slice(1);
@@ -237,16 +240,11 @@ export const tagsOf = (s: Space): string[] => {
     return [];
   }
 };
-const searchText = (b: Block): string =>
-  [
-    b.content,
-    ...b.tableData.flat().map((c) => parseCell(c).text),
-    ...b.galleryItems.flatMap((g) => [g.title, g.comment]),
-    ...Object.values(b.calendarEvents).flat().flatMap((e) => [e.title, e.details]),
-    ...b.children.map(searchText),
-  ].join(" ");
-/** Titles, and the text inside spaces (never a private space's text); Persian letters match both ways. */
-export function filterSpaces(spaces: Space[], blocksOf: Map<string, Block[]>, query: string, tag: string | null, sort: "LATEST" | "OLDEST" | "TITLE" = "LATEST"): Space[] {
+/**
+ * Titles, and the text inside spaces (never a private space's text); Persian letters match both ways.
+ * `textHits` are the spaces whose inside text holds the words (worked out by the Rust side: spacesIndex).
+ */
+export function filterSpaces(spaces: Space[], textHits: Set<string>, query: string, tag: string | null, sort: "LATEST" | "OLDEST" | "TITLE" = "LATEST"): Space[] {
   const q = normalize(query.trim());
   const sortFn: Record<string, (a: Space, b: Space) => number> = {
     LATEST: (a, b) => b.updatedAt - a.updatedAt,
@@ -255,28 +253,37 @@ export function filterSpaces(spaces: Space[], blocksOf: Map<string, Block[]>, qu
   };
   return spaces
     .filter((s) => !tag || tagsOf(s).includes(tag))
-    .filter((s) => !q || normalize(s.title + " " + (s.isPrivate ? "" : (blocksOf.get(s.id) ?? []).map(searchText).join(" "))).includes(q))
+    .filter((s) => !q || q.split(/\s+/).every((w) => normalize(s.title).includes(w)) || (!s.isPrivate && textHits.has(s.id)))
     .sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || sortFn[sort](a, b));
 }
-/** Space ids linked from inside another live space (they're listed under it). */
-export function linkedChildren(spaces: Space[], blocksOf: Map<string, Block[]>): Map<string, string[]> {
+/** Space ids linked from inside another live space (they're listed under it); `linksOf`: space -> linked ids. */
+export function linkedChildren(spaces: Space[], linksOf: Map<string, string[]>): Map<string, string[]> {
   const live = new Set(spaces.filter((s) => !s.isDeleted).map((s) => s.id));
   const out = new Map<string, string[]>();
   for (const s of spaces) {
     if (s.isDeleted) continue;
-    const kids = flatten(blocksOf.get(s.id) ?? []).filter((x) => x.block.type === "SPACE" && live.has(x.block.url) && x.block.url !== s.id).map((x) => x.block.url);
+    const kids = (linksOf.get(s.id) ?? []).filter((id) => live.has(id) && id !== s.id);
     if (kids.length) out.set(s.id, [...new Set(kids)]);
   }
   return out;
 }
+/** The spaces a block tree links to (the open space, before its save reaches the index). */
+export const linksIn = (blocks: Block[]) => flatten(blocks).filter((x) => x.block.type === "SPACE" && x.block.url).map((x) => x.block.url);
 export const expired = (s: Space, now = Date.now()) => s.isDeleted && s.deletedAt > 0 && now - s.deletedAt > TRASH_DAYS * 86_400_000;
 
 export const loadSpaces = () => list<Space>("notion_spaces");
 export async function loadBlocks(id: string): Promise<Block[]> {
-  return ((await spacesApi.blocks(id)) as Partial<Block>[]).map(normalizeBlock);
+  return ((await openBlocks((await spacesApi.blocks(id)) as any[])) as Partial<Block>[]).map(normalizeBlock);
 }
 export async function saveBlocks(id: string, blocks: Block[]) {
-  await spacesApi.setBlocks(id, blocks);
+  // A private space is sealed when encryption is on and Loom is unlocked (see security/vault)
+  let out: unknown[] = blocks;
+  if (vault.ready) {
+    const plain = await openBlocks(blocks as any);
+    const [row] = vault.enabled ? await list<Space>("notion_spaces", { eq: { id } }) : [];
+    out = row?.isPrivate ? await sealBlocks(plain) : plain;
+  }
+  await spacesApi.setBlocks(id, out);
   versions.bump("space_blocks");
 }
 export const saveSpace = (s: Space) => save<Space>("notion_spaces", { ...s });

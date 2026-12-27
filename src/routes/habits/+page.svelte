@@ -2,12 +2,14 @@
   // Habits (the phone's Habits screen): this week's score, each habit's streak and 12-week history,
   // add / edit (including "Ticks itself when…") / reorder / archive, and archived ones to restore or delete.
   import {
-    AREAS, checksByHabit, DAY_CODES, daysText, deleteHabit, habitStats, HISTORY_DAYS, moved, reorderHabits, saveHabit, TIMES,
+    AREAS, checksByHabit, DAY_CODES, daysText, DEFAULT_HABIT_ICON, deleteHabit, habitStats, HISTORY_DAYS, moved, reorderHabits, saveHabit, setCheck, TIMES,
     type Habit, type HabitCheck,
   } from "$lib/data/habits";
   import { habitLinks, LINK_LABELS, setLink, type LinkKind } from "$lib/data/links";
   import { list, versions } from "$lib/data/live.svelte";
-  import { addDays, clock, isJalali, persianWeekdayLetters, weekStartDay } from "$lib/dates.svelte";
+  import { addDays, clock, homeDateLabel, isJalali, parseDateId, persianWeekdayLetters, weekStartDay } from "$lib/dates.svelte";
+  import { laptop } from "$lib/prefs.svelte";
+  import { snackbar } from "$lib/ui/snackbar.svelte";
   import Dialog from "$lib/ui/Dialog.svelte";
   import Icon from "$lib/ui/Icon.svelte";
   import Menu from "$lib/ui/Menu.svelte";
@@ -17,7 +19,8 @@
   import { untrack } from "svelte";
   import { rightClick } from "$lib/ui/rightClick.svelte";
   import Glyph from "$lib/ui/Glyph.svelte";
-
+  import { status } from "$lib/data/habits";
+  import { statsOf } from "$lib/data/habitExtras";
   let habits = $state<Habit[]>([]);
   let checks = $state<HabitCheck[]>([]);
   $effect(() => {
@@ -44,9 +47,28 @@
 
   // The heat map: one column per week, one row per weekday; blank cells line the first column up
   const lead = $derived((new Date(addDays(clock.today, -(HISTORY_DAYS - 1)) + "T00:00").getDay() - start + 7) % 7);
+  type Cell = { s: boolean | null | "blank"; id: string };
   function columns(history: (boolean | null)[]) {
-    const cells: (boolean | null | "blank")[] = [...Array(lead).fill("blank"), ...history];
+    const first = addDays(clock.today, -(HISTORY_DAYS - 1));
+    const cells: Cell[] = [...Array(lead).fill({ s: "blank", id: "" }), ...history.map((s, i) => ({ s, id: addDays(first, i) }))];
     return Array.from({ length: Math.ceil(cells.length / 7) }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+  }
+  /** The month's short name over the week where it starts (and over the first week) */
+  const dayOfMonth = (id: string) =>
+    Number(new Intl.DateTimeFormat(isJalali() ? "en-u-ca-persian" : "en", { day: "numeric" }).format(parseDateId(id)).replace(/\D/g, ""));
+  const monthOf = (col: Cell[], i: number) => {
+    const d = col.find((c) => c.id && dayOfMonth(c.id) === 1) ?? (i === 0 ? col.find((c) => c.id) : undefined);
+    return d ? parseDateId(d.id).toLocaleDateString(isJalali() ? "fa-IR-u-ca-persian" : undefined, { month: "short" }) : "";
+  };
+  const cellTitle = (h: Habit, c: Cell) =>
+    `${homeDateLabel(c.id)}: ${c.s === true ? "done" : c.s === false ? "not done" : "not scheduled"}${c.s !== null ? (c.s ? " (click to untick)" : " (click to tick)") : ""}`;
+  // Ticking a past day (forgotten yesterday): the last week at once, older days after asking
+  let askTick = $state<{ h: Habit; id: string; done: boolean } | null>(null);
+  async function tickDay(h: Habit, c: Cell) {
+    if (c.s === null || c.s === "blank" || c.id > clock.today) return;
+    const done = !c.s;
+    if (c.id < addDays(clock.today, -7) && !askTick) return void (askTick = { h, id: c.id, done });
+    await setCheck(h.id, c.id, done);
   }
 
   const move = async (h: Habit, by: number) => {
@@ -57,7 +79,7 @@
 
   // ---- Editor
   let editOpen = $state(false);
-  let f = $state<Habit>({ id: 0, name: "", emoji: "✅", area: "Body", timeOfDay: "Anytime", daysOfWeek: "", orderIndex: 0, archived: false, createdAt: 0 });
+  let f = $state<Habit>({ id: 0, name: "", emoji: DEFAULT_HABIT_ICON, area: "", timeOfDay: "Anytime", daysOfWeek: "", orderIndex: 0, archived: false, createdAt: 0 });
   let link = $state<LinkKind | "">("");
   // From Home's right-click: /habits?edit=ID opens the editor, ?delete=ID asks to delete
   $effect(() => {
@@ -75,7 +97,8 @@
     });
   });
   function openEditor(h: Habit | null) {
-    f = h ? { ...h } : { id: 0, name: "", emoji: "✅", area: AREAS[0], timeOfDay: "Anytime", daysOfWeek: "", orderIndex: 0, archived: false, createdAt: 0 };
+    // A new habit: a star, and the area picked for the last new habit (none the first time)
+    f = h ? { ...h } : { id: 0, name: "", emoji: DEFAULT_HABIT_ICON, area: laptop.str("last_habit_area"), timeOfDay: "Anytime", daysOfWeek: "", orderIndex: 0, archived: false, createdAt: 0 };
     link = h ? (links[String(h.id)] ?? "") : "";
     editOpen = true;
   }
@@ -94,12 +117,34 @@
     // An emoji is kept short; a doodle or icon ("name|#colour") as it is
     const emoji = f.emoji.includes("|") ? f.emoji.trim() : [...f.emoji.trim()].slice(0, 4).join("");
     const saved = await saveHabit({ ...f, emoji }, habits);
+    if (!f.id && f.area) laptop.set("last_habit_area", "string", f.area);
     await setLink(saved.id, link || null);
     editOpen = false;
   }
 
   let toDelete = $state<Habit | null>(null);
   let deleteOpen = $state(false);
+
+  let statsFor = $state<Habit | null>(null);
+  let statsOpen = $state(false);
+  const st = $derived(statsFor ? statsOf(statsFor, byHabit.get(statsFor.id) ?? new Set(), clock.today) : null);
+  // A month calendar for the Statistics dialog
+  let statsMonth = $state(clock.today.slice(0, 7));
+  const monthCells = $derived.by(() => {
+    if (!statsFor) return [];
+    const [y, m] = statsMonth.split("-").map(Number);
+    const first = new Date(y, m - 1, 1);
+    const n = new Date(y, m, 0).getDate();
+    const lead = (first.getDay() - start + 7) % 7;
+    const checked = byHabit.get(statsFor.id) ?? new Set<string>();
+    const ids = Array.from({ length: n }, (_, i) => `${statsMonth}-${String(i + 1).padStart(2, "0")}`);
+    return [...Array(lead).fill(null), ...ids.map((id) => ({ id, s: id > clock.today ? undefined : status(statsFor!, id, checked) }))];
+  });
+  const shiftMonth = (by: number) => {
+    const [y, m] = statsMonth.split("-").map(Number);
+    const d = new Date(y, m - 1 + by, 1);
+    statsMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
 </script>
 
 <div class="habits">
@@ -122,12 +167,13 @@
             <span class="emoji" aria-hidden="true"><Glyph value={h.emoji} size={28} /></span>
             <span class="spacer">
               <b dir="auto">{h.name}</b>
-              <span class="small muted block">{h.area} · {h.timeOfDay} · {daysText(h)}</span>
+              <span class="small muted block">{[h.area, h.timeOfDay, daysText(h)].filter(Boolean).join(" · ")}</span>
             </span>
           </button>
           <Menu label="Options for {h.name}">
             {#snippet items(close)}
               <button onclick={() => { close(); openEditor(h); }}>Edit</button>
+              <button onclick={() => { close(); statsFor = h; statsMonth = clock.today.slice(0, 7); statsOpen = true; }}>Statistics</button>
               <button onclick={() => { close(); move(h, -1); }}>Move up</button>
               <button onclick={() => { close(); move(h, 1); }}>Move down</button>
               <button onclick={() => { close(); setArchived(h, true); }}>Archive</button>
@@ -137,10 +183,25 @@
         </div>
         <p class="small streak">🔥 {s.streak.current} day streak · best {s.streak.best} · this week {s.doneThisWeek}/{s.scheduledThisWeek}</p>
         {#if links[String(h.id)]}<p class="small muted link">🔗 {LINK_LABELS[links[String(h.id)]]}</p>{/if}
-        <div class="heat" role="img" aria-label="Last 12 weeks: {s.history.filter((x) => x === true).length} of {s.history.filter((x) => x !== null).length} scheduled days done">
-          {#each columns(s.history) as col}
+        <!-- 12 weeks: months on top, weekdays on the side; click a day to tick or untick it -->
+        <div class="heat" role="group" aria-label="Last 12 weeks: {s.history.filter((x) => x === true).length} of {s.history.filter((x) => x !== null).length} scheduled days done">
+          <div class="col days" aria-hidden="true">
+            <span class="mlabel"></span>
+            {#each Array.from({ length: 7 }, (_, i) => (start + i) % 7) as d, i}
+              <span class="dlabel">{i % 2 === 0 ? (isJalali() ? persianWeekdayLetters[d] : new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday: "narrow" })) : ""}</span>
+            {/each}
+          </div>
+          {#each columns(s.history) as col, ci}
             <div class="col">
-              {#each col as c}<span class={["cell", c === true ? "done" : c === false ? "missed" : c === null ? "off" : "blank"]}></span>{/each}
+              <span class="mlabel" aria-hidden="true">{monthOf(col, ci)}</span>
+              {#each col as c}
+                {#if c.s === "blank"}<span class="cell blank"></span>
+                {:else}
+                  <button type="button" class={["cell", c.s === true ? "done" : c.s === false ? "missed" : "off", { today: c.id === clock.today }]}
+                    title={cellTitle(h, c)} aria-label={cellTitle(h, c)} aria-pressed={c.s === true} disabled={c.s === null}
+                    onclick={() => tickDay(h, c)}></button>
+                {/if}
+              {/each}
             </div>
           {/each}
         </div>
@@ -200,6 +261,30 @@
   {#if link}<p class="small muted">{LINK_LABELS[link]}. You can still tick or untick it by hand.</p>{/if}
 </Dialog>
 
+<Dialog bind:open={statsOpen} title="{statsFor?.name ?? ''}: statistics" confirmText={null} dismissText="Close" width={480}>
+  {#if st}
+    <div class="stat-grid">
+      <div><span class="small muted">Last 7 days</span><b>{st.week ?? "—"}{st.week !== null ? " %" : ""}</b></div>
+      <div><span class="small muted">Last 30 days</span><b>{st.month ?? "—"}{st.month !== null ? " %" : ""}</b></div>
+      <div><span class="small muted">Last year</span><b>{st.year ?? "—"}{st.year !== null ? " %" : ""}</b></div>
+      <div><span class="small muted">Longest streak</span><b>{st.longest} days</b></div>
+    </div>
+    {#if st.bestDay}<p class="small">Best day: <b>{st.bestDay}</b></p>{/if}
+    <div class="row month-head">
+      <button class="icon-btn" aria-label="Previous month" onclick={() => shiftMonth(-1)}>‹</button>
+      <b class="spacer month-name">{parseDateId(statsMonth + "-01").toLocaleDateString(isJalali() ? "fa-IR-u-ca-persian" : undefined, { month: "long", year: "numeric" })}</b>
+      <button class="icon-btn" aria-label="Next month" disabled={statsMonth >= clock.today.slice(0, 7)} onclick={() => shiftMonth(1)}>›</button>
+    </div>
+    <div class="month">
+      {#each Array.from({ length: 7 }, (_, i) => (start + i) % 7) as d}<span class="small muted wd">{new Date(2024, 0, 7 + d).toLocaleDateString(undefined, { weekday: "narrow" })}</span>{/each}
+      {#each monthCells as c}
+        {#if c === null}<span></span>
+        {:else}<span class={["mday", c.s === true ? "done" : c.s === false ? "missed" : "off"]}>{Number(c.id.slice(8))}</span>{/if}
+      {/each}
+    </div>
+  {/if}
+</Dialog>
+
 <GlyphPicker bind:open={emojiOpen} value={f.emoji} onpick={(e) => (f.emoji = e)} title="Habit Icon" />
 
 <Dialog
@@ -208,13 +293,63 @@
   confirmText="Delete"
   destructive
   onconfirm={async () => {
-    if (toDelete) await deleteHabit(toDelete);
+    const h = toDelete;
     deleteOpen = false;
+    if (!h) return;
+    const undo = await deleteHabit(h);
+    snackbar.undo(`Deleted “${h.name}”`, undo);
   }}>
   <p>"{toDelete?.name}" and all its history and streaks will be deleted. Archive keeps them instead.</p>
 </Dialog>
 
+<Dialog open={askTick !== null} onclose={() => (askTick = null)} title={askTick?.done ? "Tick an older day?" : "Untick an older day?"} confirmText={askTick?.done ? "Tick it" : "Untick it"}
+  onconfirm={async () => { const a = askTick!; askTick = null; await setCheck(a.h.id, a.id, a.done); }}>
+  <p>{askTick?.done ? "Mark" : "Unmark"} “{askTick?.h.name}” for {askTick ? homeDateLabel(askTick.id) : ""}? Its streak counts it right away.</p>
+</Dialog>
+
 <style>
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .stat-grid div {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: var(--surface-container-high);
+  }
+  .month-head {
+    align-items: center;
+    margin-top: 10px;
+  }
+  .month-name {
+    text-align: center;
+  }
+  .month {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    text-align: center;
+  }
+  .mday {
+    position: relative;
+    padding: 6px 0;
+    border-radius: 8px;
+    font-size: 0.85rem;
+  }
+  .mday.done {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .mday.missed {
+    background: var(--surface-container-highest);
+  }
+  .mday.off {
+    color: var(--on-surface-variant);
+    opacity: 0.6;
+  }
   .habits {
     padding: 24px 32px 48px;
   }
@@ -233,7 +368,8 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    /* A card is never wider than the window allows (no sideways scrolling at the smallest size) */
+    grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
     gap: 16px;
     margin-bottom: 16px;
   }
@@ -296,6 +432,32 @@
     width: 14px;
     height: 14px;
     border-radius: 3px;
+    padding: 0;
+    border: none;
+  }
+  button.cell:not(:disabled) {
+    cursor: pointer;
+  }
+  button.cell:not(:disabled):hover {
+    outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  }
+  .cell.today {
+    box-shadow: 0 0 0 2px var(--surface-container), 0 0 0 3px var(--primary);
+  }
+  .mlabel,
+  .dlabel {
+    height: 14px;
+    font-size: 9px;
+    line-height: 14px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+  }
+  .mlabel {
+    width: 14px;
+    overflow: visible;
+  }
+  .col.days {
+    margin-inline-end: 2px;
   }
   .cell.done {
     background: var(--primary);

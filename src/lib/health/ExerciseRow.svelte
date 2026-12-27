@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromWeight, toWeight, weightUnit } from "$lib/units";
   // One logged exercise: tick it (all sets), or open it to edit and tick each set.
   import {
     amount, fmtWeight, MAX_SETS, oneRepMax, setsOf, setSummary, statsBeforeToday, topWeight, whole,
@@ -26,6 +27,7 @@
   } = $props();
 
   let expanded = $state(false);
+
   const sets = $derived(setsOf(exercise));
   const prior = $derived(statsBeforeToday(health.exercises, exercise.exerciseName));
   const isPr = $derived(
@@ -109,12 +111,12 @@
               class="cell"
               inputmode="decimal"
               aria-label="Weight, set {i + 1}"
-              value={fmtWeight(s.weight)}
+              value={fmtWeight(Math.round(toWeight(s.weight) * 10) / 10)}
               onchange={(e) => {
                 const v = amount(e.currentTarget.value);
-                if (v !== null) change(i, { weight: v });
-                else e.currentTarget.value = fmtWeight(s.weight);
-              }} /><span class="unit">kg</span>
+                if (v !== null) change(i, { weight: Math.round(fromWeight(v) * 100) / 100 });
+                else e.currentTarget.value = fmtWeight(Math.round(toWeight(s.weight) * 10) / 10);
+              }} /><span class="unit">{weightUnit()}</span>
           {/if}
           <span class="spacer"></span>
           <button class="icon-btn" role="checkbox" aria-checked={s.done} aria-label="Set {i + 1} done" onclick={() => tick(i)}>

@@ -46,7 +46,9 @@ const ZWSP = String.fromCharCode(0x200b);
 export const cleanText = (t: string) => (t ?? "").replaceAll(ZWSP, "");
 
 /** A private entry sealed on a phone: its key never leaves that phone. */
-export const isSealed = (n: Pick<DiaryNote, "blocksJson" | "title">) => n.blocksJson.startsWith("enc1:") || n.title.startsWith("enc1:");
+/** Encrypted on the phone ("enc1:"), or on this laptop and not opened yet ("LOOMENC1:", Settings ▸ Privacy) */
+export const isSealed = (n: Pick<DiaryNote, "blocksJson" | "title"> & { content?: string }) =>
+  n.blocksJson.startsWith("enc1:") || n.title.startsWith("enc1:") || !!n.content?.startsWith("LOOMENC1:");
 
 /** The entry's text: its text and checklist blocks, or the old plain content. */
 export function entryPreview(n: DiaryNote): string {

@@ -2,8 +2,9 @@
 // Port of the roster actions in HealthViewModel.kt.
 import { clock } from "../dates.svelte";
 import { prefs } from "../prefs.svelte";
-import { removeIds } from "./live.svelte";
-import { editRecord } from "./records";
+import { syncLinks } from "./links";
+import { addIds, decodeList, removeIds } from "./live.svelte";
+import { editRecord, getRecord } from "./records";
 import { roster, type SupplementItem } from "./routines";
 
 export const SUPPLEMENT_TIMES = ["Morning", "Afternoon", "Evening", "Before Bed", "Anytime"];
@@ -34,6 +35,8 @@ function edit(transform: (items: SupplementItem[], cats: string[]) => [Supplemen
     const [items, cats] = transform(roster(), categories());
     await prefs.setJson("supplements_roster", items);
     await prefs.setJson("supplement_categories", cats);
+    // A habit linked to "all supplements taken" follows the stack (an item added, paused, removed…)
+    await syncLinks(await getRecord(clock.today), ["supplements"]);
   });
   queue = run.catch(() => {});
   return run;
@@ -53,11 +56,18 @@ export const toggleActive = (item: SupplementItem) =>
     return [[...items, { ...item, id: crypto.randomUUID(), isActive: true }], cats];
   });
 
-export async function deleteItem(id: string) {
-  await edit((items, cats) => [items.filter((i) => i.id !== id), cats]);
+/** Removes an item; returns whether it was taken today (so Undo can tick it again). */
+export async function deleteItem(id: string): Promise<boolean> {
+  const taken = decodeList((await getRecord(clock.today)).completedSupplementsJson).includes(id);
   await editRecord(clock.today, (r) => ({ ...r, completedSupplementsJson: removeIds(r.completedSupplementsJson, [id]) }));
+  await edit((items, cats) => [items.filter((i) => i.id !== id), cats]);
+  return taken;
 }
-export const restoreItem = (item: SupplementItem) => edit((items, cats) => [items.some((i) => i.id === item.id) ? items : [...items, item], cats]);
+/** Undo of a delete: the item comes back, ticked again if it was taken today. */
+export async function restoreItem(item: SupplementItem, taken = false) {
+  if (taken) await editRecord(clock.today, (r) => ({ ...r, completedSupplementsJson: addIds(r.completedSupplementsJson, [item.id]) }));
+  await edit((items, cats) => [items.some((i) => i.id === item.id) ? items : [...items, item], cats]);
+}
 
 export const addCategory = (name: string) =>
   edit((items, cats) => {

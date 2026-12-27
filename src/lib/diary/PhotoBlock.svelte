@@ -5,6 +5,7 @@
   import { backupApi } from "../api";
   import type { NoteBlock } from "../data/journal";
   import { rightClick } from "../ui/rightClick.svelte";
+  import { laptop } from "../prefs.svelte";
 
   let {
     block,
@@ -35,6 +36,14 @@
       missing = !p;
     });
   });
+  // A caption under the photo (laptop only, kept by photo)
+  const caption = $derived(laptop.json<Record<string, string>>("photo_captions", {})[block.id] ?? "");
+  const setCaption = (t: string) => {
+    const all = { ...laptop.json<Record<string, string>>("photo_captions", {}) };
+    if (t.trim()) all[block.id] = t.trim();
+    else delete all[block.id];
+    laptop.setJson("photo_captions", all);
+  };
   const SIZES: [string, number][] = [["S", 180], ["M", 250], ["L", 400], ["XL", 600]];
   const width = $derived(block.width ?? 250);
   const height = $derived(block.height ?? 250);
@@ -76,12 +85,34 @@
       </div>
     {/if}
   </div>
+  {#if caption || selected}
+    <input class="caption small" placeholder="Add a caption" aria-label="Photo caption" value={caption} dir="auto" style:width="{width}px" onchange={(e) => setCaption(e.currentTarget.value)} />
+  {/if}
 </div>
 
 <style>
   .photo {
     display: flex;
+    flex-direction: column;
     margin: 6px 0;
+  }
+  .photo.start {
+    align-items: flex-start;
+  }
+  .photo.center {
+    align-items: center;
+  }
+  .photo.end {
+    align-items: flex-end;
+  }
+  .caption {
+    max-width: 100%;
+    margin-top: 4px;
+    border: none;
+    background: transparent;
+    text-align: center;
+    color: var(--on-surface-variant);
+    font-style: italic;
   }
   .photo.start {
     justify-content: flex-start;

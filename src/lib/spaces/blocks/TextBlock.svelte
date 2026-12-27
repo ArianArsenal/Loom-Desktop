@@ -5,6 +5,7 @@
   import GlyphPicker from "../../ui/GlyphPicker.svelte";
   import Glyph from "../../ui/Glyph.svelte";
   import TextLine from "../TextLine.svelte";
+  import { isRtl } from "../../ui/rtl";
 
   let { block, number = 0 }: { block: Block; number?: number } = $props();
   const ed = useEditor();
@@ -14,6 +15,8 @@
   // The phone's default callout colour is green; these are quick picks, the last button takes any colour
   const CALLOUT_COLORS = ["#4CAF50", "#2196F3", "#FFC107", "#FF9800", "#F44336", "#E91E63", "#9C27B0", "#607D8B"];
   const calloutColor = $derived(/^#[0-9a-f]{6}/i.test(block.secondaryContent) ? block.secondaryContent.slice(0, 7).toUpperCase() : "#4CAF50");
+  // A Persian (or other right-to-left) line puts its bullet, number or box on the right, next to the text
+  const rtl = $derived(isRtl(block.content));
   const placeholders: Record<string, string> = {
     TEXT: "Type “/” to add a block", HEADING: "Heading", HEADING_2: "Heading 2", HEADING_3: "Heading 3", HEADING_4: "Heading 4",
     BULLET: "List item", NUMBER: "List item", TODO: "To-do", QUOTE: "Quote", CALLOUT: "Callout",
@@ -22,6 +25,7 @@
 
 <div
   class={["text-block", block.type.toLowerCase(), { done: block.type === "TODO" && block.isChecked }]}
+  dir={rtl ? "rtl" : undefined}
   style:--callout={block.type === "CALLOUT" ? calloutColor : undefined}>
   {#if block.type === "BULLET"}
     <span class="marker" aria-hidden="true">•</span>
@@ -106,8 +110,8 @@
     font-weight: 700;
   }
   .quote {
-    border-left: 3px solid var(--primary);
-    padding-left: 10px;
+    border-inline-start: 3px solid var(--primary);
+    padding-inline-start: 10px;
   }
   .quote :global(.line) {
     font-style: italic;

@@ -1,6 +1,7 @@
 // Space cards pinned to Home or Health (a CARD block whose pinnedTab lists "Home" and/or "Health"):
-// found in every live space (private ones too: pinning it was the owner's choice), re-read whenever a space changes.
-import { flatten, loadBlocks, loadSpaces, type Block, type Space } from "../data/spaces";
+// found in every live space (private ones too: pinning it was the owner's choice), re-read whenever a
+// space changes. The Rust side keeps them in its index of spaces, so no space's blocks are loaded here.
+import { normalizeBlock, loadSpaces, spacesApi, type Block, type Space } from "../data/spaces";
 import { versions } from "../data/live.svelte";
 import { untrack } from "svelte";
 
@@ -10,7 +11,7 @@ export interface PinnedCard {
 }
 
 class Pinned {
-  cards = $state<PinnedCard[]>([]);
+  cards = $state.raw<PinnedCard[]>([]);
   loaded = $state(false);
 
   track() {
@@ -18,12 +19,11 @@ class Pinned {
       versions.of("notion_spaces");
       versions.of("space_blocks");
       untrack(async () => {
-        const spaces = (await loadSpaces()).filter((s) => !s.isDeleted);
+        const [spaces, index] = await Promise.all([loadSpaces(), spacesApi.index()]);
+        const pinsOf = new Map(index.map((x) => [x.id, x.pins]));
         const found: PinnedCard[] = [];
-        for (const s of spaces) {
-          for (const { block } of flatten(await loadBlocks(s.id))) {
-            if (block.type === "CARD" && block.pinnedTab.trim()) found.push({ space: s, card: block });
-          }
+        for (const s of spaces.filter((x) => !x.isDeleted)) {
+          for (const raw of pinsOf.get(s.id) ?? []) found.push({ space: s, card: normalizeBlock(raw) });
         }
         this.cards = found;
         this.loaded = true;

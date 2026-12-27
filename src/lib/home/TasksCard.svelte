@@ -1,6 +1,9 @@
 <script lang="ts">
   // Tasks & Deadlines: quick add, sections (fold, delete), list or board, done tasks visible for the day.
   import { clock, shortDateLabel } from "../dates.svelte";
+  import { page } from "$app/state";
+  import { goto } from "$app/navigation";
+  import { untrack } from "svelte";
   import { prefs } from "../prefs.svelte";
   import { decodeList, remove, save } from "../data/live.svelte";
   import { deleteTask, quickAdd, restoreTask, setStatus, STATUSES, taskOrder, toggleDone, toggleSubtask, visibleToday, type SubTask, type Task, type TaskSection } from "../data/tasks";
@@ -8,24 +11,47 @@
   import Card from "../ui/Card.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { isRtl } from "../ui/rtl";
   import { snackbar } from "../ui/snackbar.svelte";
   import TaskEditor from "./TaskEditor.svelte";
   import { home } from "./homeData.svelte";
 
-  const PRIORITY_COLORS = ["var(--outline)", "#4CAF50", "#8BC34A", "#FFEB3B", "#FF9800", "#F44336"];
+  // Priority 3 is a deeper amber than the phone's yellow, so it shows on the light theme too
+  const PRIORITY_COLORS = ["var(--outline)", "#4CAF50", "#8BC34A", "#F9A825", "#FF9800", "#F44336"];
   const UNSECTIONED = -1;
 
   let editorOpen = $state(false);
   let editing = $state<Task | null>(null);
   let quick = $state("");
-  let showAllDone = $state(false);
   let collapsed = $state<number[]>([]);
   let deleteSection = $state<TaskSection | null>(null);
   let deleteOpen = $state(false);
 
+  // Ctrl+N on this page
+  $effect(() => {
+    const onNew = () => edit(null);
+    window.addEventListener("loom:new", onNew);
+    return () => window.removeEventListener("loom:new", onNew);
+  });
+  // /?task=ID (a task found with Ctrl+K) opens it in the editor
+  $effect(() => {
+    const id = Number(page.url.searchParams.get("task"));
+    const t = id ? home.tasks.find((x) => x.id === id) : undefined;
+    if (!t) return;
+    untrack(() => {
+      edit(t);
+      goto("/", { replaceState: true, keepFocus: true, noScroll: true });
+    });
+  });
+
   const kanban = $derived(prefs.bool("tasks_kanban"));
-  const hiddenDone = $derived(home.tasks.filter((t) => !visibleToday(t)).length);
+  const hiddenDone = $derived(home.doneHidden);
+  const showAllDone = $derived(home.showAllDone);
   const tasks = $derived(home.tasks.filter((t) => showAllDone || visibleToday(t)).sort(taskOrder));
+  // A long section shows its first tasks; "Show more" adds the next ones (thousands of rows made Home slow)
+  const STEP = 25;
+  let more = $state<Record<number, number>>({});
+  const limitOf = (id: number) => more[id] ?? STEP;
   const groups = $derived.by(() => {
     const known = new Set(home.sections.map((s) => s.id));
     const g = home.sections.map((s) => ({ section: s, tasks: tasks.filter((t) => t.sectionId === s.id) }));
@@ -44,13 +70,26 @@
     quick = "";
   }
   async function tick(t: Task) {
-    await toggleDone(t);
-    if (!t.isCompleted) snackbar.undo(`“${t.title}” done`, () => save("tasks", t));
+    const saved = await toggleDone(t);
+    // Undo opens it again the same way "Mark not done" does (a recurring task's next copy goes)
+    if (!t.isCompleted) snackbar.undo(`“${t.title}” done`, () => setStatus(saved, t.status));
   }
   async function confirmDeleteSection() {
-    if (deleteSection) await remove("task_sections", { id: deleteSection.id });
+    const gone = deleteSection;
     deleteOpen = false;
+    if (!gone) return;
+    await remove("task_sections", { id: gone.id });
+    // Its tasks keep their section, so bringing the section back puts them all back under it
+    snackbar.undo(`Section “${gone.name}” deleted`, () => save("task_sections", gone));
   }
+  /** A status change from the board or a menu: finishing a task offers Undo, as ticking it does */
+  async function moveTo(t: Task, status: string) {
+    const saved = await setStatus(t, status);
+    if (status === "DONE" && !t.isCompleted) snackbar.undo(`“${t.title}” done`, () => setStatus(saved, t.status));
+  }
+  // Subtasks stay folded under their task until its count is clicked
+  let openSubs = $state<number[]>([]);
+  const toggleSubs = (id: number) => (openSubs = openSubs.includes(id) ? openSubs.filter((x) => x !== id) : [...openSubs, id]);
   /** A task's tags with their colours (a tag deleted since shows grey) */
   const tagsOf = (task: Task) =>
     decodeList<string>(task.tagsJson).map((name) => ({ name, color: home.tags.find((g) => g.name === name)?.colorHex ?? "var(--outline)" }));
@@ -62,7 +101,7 @@
   const taskItems = (t: Task) => [
     { label: "Edit", run: () => edit(t) },
     { label: t.isCompleted ? "Mark not done" : "Mark done", run: () => tick(t) },
-    ...STATUSES.filter((s) => s !== t.status).map((s) => ({ label: `Move to ${s[0] + s.slice(1).toLowerCase()}`, run: () => setStatus(t, s) })),
+    ...STATUSES.filter((s) => s !== t.status).map((s) => ({ label: `Move to ${s[0] + s.slice(1).toLowerCase()}`, run: () => moveTo(t, s) })),
     { label: "Duplicate", run: async () => { await save("tasks", { ...t, id: 0, title: `${t.title} (copy)` }); snackbar.show("Task duplicated"); } },
     { label: "Delete", danger: true, run: () => removeTask(t) },
   ];
@@ -93,7 +132,7 @@
       e.preventDefault();
       submitQuick();
     }}>
-    <input class="field" placeholder="Add a task for today…" bind:value={quick} dir="auto" />
+    <input class="field" placeholder="Add a task for today…" aria-label="Add a task for today" bind:value={quick} dir="auto" />
     <button class="icon-btn" type="submit" disabled={!quick.trim()} aria-label="Add task for today"><Icon name="add" /></button>
   </form>
 
@@ -128,31 +167,47 @@
         {#if kanban}
           <div class="board">
             {#each STATUSES as status}
+              {@const col = list.filter((t) => t.status === status)}
               <div class="column">
                 <p class="small muted col-title">{status}</p>
-                {#each list.filter((t) => t.status === status) as t (t.id)}
-                  <div class="kcard" {@attach rightClick(() => taskItems(t), "Task options")}>
-                    <button class="ktitle" onclick={() => edit(t)} dir="auto">{t.title}</button>
-                    {#if t.targetDate}<p class="small muted">{shortDateLabel(t.targetDate)}</p>{/if}
+                {#each col.slice(0, limitOf(section.id)) as t (t.id)}
+                  {@const ksubs = decodeList<SubTask>(t.subtasksJson)}
+                  {@const overdue = !t.isCompleted && !!t.targetDate && t.targetDate < clock.today}
+                  <!-- The same facts as the list: priority, overdue, repeating, subtasks, done -->
+                  <div class={["kcard", { done: t.isCompleted }]} style:--prio={PRIORITY_COLORS[t.priority] ?? "var(--outline)"} {@attach rightClick(() => taskItems(t), "Task options")}>
+                    <div class="khead">
+                      <button class="ktitle" onclick={() => edit(t)} dir="auto">{t.title}</button>
+                      <button class="icon-btn mini" role="checkbox" aria-checked={t.isCompleted} aria-label={t.isCompleted ? "Mark not done" : "Mark done"} onclick={() => tick(t)}>
+                        <Icon name={t.isCompleted ? "checkCircle" : "circle"} size={18} />
+                      </button>
+                    </div>
+                    <p class="small kmeta" class:overdue>
+                      {#if t.targetDate}<span>{overdue ? "Overdue · " : ""}{shortDateLabel(t.targetDate)}</span>{/if}
+                      {#if t.isRecurring}<span>↻</span>{/if}
+                      {#if ksubs.length}<span>{ksubs.filter((x) => x.isCompleted).length}/{ksubs.length}</span>{/if}
+                    </p>
                     {@render tagRow(t)}
                     <div class="row">
-                      <button class="icon-btn" aria-label="Move back" disabled={status === "TO DO"} onclick={() => setStatus(t, STATUSES[STATUSES.indexOf(status) - 1])}
+                      <button class="icon-btn" aria-label="Move back" disabled={status === "TO DO"} onclick={() => moveTo(t, STATUSES[STATUSES.indexOf(status) - 1])}
                         ><Icon name="chevronLeft" size={18} /></button>
                       <span class="spacer"></span>
-                      <button class="icon-btn" aria-label="Move forward" disabled={status === "DONE"} onclick={() => setStatus(t, STATUSES[STATUSES.indexOf(status) + 1])}
+                      <button class="icon-btn" aria-label="Move forward" disabled={status === "DONE"} onclick={() => moveTo(t, STATUSES[STATUSES.indexOf(status) + 1])}
                         ><Icon name="chevronRight" size={18} /></button>
                     </div>
                   </div>
                 {/each}
+                {#if col.length > limitOf(section.id)}
+                  <button class="btn text more" onclick={() => (more[section.id] = limitOf(section.id) + STEP)}>Show more ({col.length - limitOf(section.id)})</button>
+                {/if}
               </div>
             {/each}
           </div>
         {:else}
-          {#each list as t (t.id)}
+          {#each list.slice(0, limitOf(section.id)) as t (t.id)}
             {@const subs = decodeList<SubTask>(t.subtasksJson)}
             <div class={["task", { done: t.isCompleted }]} {@attach rightClick(() => taskItems(t), "Task options")}>
               <span class="prio" style:background={PRIORITY_COLORS[t.priority] ?? "var(--outline)"}></span>
-              <button class="body" onclick={() => edit(t)}>
+              <button class="body" dir={isRtl(t.title) ? "rtl" : undefined} onclick={() => edit(t)}>
                 <span class="title" dir="auto">{t.title}</span>
                 <span class="meta small">
                   {#if t.targetDate}
@@ -161,16 +216,20 @@
                     </span>
                   {:else}<span>No Deadline</span>{/if}
                   {#if t.isRecurring}<span>↻</span>{/if}
-                  {#if subs.length}<span>{subs.filter((s) => s.isCompleted).length}/{subs.length}</span>{/if}
                 </span>
                 {@render tagRow(t)}
               </button>
-              <button class="status chip" title="Change status" onclick={() => setStatus(t, nextStatus(t.status))}>{t.status}</button>
+              {#if subs.length}
+                <button class="subs-count small" aria-expanded={openSubs.includes(t.id)} aria-label="Subtasks {subs.filter((s) => s.isCompleted).length} of {subs.length}" title={openSubs.includes(t.id) ? "Fold subtasks" : "Show subtasks"} onclick={() => toggleSubs(t.id)}>
+                  {subs.filter((s) => s.isCompleted).length}/{subs.length} <span class="caret" class:open={openSubs.includes(t.id)}>▾</span>
+                </button>
+              {/if}
+              <button class="status chip" title="Change status" onclick={() => moveTo(t, nextStatus(t.status))}>{t.status}</button>
               <button class="icon-btn" role="checkbox" aria-checked={t.isCompleted} aria-label={t.isCompleted ? "Mark not done" : "Mark done"} onclick={() => tick(t)}>
                 <Icon name={t.isCompleted ? "checkCircle" : "circle"} />
               </button>
             </div>
-            {#if subs.length && !t.isCompleted}
+            {#if subs.length && !t.isCompleted && openSubs.includes(t.id)}
               <div class="subs">
                 {#each subs as s (s.id)}
                   <label class="row small">
@@ -181,12 +240,17 @@
               </div>
             {/if}
           {/each}
+          {#if list.length > limitOf(section.id)}
+            <button class="btn text more" onclick={() => (more[section.id] = limitOf(section.id) + STEP)}>
+              Show {Math.min(STEP, list.length - limitOf(section.id))} more of {list.length - limitOf(section.id)}
+            </button>
+          {/if}
         {/if}
       {/if}
     </div>
   {/each}
   {#if hiddenDone > 0 || showAllDone}
-    <button class="btn text" onclick={() => (showAllDone = !showAllDone)}>
+    <button class="btn text" onclick={() => (home.showAllDone = !showAllDone)}>
       {showAllDone ? "Hide older completed" : `Show completed (${hiddenDone})`}
     </button>
   {/if}
@@ -341,15 +405,67 @@
   .kcard {
     background: var(--surface);
     border-radius: 12px;
+    border-left: 4px solid var(--prio);
     padding: 8px;
     margin-bottom: 8px;
+    min-width: 0;
+  }
+  .khead {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
   }
   .ktitle {
+    flex: 1;
+    min-width: 0;
     border: none;
     background: transparent;
     padding: 0;
     text-align: start;
     font-weight: 500;
+    /* A long word or link wraps and stops after three lines, inside the card */
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .kcard.done .ktitle {
+    text-decoration: line-through;
+    color: var(--on-surface-variant);
+  }
+  .kcard .icon-btn.mini {
+    width: 26px;
+    height: 26px;
+    color: var(--primary);
+  }
+  .kmeta {
+    display: flex;
+    gap: 8px;
+    margin: 2px 0 0;
+    color: var(--on-surface-variant);
+  }
+  .kmeta.overdue {
+    color: var(--error);
+  }
+  .subs-count {
+    border: none;
+    background: transparent;
+    color: var(--on-surface-variant);
+    padding: 2px 6px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  .subs-count:hover {
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+  }
+  .subs-count .caret {
+    display: inline-block;
+    transition: transform 0.15s;
+  }
+  .subs-count .caret.open {
+    transform: rotate(180deg);
   }
   input[type="checkbox"] {
     accent-color: var(--primary);

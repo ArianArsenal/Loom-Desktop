@@ -46,7 +46,7 @@ const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "sc
     for (const s of spaces) before[s.id] = JSON.stringify(await call("space_blocks_get", { spaceId: s.id }));
     for (const s of spaces) {
       await browser.executeAsync((id: string, done: () => void) => (window as any).__loom.goto(`/spaces?id=${id}`).then(done), s.id);
-      await browser.waitUntil(async () => (await $('section[aria-label="Space"] input[aria-label="Title"]').getValue()) === s.title, { timeoutMsg: s.title });
+      await browser.waitUntil(async () => (await $('section[aria-label="Space"] #space-title').getValue()) === s.title, { timeoutMsg: s.title });
       await browser.saveScreenshot(path.join(out, `real-space-${s.title.replace(/[^a-z0-9]+/gi, "-")}.png`));
     }
     // Opening never changes a space

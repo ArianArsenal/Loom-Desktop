@@ -26,6 +26,9 @@ export interface ConsumedFoodLog {
   carbs: number;
   fats: number;
   timestamp: number;
+  /** Laptop only (the phone keeps whole numbers and skips this): one serving exactly, so changing the
+   * servings later recomputes from it instead of from rounded totals */
+  perServing?: { calories: number; protein: number; carbs: number; fats: number };
 }
 
 export const MANUAL_ENTRY = "Manual Entry";
@@ -56,6 +59,7 @@ export function logFood(food: FoodItem, servings: number, dateId = clock.today) 
   const log: ConsumedFoodLog = {
     id: uuid(), foodName: food.name, emoji: mealEmoji(now), servings, servingUnit: food.servingUnit,
     calories: r(food.calories), protein: r(food.protein), carbs: r(food.carbs), fats: r(food.fats), timestamp: now,
+    perServing: { calories: food.calories, protein: food.protein, carbs: food.carbs, fats: food.fats },
   };
   return editRecord(dateId, (rec) => add(rec, log));
 }
@@ -63,7 +67,8 @@ export function logFood(food: FoodItem, servings: number, dateId = clock.today) 
 export function logManual(name: string, calories: number, protein: number, carbs: number, fats: number, dateId = clock.today) {
   const log: ConsumedFoodLog = {
     id: uuid(), foodName: name.trim() || MANUAL_ENTRY, emoji: "✍️", servings: 1, servingUnit: "serving",
-    calories, protein, carbs, fats, timestamp: stamp(dateId),
+    calories: Math.round(calories), protein: Math.round(protein), carbs: Math.round(carbs), fats: Math.round(fats), timestamp: stamp(dateId),
+    perServing: { calories, protein, carbs, fats },
   };
   return editRecord(dateId, (rec) => add(rec, log));
 }
@@ -86,11 +91,14 @@ export function removeMeal(logId: string, dateId = clock.today) {
   });
 }
 
-/** A logged meal with new servings; macros scale from what one serving was. */
+/** A logged meal with new servings; macros come from one serving (kept exactly when the laptop logged it). */
 export function changeServings(log: ConsumedFoodLog, servings: number, dateId = clock.today) {
   const old = log.servings > 0 ? log.servings : 1;
-  const s = (v: number) => Math.round((v / old) * servings);
-  const updated = { ...log, servings, calories: s(log.calories), protein: s(log.protein), carbs: s(log.carbs), fats: s(log.fats) };
+  const one = log.perServing ?? { calories: log.calories / old, protein: log.protein / old, carbs: log.carbs / old, fats: log.fats / old };
+  const s = (v: number) => Math.round(v * servings);
+  const updated: ConsumedFoodLog = {
+    ...log, servings, perServing: one, calories: s(one.calories), protein: s(one.protein), carbs: s(one.carbs), fats: s(one.fats),
+  };
   return editRecord(dateId, (r) => {
     const logs = decodeList<ConsumedFoodLog>(r.consumedFoodsJson);
     const prev = logs.find((l) => l.id === log.id);
@@ -108,10 +116,13 @@ export function changeServings(log: ConsumedFoodLog, servings: number, dateId = 
 
 export type FoodLang = "all" | "en" | "fa";
 /** One result per food (its servings show once it's picked); lang keeps to English or Persian names. */
+/** Search results, best first (see search_foods in Rust); your favourite foods come before the rest. */
 export async function searchFoods(text: string, lang: FoodLang = "all"): Promise<FoodItem[]> {
-  const found = (await foods.search(text, 90, lang)) as FoodItem[];
+  const found = (await foods.search(text, 150, lang)) as FoodItem[];
   const seen = new Set<string>();
-  return found.filter((f) => !seen.has(f.name) && seen.add(f.name)).slice(0, 30);
+  const favs = new Set(prefs.json<string[]>("favorite_foods", []));
+  const unique = found.filter((f) => !seen.has(f.name) && seen.add(f.name));
+  return [...unique.filter((f) => favs.has(f.name)), ...unique.filter((f) => !favs.has(f.name))].slice(0, 50);
 }
 const PERSIAN = /[\u0600-\u06FF]/;
 export const isPersianFood = (name: string) => PERSIAN.test(name);

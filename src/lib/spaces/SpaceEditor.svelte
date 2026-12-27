@@ -11,6 +11,8 @@
   import { provideEditor, type Editor } from "./editorState.svelte";
   import FormatBar from "./FormatBar.svelte";
   import SlashMenu from "./SlashMenu.svelte";
+  import FindBar from "./FindBar.svelte";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
 
   /** `compact`: no empty area below (a card on Home or Health) */
   let { editor, compact = false }: { editor: Editor; compact?: boolean } = $props();
@@ -126,16 +128,71 @@
   async function pasteImage(f: File, after: string | null) {
     try {
       const ext = (f.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
-      const url = await backupApi.mediaAddKindBytes([...new Uint8Array(await f.arrayBuffer())], ext, "image");
+      const url = await backupApi.mediaAddKindBytes(await f.arrayBuffer(), ext, "image");
       editor.pasteBlocks([{ ...newBlock("IMAGE"), url }], after);
     } catch (err) {
       snackbar.show(String(err));
     }
   }
 
+  // ---- Files dropped from Explorer: each becomes the right block where it's dropped
+  const KIND: [string, string[]][] = [
+    ["IMAGE", ["jpg", "jpeg", "png", "gif", "webp", "bmp"]],
+    ["VIDEO", ["mp4", "webm", "mov", "m4v", "mkv", "3gp"]],
+    ["AUDIO", ["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "amr"]],
+  ];
+  let dropping = $state(false);
+  $effect(() => {
+    if (compact) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    getCurrentWebview()
+      .onDragDropEvent(async (ev) => {
+        const p = ev.payload;
+        if (editor.readOnly || !root?.isConnected) return;
+        if (p.type === "enter" || p.type === "over") dropping = true;
+        else if (p.type === "leave") dropping = false;
+        else if (p.type === "drop") {
+          dropping = false;
+          const x = p.position.x / devicePixelRatio, y = p.position.y / devicePixelRatio;
+          const under = document.elementFromPoint(x, y);
+          if (!under || !root.contains(under) && !under.closest("[data-space-page]")) return;
+          let after = (under.closest<HTMLElement>("[data-row-id]")?.dataset.rowId ?? editor.shown.at(-1)?.id) || null;
+          for (const path of p.paths) {
+            const ext = (path.split(".").pop() ?? "").toLowerCase();
+            const type = KIND.find(([, exts]) => exts.includes(ext))?.[0] ?? "FILE";
+            try {
+              const [url, name] = await backupApi.mediaAddKind(path, type.toLowerCase());
+              const nb = { ...newBlock(type), url, ...(type === "AUDIO" || type === "FILE" ? { content: name } : {}) };
+              editor.pasteBlocks([nb], after);
+              after = nb.id;
+            } catch (err) {
+              snackbar.show(String(err));
+            }
+          }
+        }
+      })
+      .then((u) => (gone ? u() : (stop = u)));
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  });
+
   // ---- Picking whole blocks by dragging across them
-  let drag: { from: string | null; x: number; y: number; inLine: boolean; on: boolean } | null = null;
+  // The first block is fixed when the drag starts (scrolling must not change it); the page scrolls by
+  // itself near its top or bottom edge, and the wheel works too, so a pick can span the whole page.
+  let drag: { from: string | null; x: number; y: number; inLine: boolean; on: boolean; lastX: number; lastY: number } | null = null;
   let justSelected = false;
+  let scroller: HTMLElement | null = null;
+  let autoFrame = 0;
+  function scrollParent(el: Element | null): HTMLElement | null {
+    for (let n = el?.parentElement ?? null; n; n = n.parentElement) {
+      const o = getComputedStyle(n).overflowY;
+      if ((o === "auto" || o === "scroll") && n.scrollHeight > n.clientHeight) return n;
+    }
+    return null;
+  }
   function onpointerdown(e: PointerEvent) {
     if (e.button !== 0 || e.target instanceof Element && e.target.closest(".handle, .row-menu, .slash, .format-bar")) return;
     if (!e.shiftKey) editor.clearSelection();
@@ -143,9 +200,11 @@
     // Buttons, cells, code and other fields keep the mouse; lines and the margins can start a pick
     const inLine = !!lineOf(t);
     if (!inLine && t.closest("input, textarea, select, button:not(.below), a, [role=button], canvas, .kcard, .event")) return;
-    drag = { from: rowOf(t), x: e.clientX, y: e.clientY, inLine, on: false };
+    drag = { from: rowOf(t) ?? rowAt(e.clientX, e.clientY), x: e.clientX, y: e.clientY, inLine, on: false, lastX: e.clientX, lastY: e.clientY };
+    scroller = scrollParent(root ?? null);
     addEventListener("pointermove", onmove);
     addEventListener("pointerup", onup, { once: true });
+    scroller?.addEventListener("scroll", onscroll, { passive: true });
   }
   function rowAt(x: number, y: number): string | null {
     // The row under the pointer, or the nearest one above or below when it's in a margin
@@ -163,22 +222,49 @@
     }
     return best ?? rows[0]?.dataset.rowId ?? null;
   }
+  /** Picks from the first block to the one under the pointer */
+  function extend(x: number, y: number) {
+    if (!drag?.from) return;
+    const here = rowAt(x, y);
+    if (!here) return;
+    // Inside one line, the mouse selects text as usual
+    if (!drag.on && drag.inLine && here === drag.from) return;
+    if (!drag.on) {
+      drag.on = true;
+      getSelection()?.removeAllRanges();
+      (document.activeElement as HTMLElement | null)?.blur?.();
+    }
+    editor.selectRange(drag.from, here);
+  }
   function onmove(e: PointerEvent) {
     if (!drag) return;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
     if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
-    const here = rowAt(e.clientX, e.clientY);
-    if (!here) return;
-    const from = drag.from ?? rowAt(drag.x, drag.y);
-    if (!from) return;
-    // Inside one line, the mouse selects text as usual
-    if (!drag.on && drag.inLine && here === from) return;
-    drag.on = true;
-    getSelection()?.removeAllRanges();
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    editor.selectRange(from, here);
+    extend(e.clientX, e.clientY);
+    if (drag.on && !autoFrame) autoFrame = requestAnimationFrame(autoScroll);
+  }
+  // The page moved under a still pointer (the wheel, or the edge scrolling below): pick again
+  function onscroll() {
+    if (drag?.on) extend(drag.lastX, drag.lastY);
+  }
+  /** Near the top or bottom edge of the page, it scrolls by itself (faster the closer to the edge) */
+  function autoScroll() {
+    autoFrame = 0;
+    if (!drag?.on || !scroller) return;
+    const r = scroller.getBoundingClientRect();
+    const EDGE = 48;
+    const y = drag.lastY;
+    const speed = y < r.top + EDGE ? -Math.ceil((r.top + EDGE - y) / 3) : y > r.bottom - EDGE ? Math.ceil((y - (r.bottom - EDGE)) / 3) : 0;
+    if (speed) scroller.scrollTop += Math.max(-30, Math.min(30, speed));
+    autoFrame = requestAnimationFrame(autoScroll);
   }
   function onup() {
     removeEventListener("pointermove", onmove);
+    scroller?.removeEventListener("scroll", onscroll);
+    cancelAnimationFrame(autoFrame);
+    autoFrame = 0;
+    scroller = null;
     justSelected = !!drag?.on;
     drag = null;
     setTimeout(() => (justSelected = false), 0);
@@ -189,6 +275,8 @@
 <svelte:document oncopy={(e) => oncopy(e)} oncut={(e) => oncopy(e, true)} onpastecapture={onpaste} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
+{#if !compact}<FindBar {editor} {root} />{/if}
+{#if dropping && !editor.readOnly}<div class="drop-hint" aria-hidden="true">Drop to add the files here</div>{/if}
 <div bind:this={root} class={["editor", { compact, picking: editor.selected.length > 0 }]} role="group" aria-label="Page content" {onpointerdown}>
   <BlockList blocks={editor.shown} />
   {#if !editor.readOnly && !compact}
@@ -199,6 +287,19 @@
 <FormatBar />
 
 <style>
+  .drop-hint {
+    position: fixed;
+    inset: 12px;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    border: 3px dashed var(--primary);
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--primary) 8%, transparent);
+    color: var(--primary);
+    font-weight: 600;
+    pointer-events: none;
+  }
   .editor {
     display: flex;
     flex-direction: column;

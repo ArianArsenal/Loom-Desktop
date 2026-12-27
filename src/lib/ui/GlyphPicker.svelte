@@ -8,6 +8,7 @@
   import SpaceIcon from "../spaces/SpaceIcon.svelte";
   import Dialog from "./Dialog.svelte";
   import Glyph from "./Glyph.svelte";
+  import { searchWords } from "./persianWords";
   import { glyphKind, loadMdi } from "./glyphs";
 
   let { open = $bindable(false), value, onpick, title = "Choose an Icon" }: { open?: boolean; value: string; onpick: (v: string) => void; title?: string } = $props();
@@ -48,8 +49,9 @@
 
   const query = $derived(q.trim().toLowerCase());
   const words = (s: string) => s.replaceAll("_", " ").replaceAll("-", " ");
-  /** Every word typed appears somewhere in the name (in any order) */
-  const matches = (text: string) => query.split(/\s+/).every((w) => text.includes(w));
+  /** Every word typed appears somewhere in the name (in any order); Persian words look for their English names */
+  const queryWords = $derived(query.split(/\s+/).filter(Boolean).map((w) => (/[\u0600-\u06FF]/.test(w) ? searchWords(w) : [w])));
+  const matches = (text: string) => queryWords.every((alts) => alts.some((w) => text.includes(w)));
 
   // ---- Emojis: Common + Unicode's groups; a typed emoji is offered as it is
   const emojiShown = $derived.by(() => {

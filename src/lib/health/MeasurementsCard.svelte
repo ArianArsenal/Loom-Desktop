@@ -1,7 +1,7 @@
 <script lang="ts">
   // Body measurements: newest value per field with its change, today's log, and a history per field.
   import { clock, shortDateLabel } from "../dates.svelte";
-  import { historyOf, latestMeasurements, measurementSeries, unitOf } from "../data/trends";
+  import { historyOf, latestMeasurements, measurementSeries, shownMeasure, unitOf } from "../data/trends";
   import { fmtWeight } from "../data/workouts";
   import Card from "../ui/Card.svelte";
   import Dialog from "../ui/Dialog.svelte";
@@ -10,7 +10,7 @@
 
   const history = $derived(historyOf(health.history));
   const latest = $derived(latestMeasurements(history));
-  const changeText = (c: number, unit: string) => `${c > 0 ? "+" : c < 0 ? "−" : "±"}${fmtWeight(Math.abs(c))} ${unit}`;
+  const changeText = (c: number, unit: string, f = "") => `${c > 0 ? "+" : c < 0 ? "−" : "±"}${fmtWeight(shownMeasure(f, Math.abs(c)))} ${unit}`;
 
   let logOpen = $state(false);
 
@@ -38,10 +38,10 @@
       {#each latest as m (m.field)}
         <div
           class="cell"
-          aria-label="{m.field} {fmtWeight(m.value)} {unitOf(m.field)}{m.change !== null ? `, ${changeText(m.change, unitOf(m.field))} since ${shortDateLabel(m.previousDate!)}` : ''}">
+          aria-label="{m.field} {fmtWeight(shownMeasure(m.field, m.value))} {unitOf(m.field)}{m.change !== null ? `, ${changeText(m.change, unitOf(m.field), m.field)} since ${shortDateLabel(m.previousDate!)}` : ''}">
           <span class="small muted">{m.field}</span>
-          <b>{fmtWeight(m.value)} {unitOf(m.field)}</b>
-          <span class="small muted">{m.change !== null ? changeText(m.change, unitOf(m.field)) : shortDateLabel(m.date)}</span>
+          <b>{fmtWeight(shownMeasure(m.field, m.value))} {unitOf(m.field)}</b>
+          <span class="small muted">{m.change !== null ? changeText(m.change, unitOf(m.field), m.field) : shortDateLabel(m.date)}</span>
         </div>
       {/each}
     </div>
@@ -67,8 +67,8 @@
     {@const prev = [...points].reverse()[i + 1]}
     <div class="row hist">
       <span class="spacer small">{shortDateLabel(d)}</span>
-      {#if prev}<span class="small muted">{changeText(Math.round((v - prev[1]) * 100) / 100, unitOf(field))}</span>{/if}
-      <b class="small">{fmtWeight(v)} {unitOf(field)}</b>
+      {#if prev}<span class="small muted">{changeText(Math.round((v - prev[1]) * 100) / 100, unitOf(field), field)}</span>{/if}
+      <b class="small">{fmtWeight(shownMeasure(field, v))} {unitOf(field)}</b>
     </div>
   {/each}
 </Dialog>

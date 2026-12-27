@@ -4,7 +4,7 @@
   import { clock, formatClock } from "../dates.svelte";
   import {
     autoWaterGoal, chooseContainer, CONTAINER_ICONS, containers, effectiveMl, iconOf, logContainer, removeWaterLog, restoreWaterLog,
-    saveContainers, saveWaterGoal, selectedContainer, type WaterContainer, type WaterLog,
+    saveContainers, saveWaterGoal, goalFollowsWeight, selectedContainer, type WaterContainer, type WaterLog,
   } from "../data/hydration";
   import { decodeList } from "../data/live.svelte";
   import { amount, fmtWeight, whole } from "../data/workouts";
@@ -33,7 +33,7 @@
   let goalText = $state("");
   const manual = $derived(whole(goalText, 500, 10_000));
   function openGoal() {
-    auto = prefs.bool("auto_water_goal", true);
+    auto = goalFollowsWeight();
     goalText = String(goal);
     goalOpen = true;
   }

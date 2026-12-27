@@ -52,7 +52,7 @@ describe("Health step 3", () => {
       const mood = c().$(`.//div[contains(@class,"trend")][.//b[normalize-space()="Mood"]]`);
       await expect(mood).toHaveText(expect.stringContaining("Log at least two days to see a chart."));
       const cal = c().$(`.//div[contains(@class,"trend")][.//b[normalize-space()="Calories"]]`);
-      await expect(cal).toHaveText(expect.stringContaining("target 3122"));
+      await expect(cal).toHaveText(expect.stringContaining("target 3,122"));
     });
     it("switches the period and remembers it", async () => {
       await btn(c(), "7 days").click();

@@ -1,7 +1,8 @@
 <script lang="ts">
   // Exercise name with the library: body-part chips, suggestions grouped by body part, "Add as new".
   // Right-click (or the ⋮ on a suggestion) edits it: rename, body part, delete.
-  import { CATEGORIES, categoryOf, deleteTemplate, ensureTemplate, renameTemplate, setTemplateCategory, type ExerciseTemplate } from "../data/workouts";
+  import { CATEGORIES, categoryOf, deleteTemplate, ensureTemplate, nameClash, renameTemplate, setTemplateCategory, type ExerciseTemplate } from "../data/workouts";
+  import { snackbar } from "../ui/snackbar.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import { health } from "./healthData.svelte";
 
@@ -14,6 +15,9 @@
   let editName = $state("");
   let editCat = $state("Other");
   let confirmDelete = $state(false);
+  /** The exercise that already has the new name: asked before merging into it */
+  let mergeInto = $state<ExerciseTemplate | null>(null);
+  const loggedTimes = (name: string) => new Set(health.exercises.filter((e) => e.exerciseName.trim().toLowerCase() === name.trim().toLowerCase()).map((e) => e.dateId)).size;
   let input: HTMLInputElement | undefined = $state();
 
   const q = $derived(value.trim().toLowerCase());
@@ -41,12 +45,22 @@
     editName = t.name;
     editCat = categoryOf(t.category);
     confirmDelete = false;
+    mergeInto = null;
     editOpen = true;
   }
   async function saveEdit() {
     if (!editing) return;
-    if (editCat !== categoryOf(editing.category)) await setTemplateCategory(editing, editCat);
-    if (editName.trim() && editName.trim() !== editing.name) await renameTemplate({ ...editing, category: editCat }, editName);
+    const clash = nameClash(health.templates, editing, editName);
+    if (clash && !mergeInto) return void (mergeInto = clash); // ask first
+    if (!clash && editCat !== categoryOf(editing.category)) await setTemplateCategory(editing, editCat);
+    if (editName.trim() && editName.trim() !== editing.name) {
+      const from = editing.name;
+      const undo = await renameTemplate({ ...editing, category: editCat }, editName);
+      if (clash) {
+        if (value.trim().toLowerCase() === from.trim().toLowerCase()) value = clash.name;
+        snackbar.undo(`Merged “${from}” into “${clash.name}”`, undo);
+      }
+    }
     editOpen = false;
   }
   async function doDelete() {
@@ -111,8 +125,8 @@
 
 <Dialog
   bind:open={editOpen}
-  title={confirmDelete ? `Delete “${editing?.name}”?` : "Edit exercise"}
-  confirmText={confirmDelete ? "Delete" : "Save"}
+  title={confirmDelete ? `Delete “${editing?.name}”?` : mergeInto ? `Merge into “${mergeInto.name}”?` : "Edit exercise"}
+  confirmText={confirmDelete ? "Delete" : mergeInto ? "Merge" : "Save"}
   destructive={confirmDelete}
   confirmEnabled={confirmDelete || !!editName.trim()}
   onconfirm={confirmDelete ? doDelete : saveEdit}>
@@ -121,6 +135,12 @@
   {/snippet}
   {#if confirmDelete}
     <p>It disappears from the suggestions. Past logs keep their name and history.</p>
+  {:else if mergeInto && editing}
+    <p>
+      “{mergeInto.name}” is already in your library. Merging moves {loggedTimes(editing.name) === 1 ? "the 1 day" : `all ${loggedTimes(editing.name)} days`} of
+      “{editing.name}” into it, so records, medals and “Last” count them as {mergeInto.name}, and “{editing.name}” leaves the list.
+    </p>
+    <button type="button" class="btn text" onclick={() => (mergeInto = null)}>Back to editing</button>
   {:else}
     <input class="field" bind:value={editName} aria-label="Name" dir="auto" />
     <span class="field-label">Body part</span>
