@@ -85,7 +85,10 @@ describe("Spaces", () => {
         space("X", "Ancient", { isDeleted: true, deletedAt: Date.now() - 40 * DAY }, [block("TEXT", { content: "gone" })]),
       ],
     });
+    // Spaces opens on an empty page; these tests start in the newest space
     await go("/spaces");
+    await $('section[aria-label="No space open"]').waitForExist({ timeout: 10_000 });
+    await go("/spaces?id=A");
     await pageCard().waitForExist({ timeout: 10_000 });
   });
   afterEach(closeDialogs);
@@ -102,7 +105,7 @@ describe("Spaces", () => {
         const r = await browser.execute((q: string) => document.querySelector(q)!.getBoundingClientRect().toJSON(), sel);
         return r.top + r.height / 2;
       };
-      expect(Math.abs((await mid(".filters .tag-row .chip")) - (await mid(".filters select.sort")))).toBeLessThan(2);
+      expect(Math.abs((await mid(".filters .tag-row .chip")) - (await mid(".filters .sort-pick")))).toBeLessThan(2);
       await expect(listItem("Private notes").$('span[title="Private"]')).toBeExisting();
       await browser.waitUntil(async () => !(await spaceRow("X")));
       await expect($("button.trash-toggle")).toHaveText(expect.stringContaining("1"));
@@ -352,8 +355,7 @@ describe("Spaces", () => {
       await d.$('div[aria-label="Icons"] button[aria-label="chef hat"]').click();
       await browser.waitUntil(async () => (await spaceRow("A")).icon === "mdi:chef-hat|#1E88E5");
       await expect(pageCard().$('button[aria-label="Change icon"] svg path')).toBeExisting();
-      await pageCard().$('button[aria-label="Change icon"]').click();
-      d = await topDialog();
+      // The picker stays open after an icon, so the colour can be picked next
       await d.$('button[aria-label="Colour #E53935"]').click();
       await browser.waitUntil(async () => (await spaceRow("A")).icon === "mdi:chef-hat|#E53935");
       // Emojis: the same picker as habits and callouts, found by name
@@ -416,8 +418,8 @@ describe("Spaces", () => {
       await btn($('section[aria-label="Spaces list"]'), "+ New").click();
       await btn($('div[role="menu"]'), "From a layout…").click();
       d = await topDialog();
-      await d.$(`.//button[.//b[normalize-space()="Cornell Notes System"]]`).click();
-      await expect(line("Topic / Objective")).toBeExisting();
+      await d.$(`.//button[.//b[normalize-space()="Meeting notes"]]`).click();
+      await expect(pageCard()).toHaveText(expect.stringContaining("Goal of this meeting"));
     });
     it("moves spaces to the trash with Undo, restores and deletes them for good", async () => {
       const count = async () => (await call<any[]>("db_list", { table: "notion_spaces" })).length;
@@ -563,9 +565,9 @@ describe("Spaces", () => {
       await p.$('div[aria-label="Icons"] button[aria-label="lightbulb"]').click();
       await browser.waitUntil(async () => /^mdi:lightbulb\|#/.test((await get("call")).icon));
       await expect(pageCard().$('button[aria-label^="Callout icon"] svg path')).toBeExisting();
-      await pageCard().$('button[aria-label^="Callout icon"]').click();
-      p = await topDialog();
+      // The picker stays open after an icon, so the colour can be picked next
       await btn(p, "Emojis").click();
+      await p.$('input[aria-label="Search icons"]').setValue("bulb");
       await p.$('button[aria-label="Emoji 💡"]').click();
       await browser.waitUntil(async () => (await get("call")).icon === "💡");
       await box.moveTo();
@@ -591,7 +593,7 @@ describe("Spaces", () => {
       await browser.waitUntil(async () => /files\/media_\d+\.png$/.test((await get("img2")).url));
       const imgRow = pageCard().$('[data-row-id="img"]');
       await imgRow.moveTo();
-      await imgRow.$('.//button[normalize-space()="Remove image"]').click();
+      await imgRow.$('button[aria-label="Remove image"]').click();
       await browser.waitUntil(async () => (await get("img")).url === "");
       await $('.//div[contains(@class,"snack")]//button[normalize-space()="Undo"]').click();
       await browser.waitUntil(async () => (await get("img")).url !== "");
@@ -697,7 +699,7 @@ describe("Spaces", () => {
       await expect(ch.$$("svg rect")).toBeElementsArrayOfSize(2);
       await btn(ch, "Pie").click();
       await browser.waitUntil(async () => (await get("ch")).secondaryContent === "PIE");
-      await expect(ch.$$("svg path")).toBeElementsArrayOfSize(2);
+      await expect(ch.$$("svg[role=img] path")).toBeElementsArrayOfSize(2);
       await expect(ch).toHaveText(expect.stringContaining("63%"));
       await btn(ch, "+ Add Data Point").click();
       await ch.$('input[aria-label="Value 3"]').setValue("2");
@@ -848,11 +850,42 @@ describe("Spaces", () => {
       expect(await classes("button.lock-btn")).toContain("on");
       expect(await classes('button[aria-label="Pin card"]')).not.toContain("on");
       await expect(c.$('[data-block-text="lci"]')).toHaveAttribute("contenteditable", "false");
-      await expect(c.$('input[aria-label="Not done"]')).toBeDisabled();
+      // Locked, its to-dos can still be ticked (the text can't change)
+      await c.$('input[aria-label="Not done"]').click();
+      await browser.waitUntil(async () => (await get("lc")).children[0].isChecked === true);
+      await c.$('input[aria-label="Done"]').click();
+      await browser.waitUntil(async () => (await get("lc")).children[0].isChecked === false);
       await expect(row("lci").$("button.handle")).not.toBeExisting();
       await c.$('button[aria-label="Unlock card"]').click();
       await browser.waitUntil(async () => (await get("lc")).isLocked === false);
       await expect(c.$('[data-block-text="lci"]')).toHaveAttribute("contenteditable", "plaintext-only");
+    });
+
+    it("a locked card pinned to Home can still be used: to-dos, toggles, timers and table cells", async () => {
+      await call("db_upsert", { table: "notion_spaces", row: { id: "LH", title: "Locked tools", icon: "📄", bannerUrl: "", updatedAt: Date.now(), isPinned: false, tagsJson: "[]", isPrivate: false, isDeleted: false, deletedAt: 0 } });
+      await call("space_blocks_set", { spaceId: "LH", blocks: [block("CARD", { id: "lh", content: "Locked tools", pinnedTab: "Home", isLocked: true, children: [
+        block("TODO", { id: "lh1", content: "Water plants" }),
+        block("TOGGLE", { id: "lh2", content: "More", isExpanded: false, children: [block("TEXT", { id: "lh3", content: "hidden line" })] }),
+        block("TABLE", { id: "lh4", tableData: [['{"text":"a"}', '{"text":"b"}']] }),
+        block("TIMER", { id: "lh5" }),
+      ] })] });
+      await browser.execute(() => (window as any).__loom.versions.bump("notion_spaces"));
+      await go("/");
+      const c = card("Locked tools");
+      await expect(c.$('[data-block-text="lh1"]')).toHaveAttribute("contenteditable", "false");
+      await c.$('input[aria-label="Not done"]').click();
+      await browser.waitUntil(async () => (await get("lh", "LH")).children[0].isChecked === true);
+      await c.$('button[aria-label="Unfold"]').click();
+      await expect(c).toHaveText(expect.stringContaining("hidden line"));
+      const cell = c.$('textarea[aria-label="Row 1, column 1"]');
+      await cell.click();
+      await browser.keys("x");
+      await browser.waitUntil(async () => (await get("lh", "LH")).children[2].tableData[0][0].includes('"ax"'));
+      // The timer runs, but its lengths stay as they are; rows and columns can't be added
+      await expect(btn(c, "Start")).toBeExisting();
+      await expect(btn(c, "Set lengths")).not.toBeExisting();
+      await expect(c.$('button[aria-label^="Cell options"]')).not.toBeExisting();
+      await go(`/spaces?id=${R}`);
     });
 
     it("switches one calendar to Jalali, whatever Settings says", async () => {
@@ -983,7 +1016,8 @@ describe("Spaces", () => {
       let d = await topDialog();
       await expect(d).toHaveText(expect.stringContaining("Enter your password"));
       await btn(d, "Cancel").click();
-      await expect(line("secret recipe")).not.toBeExisting();
+      // No space opens behind it
+      await expect($("main")).not.toHaveText(expect.stringContaining("secret recipe"));
       await listItem("Private notes").click();
       d = await topDialog();
       await d.$('input[aria-label="Password"]').setValue("9999");
@@ -994,7 +1028,7 @@ describe("Spaces", () => {
       await expect(line("secret recipe")).toBeExisting();
       // Lock now closes it again
       await browser.execute(() => (window as any).__loomLock.lockNow());
-      await expect(line("secret recipe")).not.toBeExisting();
+      await expect($("main")).not.toHaveText(expect.stringContaining("secret recipe"));
     });
 
     it("can ask for the password when Loom opens", async () => {

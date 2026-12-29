@@ -1,5 +1,6 @@
 <script lang="ts">
   // Trophy Room: milestone rows, then medals per body part; show locked; medal details; reset.
+  import UiIcon from "../ui/UiIcon.svelte";
   import { CATEGORIES, categoryOf, MILESTONE_GROUPS, resetAchievements, restoreAchievementsSince, scoreLabel, TIERS, toNextLabel, type ExerciseAchievement } from "../data/workouts";
   import { shortDateLabel } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
@@ -82,10 +83,10 @@
       {#each milestonesOf(g) as m (m.id)}
         {@const done = m.current >= m.target}
         <div class={["tile", "milestone", { locked: !done }]} title={m.description}>
-          <span class="emoji">{m.emoji}</span>
+          <span class="emoji"><UiIcon name={m.emoji} tone={done ? "gold" : "muted"} size={30} /></span>
           <span class="t-name">{m.title}</span>
           {#if done}
-            <span class="small ok">✓ Done</span>
+            <span class="small ok"><UiIcon name="check" size={14} /> Done</span>
           {:else}
             <span class="small muted">🔒 {Math.floor(m.current).toLocaleString()} / {m.target.toLocaleString()}</span>
             <div class="progress thin" aria-hidden="true"><span style:width="{Math.min(100, (m.current / m.target) * 100)}%"></span></div>

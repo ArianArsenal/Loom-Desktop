@@ -2,6 +2,7 @@
   // Database: rows (tableData) under typed columns (the schema in secondaryContent): text, number, tick,
   // date, select, multi-select, status, progress, formula, link, photo and space. Sort, filter and
   // column totals are saved in the schema, exactly as on the phone.
+  import UiIcon from "../../ui/UiIcon.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { backupApi } from "../../api";
   import { jalaliOf, type Block } from "../../data/spaces";
@@ -19,12 +20,17 @@
   let { block }: { block: Block } = $props();
   const ed = useEditor();
   const locked = $derived(ed.isReadOnly(block.id));
+  /** Locked: the cells can still be filled in, but rows and properties stay as they are */
+  const use = $derived(ed.canUse(block.id));
   const schema = $derived(getSchema(block));
   const rows = $derived(block.tableData);
   const order = $derived(rowOrder(schema, rows));
   const names = $derived(schema.properties.map((p) => p.name));
   const TYPE_LABEL: Record<PropertyType, string> = { TEXT: "Text", NUMBER: "Number", CHECKBOX: "Checkbox", DATE: "Date", SELECT: "Select", MULTI_SELECT: "Multi-select", STATUS: "Status", PROGRESS: "Progress", FORMULA: "Formula", URL: "URL", MEDIA: "Media", SPACE: "Space" };
-  const TYPE_ICON: Record<PropertyType, string> = { TEXT: "Aa", NUMBER: "#", CHECKBOX: "☑", DATE: "📅", SELECT: "▾", MULTI_SELECT: "☰", STATUS: "◔", PROGRESS: "▰", FORMULA: "ƒ", URL: "🔗", MEDIA: "🖼", SPACE: "▦" };
+  const TYPE_ICON: Record<PropertyType, string> = {
+    TEXT: "format-text", NUMBER: "pound", CHECKBOX: "checkbox-marked-outline", DATE: "calendar-blank-outline", SELECT: "chevron-down-circle-outline", MULTI_SELECT: "format-list-bulleted",
+    STATUS: "progress-check", PROGRESS: "progress-helper", FORMULA: "function-variant", URL: "link-variant", MEDIA: "image-outline", SPACE: "view-grid-outline",
+  };
   const OPTION_COLORS = ["#9E9E9E", "#F44336", "#FF9800", "#FFC107", "#4CAF50", "#2196F3", "#9C27B0", "#E91E63", "#795548"];
 
   const saveSchema = (s: Schema, extra: Partial<Block> = {}) => ed.update(block.id, { secondaryContent: JSON.stringify(s), ...extra });
@@ -130,7 +136,7 @@
           {#each schema.properties as p, i (p.id)}
             <th style:min-width="{Math.max(110, block.colWidths[i] ?? 150)}px">
               <button type="button" class="th" disabled={locked} onclick={() => editProperty(i)} title="Edit property"
-                {@attach rightClick(() => locked ? [] : [{ label: "Edit property", run: () => editProperty(i) }], `${p.name} options`)}><span class="ti">{TYPE_ICON[p.type] ?? "Aa"}</span> {p.name}</button>
+                {@attach rightClick(() => locked ? [] : [{ label: "Edit property", run: () => editProperty(i) }], `${p.name} options`)}><span class="ti"><UiIcon name={TYPE_ICON[p.type] ?? "format-text"} tone="muted" size={15} /></span> {p.name}</button>
             </th>
           {/each}
           {#if !locked}<th class="addcol"><button type="button" class="th muted" onclick={addProperty}>+ New Property</button></th>{/if}
@@ -147,15 +153,15 @@
               {@const v = rows[r][c] ?? ""}
               <td>
                 {#if p.type === "CHECKBOX"}
-                  <input type="checkbox" aria-label="{p.name} row {r + 1}" checked={v === "true"} disabled={locked} onchange={(e) => setCell(r, c, String(e.currentTarget.checked))} />
+                  <input type="checkbox" aria-label="{p.name} row {r + 1}" checked={v === "true"} disabled={!use} onchange={(e) => setCell(r, c, String(e.currentTarget.checked))} />
                 {:else if p.type === "DATE"}
                   <div class="row">
-                    <button type="button" class="cell date" aria-label="{p.name} row {r + 1}: {isoOf(v) ? yearDateLabel(isoOf(v), jalali) : 'empty'}" disabled={locked} onclick={() => (datePick = { r, c, value: isoOf(v) })}>{isoOf(v) ? yearDateLabel(isoOf(v), jalali) : v || (locked ? "" : "Pick a date")}</button>
-                    {#if v && !locked}<button type="button" class="x" aria-label="Clear date" onclick={() => setCell(r, c, "")}>✕</button>{/if}
+                    <button type="button" class="cell date" aria-label="{p.name} row {r + 1}: {isoOf(v) ? yearDateLabel(isoOf(v), jalali) : 'empty'}" disabled={!use} onclick={() => (datePick = { r, c, value: isoOf(v) })}>{isoOf(v) ? yearDateLabel(isoOf(v), jalali) : v || (use ? "Pick a date" : "")}</button>
+                    {#if v && use}<button type="button" class="x" aria-label="Clear date" onclick={() => setCell(r, c, "")}><UiIcon name="close" size={16} /></button>{/if}
                   </div>
                 {:else if p.type === "SELECT" || p.type === "MULTI_SELECT"}
                   {@const picked = v.split(",").filter((x) => x.trim())}
-                  <button type="button" class="chips" aria-label="{p.name} row {r + 1}: {picked.join(', ') || 'empty'}" disabled={locked} onclick={() => (choosing = choosing?.r === r && choosing.c === c ? null : { r, c })}>
+                  <button type="button" class="chips" aria-label="{p.name} row {r + 1}: {picked.join(', ') || 'empty'}" disabled={!use} onclick={() => (choosing = choosing?.r === r && choosing.c === c ? null : { r, c })}>
                     {#each picked as t}<span class="chip" style:--c={p.options[t] ?? "#808080"}>{t}</span>{:else}<span class="muted small">Empty</span>{/each}
                   </button>
                   {#if choosing?.r === r && choosing.c === c}
@@ -167,7 +173,7 @@
                             setCell(r, c, on ? "" : name);
                             choosing = null;
                           } else setCell(r, c, (on ? picked.filter((x) => x !== name) : [...picked, name]).join(","));
-                        }}><span class="chip" style:--c={hex}>{name}</span>{on ? " ✓" : ""}</button>
+                        }}><span class="chip" style:--c={hex}>{name}</span>{#if on}<UiIcon name="check" size={16} />{/if}</button>
                       {:else}
                         <span class="small muted pad">No options yet. Click the column name to add some.</span>
                       {/each}
@@ -176,35 +182,35 @@
                 {:else if p.type === "STATUS"}
                   {@const list = statuses(p)}
                   {@const cur = list.find(([n]) => n === v) ?? list[0]}
-                  <select class="status" style:--c={cur[1]} aria-label="{p.name} row {r + 1}" value={cur[0]} disabled={locked} onchange={(e) => setCell(r, c, e.currentTarget.value)}>
+                  <select class="status" style:--c={cur[1]} aria-label="{p.name} row {r + 1}" value={cur[0]} disabled={!use} onchange={(e) => setCell(r, c, e.currentTarget.value)}>
                     {#each list as [n]}<option value={n}>{n}</option>{/each}
                   </select>
                 {:else if p.type === "PROGRESS"}
                   {@const pv = Math.min(1, Math.max(0, number(v) ?? 0))}
-                  <label class="prog"><input type="range" min="0" max="1" step="0.05" aria-label="{p.name} row {r + 1}" value={pv} disabled={locked} oninput={(e) => setCell(r, c, fmt(+e.currentTarget.value), `dbp:${r}:${c}`)} /> <span class="small">{Math.round(pv * 100)}%</span></label>
+                  <label class="prog"><input type="range" min="0" max="1" step="0.05" aria-label="{p.name} row {r + 1}" value={pv} disabled={!use} oninput={(e) => setCell(r, c, fmt(+e.currentTarget.value), `dbp:${r}:${c}`)} /> <span class="small">{Math.round(pv * 100)}%</span></label>
                 {:else if p.type === "FORMULA"}
                   {@const fv = formulaValue(p, rows[r], names, schema.properties)}
                   <span class={["formula", { err: fv === null }]}>{fv === null ? "Error" : fmt(fv)}</span>
                 {:else if p.type === "MEDIA"}
                   {#if v}
-                    <button type="button" class="thumb" aria-label="Replace photo" disabled={locked} onclick={() => pickPhoto(r, c)}><MediaImage url={v} alt="" /></button>
-                  {:else if !locked}
+                    <button type="button" class="thumb" aria-label="Replace photo" disabled={!use} onclick={() => pickPhoto(r, c)}><MediaImage url={v} alt="" /></button>
+                  {:else if use}
                     <button type="button" class="btn text small-btn" onclick={() => pickPhoto(r, c)}>+ Photo</button>
                   {/if}
                 {:else if p.type === "SPACE"}
                   {@const sp = ed.spaces.find((s) => s.id === v && !s.isDeleted)}
                   <div class="row">
-                    {#if !locked}
+                    {#if use}
                       <select class="cell" aria-label="{p.name} row {r + 1}" value={v} onchange={(e) => setCell(r, c, e.currentTarget.value)}>
                         <option value="">Empty</option>
                         {#each ed.spaces.filter((s) => s.id !== ed.spaceId && !s.isDeleted) as s}<option value={s.id}>{s.title || "Untitled"}</option>{/each}
                       </select>
                     {/if}
-                    {#if sp}<button type="button" class="btn text small-btn" onclick={() => ed.openSpace?.(sp.id)}>{locked ? sp.title : "Open"} ↗</button>{/if}
+                    {#if sp}<button type="button" class="btn text small-btn" onclick={() => ed.openSpace?.(sp.id)}>{use ? "Open" : sp.title} ↗</button>{/if}
                   </div>
                 {:else}
                   <div class="row">
-                    <input class="cell" aria-label="{p.name} row {r + 1}" value={v} readonly={locked} dir="auto" inputmode={p.type === "NUMBER" ? "decimal" : undefined} placeholder={p.type === "URL" ? "http://" : ""}
+                    <input class="cell" aria-label="{p.name} row {r + 1}" value={v} readonly={!use} dir="auto" inputmode={p.type === "NUMBER" ? "decimal" : undefined} placeholder={p.type === "URL" ? "http://" : ""}
                       oninput={(e) => setCell(r, c, e.currentTarget.value, `db:${r}:${c}`)} />
                     {#if p.type === "URL" && v}<button type="button" class="btn text small-btn" aria-label="Open link" onclick={() => backupApi.openExternal(full(v)).catch((e) => snackbar.show(String(e)))}>↗</button>{/if}
                   </div>
@@ -212,7 +218,7 @@
               </td>
             {/each}
             {#if !locked}<td></td>{/if}
-            <td class="rowtools">{#if !locked}<button type="button" class="x" aria-label="Delete row {r + 1}" title="Delete row" onclick={() => deleteRow(r)}>✕</button>{/if}</td>
+            <td class="rowtools">{#if !locked}<button type="button" class="x" aria-label="Delete row {r + 1}" title="Delete row" onclick={() => deleteRow(r)}><UiIcon name="close" size={16} /></button>{/if}</td>
           </tr>
         {:else}
           <tr><td colspan={schema.properties.length + 2} class="small muted">{rows.length ? "No rows match the filter" : "No rows yet"}</td></tr>
@@ -265,7 +271,7 @@
     <label class="lab">Name<input class="field" bind:value={draft.name} dir="auto" /></label>
     <p class="small muted">Type</p>
     <div class="row wrap">
-      {#each PROPERTY_TYPES as t}<button type="button" class={["pick", { on: draft.type === t }]} onclick={() => (draft!.type = t)}>{TYPE_ICON[t]} {TYPE_LABEL[t]}</button>{/each}
+      {#each PROPERTY_TYPES as t}<button type="button" class={["pick", { on: draft.type === t }]} onclick={() => (draft!.type = t)}><UiIcon name={TYPE_ICON[t]} tone="muted" size={16} /> {TYPE_LABEL[t]}</button>{/each}
     </div>
     {#if draft.type === "FORMULA"}
       <label class="lab">Formula
@@ -285,7 +291,7 @@
           <button type="button" class="x" aria-label="Remove {name}" onclick={() => {
             const { [name]: _, ...rest } = draft!.options;
             draft!.options = rest;
-          }}>✕</button>
+          }}><UiIcon name="close" size={16} /></button>
         </div>
       {/each}
       <div class="row">

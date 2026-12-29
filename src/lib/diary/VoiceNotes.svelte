@@ -1,16 +1,20 @@
 <script lang="ts">
-  // Voice notes of a diary day (laptop only, kept by day in laptop settings; the files are in Loom's
-  // media folder): record, play, rename, remove.
+  // Voice notes of a diary day (laptop only, see voice.ts): small players under the title. Recording is
+  // started and stopped from the mic in the entry's top bar (toggle()).
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { backupApi } from "../api";
-  import { laptop } from "../prefs.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
+  import Icon from "../ui/Icon.svelte";
+  import { setVoice, voiceOf, type VoiceNote } from "./voice";
 
-  let { dateId }: { dateId: string } = $props();
-  type Note = { url: string; name: string };
-  const all = $derived(laptop.json<Record<string, Note[]>>("diary_voice", {}));
-  const mine = $derived(all[dateId] ?? []);
-  const setMine = (list: Note[]) => laptop.setJson("diary_voice", { ...laptop.json<Record<string, Note[]>>("diary_voice", {}), [dateId]: list });
+  let {
+    dateId,
+    recording = $bindable(false),
+    seconds = $bindable(0),
+    onadded,
+  }: { dateId: string; recording?: boolean; seconds?: number; onadded?: () => void } = $props();
+
+  const mine = $derived(voiceOf(dateId));
 
   let srcs = $state<Record<string, string>>({});
   $effect(() => {
@@ -20,23 +24,31 @@
 
   let recorder: MediaRecorder | null = null;
   let chunks: Blob[] = [];
-  let recording = $state(false);
-  let seconds = $state(0);
   let tick: ReturnType<typeof setInterval> | undefined;
+  // The entry was deleted while recording: the recording is thrown away
+  let dropIt = false;
   async function record() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const type = ["audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
       const rec = new MediaRecorder(stream, type ? { mimeType: type } : {});
+      const day = dateId;
       recorder = rec;
       chunks = [];
+      dropIt = false;
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       rec.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (dropIt) return;
         const mime = rec.mimeType || chunks[0]?.type || "audio/webm";
         const ext = mime.includes("mp4") || mime.includes("aac") ? "m4a" : "webm";
-        const url = await backupApi.mediaAddKindBytes(await new Blob(chunks, { type: mime }).arrayBuffer(), ext, "audio");
-        await setMine([...mine, { url, name: `Voice note ${new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` }]);
+        try {
+          const url = await backupApi.mediaAddKindBytes(await new Blob(chunks, { type: mime }).arrayBuffer(), ext, "audio");
+          await setVoice(day, [...voiceOf(day), { url, name: `Voice note ${new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` }]);
+          onadded?.();
+        } catch (err) {
+          snackbar.show(`The voice note couldn't be saved: ${err}`);
+        }
       };
       rec.start();
       recording = true;
@@ -52,55 +64,71 @@
     recorder?.stop();
     recorder = null;
   }
+  /** The mic button: starts or stops recording */
+  export const toggle = () => (recording ? stop() : record());
+  /** Stops a recording without keeping it */
+  export function discard() {
+    if (!recording) return;
+    dropIt = true;
+    stop();
+  }
   $effect(() => () => {
     if (recording) stop();
   });
-  async function del(n: Note) {
-    await setMine(mine.filter((x) => x.url !== n.url));
-    snackbar.undo("Voice note removed", () => setMine([...(laptop.json<Record<string, Note[]>>("diary_voice", {})[dateId] ?? []), n]));
+  async function del(n: VoiceNote) {
+    await setVoice(dateId, mine.filter((x) => x.url !== n.url));
+    const day = dateId;
+    snackbar.undo("Voice note removed", () => setVoice(day, [...voiceOf(day), n]));
   }
-  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 </script>
 
-<div class="voice">
-  {#each mine as n (n.url)}
-    <div class="vn">
-      <input class="name" value={n.name} aria-label="Voice note name" dir="auto"
-        onchange={(e) => setMine(mine.map((x) => (x.url === n.url ? { ...x, name: e.currentTarget.value.trim() || x.name } : x)))} />
-      {#if srcs[n.url]}<audio controls preload="metadata" src={srcs[n.url]}></audio>{:else}<span class="small muted">Not on this computer</span>{/if}
-      <button type="button" class="icon-btn" aria-label="Remove {n.name}" onclick={() => del(n)}>✕</button>
-    </div>
-  {/each}
-  {#if recording}
-    <button type="button" class="btn danger" onclick={stop}>● Stop ({mmss(seconds)})</button>
-  {:else}
-    <button type="button" class="btn text" onclick={record}>🎙 Record a voice note</button>
-  {/if}
-</div>
+{#if mine.length}
+  <div class="voice" aria-label="Voice notes">
+    {#each mine as n (n.url)}
+      <div class="vn">
+        <Icon name="mic" size={16} />
+        <input class="name" value={n.name} aria-label="Voice note name" dir="auto"
+          onchange={(e) => setVoice(dateId, mine.map((x) => (x.url === n.url ? { ...x, name: e.currentTarget.value.trim() || x.name } : x)))} />
+        {#if srcs[n.url]}<audio controls preload="metadata" src={srcs[n.url]}></audio>{:else}<span class="small muted">Not on this computer</span>{/if}
+        <button type="button" class="icon-btn x" aria-label="Remove {n.name}" title="Remove" onclick={() => del(n)}><Icon name="close" size={16} /></button>
+      </div>
+    {/each}
+  </div>
+{/if}
 
 <style>
   .voice {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 6px;
-    margin-top: 10px;
+    margin: 2px 0 10px;
   }
   .vn {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 4px 2px 10px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+    color: var(--on-surface-variant);
+    max-width: 100%;
   }
   .name {
     border: none;
     background: transparent;
     color: var(--on-surface);
+    font-size: 0.85rem;
     font-weight: 600;
-    min-width: 120px;
+    width: 120px;
+    min-width: 0;
   }
   audio {
-    height: 34px;
-    flex: 1;
-    min-width: 200px;
+    height: 32px;
+    width: 240px;
+    max-width: 100%;
+  }
+  .x {
+    width: 28px;
+    height: 28px;
   }
 </style>

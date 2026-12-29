@@ -4,10 +4,10 @@
   import { snackbar } from "./snackbar.svelte";
   let { open = $bindable(false) }: { open?: boolean } = $props();
   const ROWS: [string, string][] = [
-    ["Ctrl K", "Go to anything: pages, spaces, diary, tasks, habits, foods"],
-    ["Ctrl N", "New: a task on Home or Tasks, an entry in Diary, a space in Spaces, a meal on Health, a task for the day in Calendar"],
+    ["Ctrl K", "Go to anything: pages, spaces, journal, tasks, habits, foods"],
+    ["Ctrl N", "New: a task on Home or Tasks, an entry in Journal, a space in Spaces, a meal on Health, a task for the day in Calendar"],
     ["Ctrl F", "Find: in a space (with replace), or the page's search box"],
-    ["Ctrl 1–6", "Home, Health, Calendar, Diary, Spaces, Settings"],
+    ["Ctrl 1–6", "Home, Health, Calendar, Journal, Spaces, Settings"],
     ["Ctrl + / Ctrl − / Ctrl 0", "Zoom in, out, back to normal"],
     ["Shift F10 or Menu key", "The right-click menu of what has the focus"],
     ["← / →", "Previous / next month in Calendar"],

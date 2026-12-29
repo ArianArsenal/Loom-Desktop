@@ -1,6 +1,7 @@
 <script lang="ts">
   // New / Edit Task (the phone's task editor): details, deadline, status, priority, section, tags,
   // subtasks and repeat.
+  import UiIcon from "../ui/UiIcon.svelte";
   import { untrack } from "svelte";
   import { isJalali, shortDateLabel } from "../dates.svelte";
   import DatePicker from "../ui/DatePicker.svelte";
@@ -215,7 +216,7 @@
       <div class="row sub">
         <input type="checkbox" bind:checked={subtasks[i].isCompleted} aria-label="Done" />
         <span class="spacer" dir="auto">{s.title}</span>
-        <button type="button" class="icon-btn" aria-label="Remove subtask" onclick={() => (subtasks = subtasks.filter((x) => x.id !== s.id))}>✕</button>
+        <button type="button" class="icon-btn" aria-label="Remove subtask" onclick={() => (subtasks = subtasks.filter((x) => x.id !== s.id))}><UiIcon name="close" size={16} /></button>
       </div>
     {/each}
     <div class="row">

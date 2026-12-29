@@ -26,6 +26,22 @@ describe("Block tree", () => {
     expect(find(indented, "z")!.path).toEqual([1, 2]);
     expect(ids(outdent(tree(), "c1"))).toEqual(["a", "t", "c2", "c1", "z"]);
   });
+
+  it("indents any line one step deeper than the line above, and back out", () => {
+    const lines = () => ["a", "b", "c"].map((id) => newBlock("TEXT", { id }));
+    const lvl = (bs: Block[], id: string) => find(bs, id)!.block.indent ?? 0;
+    expect(indent(lines(), "a")).toEqual(lines()); // the first line has nothing to go under
+    let bs = indent(lines(), "b");
+    expect(lvl(bs, "b")).toBe(1);
+    expect(lvl(indent(bs, "b"), "b")).toBe(1); // never two steps deeper than the line above
+    bs = indent(indent(bs, "c"), "c");
+    expect(lvl(bs, "c")).toBe(2);
+    bs = outdent(bs, "c");
+    expect(lvl(bs, "c")).toBe(1);
+    bs = outdent(bs, "b");
+    expect("indent" in find(bs, "b")!.block).toBe(false);
+    expect(ids(bs)).toEqual(["a", "b", "c"]);
+  });
   it("reads phone blocks: zero-width space dropped with formats shifted, other fields kept", () => {
     const n = normalizeBlock({ type: "TEXT", content: "\u200BHello", textFormats: [{ start: 1, end: 6, type: "BOLD" }], kanbanColumns: [{ id: "k" }], custom: 1 } as never);
     expect(n.content).toBe("Hello");

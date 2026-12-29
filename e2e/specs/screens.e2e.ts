@@ -62,6 +62,11 @@ describe("Screenshots", () => {
         await shot(`birthdays-${tag}`);
         await closeDialogs();
         await go("/diary");
+        await $('section[aria-label="No entry open"]').waitForExist();
+        await shot(`diary-empty-${tag}`);
+        const entry = $('section[aria-label="Entries"] button.entry');
+        if (await entry.isExisting()) await entry.click();
+        else await $('section[aria-label="No entry open"] button').click();
         await $('section[aria-label="Entry"]').waitForExist();
         await shot(`diary-${tag}`);
         await go("/habits");

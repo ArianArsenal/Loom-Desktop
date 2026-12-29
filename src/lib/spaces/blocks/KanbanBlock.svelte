@@ -1,6 +1,7 @@
 <script lang="ts">
   // Kanban board: named columns of cards (title, description, priority 1–5, tags, subtasks). Drag a card
   // to another column or place; click it to edit. Saved in kanbanColumns, the phone's shape.
+  import UiIcon from "../../ui/UiIcon.svelte";
   import type { Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
   import { rightClick } from "../../ui/rightClick.svelte";
@@ -10,6 +11,8 @@
   let { block }: { block: Block } = $props();
   const ed = useEditor();
   const locked = $derived(ed.isReadOnly(block.id));
+  /** Locked: the cells can still be filled in, but rows and properties stay as they are */
+  const use = $derived(ed.canUse(block.id));
   const cols = $derived(kanbanColumns(block));
   const save = (next: KanbanColumn[], group?: string) => ed.update(block.id, { kanbanColumns: next }, group);
 
@@ -19,7 +22,7 @@
   let start = { x: 0, y: 0 };
   let target = $state<{ col: string; at: number } | null>(null);
   function down(e: PointerEvent, id: string) {
-    if (locked || e.button !== 0 || (e.target as Element).closest("button")) return;
+    if (!use || e.button !== 0 || (e.target as Element).closest("button")) return;
     start = { x: e.clientX, y: e.clientY };
     const t0 = Date.now();
     const move = (ev: PointerEvent) => {
@@ -59,14 +62,19 @@
   let askDelCard = $state<string | null>(null);
   let askDelCol = $state<string | null>(null);
   const openCard = (card: KanbanCard) => (editing = structuredClone($state.snapshot(card)) as KanbanCard);
+  const moveItems = (card: KanbanCard, col: KanbanColumn) =>
+    cols.filter((c) => c.id !== col.id).map((c) => ({ label: `Move to ${c.title || "untitled"}`, run: () => save(moveCard(cols, card.id, c.id, c.cards.length)) }));
+  // Locked: cards can still move between columns, but not be edited or deleted
   const cardItems = (card: KanbanCard, col: KanbanColumn) =>
-    locked
+    !use
       ? []
-      : [
-          { label: "Edit", run: () => openCard(card) },
-          ...cols.filter((c) => c.id !== col.id).map((c) => ({ label: `Move to ${c.title || "untitled"}`, run: () => save(moveCard(cols, card.id, c.id, c.cards.length)) })),
-          { label: "Delete", danger: true, run: () => (askDelCard = card.id) },
-        ];
+      : locked
+        ? moveItems(card, col)
+        : [
+            { label: "Edit", run: () => openCard(card) },
+            ...moveItems(card, col),
+            { label: "Delete", danger: true, run: () => (askDelCard = card.id) },
+          ];
   const colItems = (col: KanbanColumn) =>
     locked
       ? []
@@ -85,7 +93,7 @@
           <input class="col-title" aria-label="Column name" placeholder="COLUMN NAME" value={col.title} readonly={locked} dir="auto"
             oninput={(e) => save(cols.map((c) => (c.id === col.id ? { ...c, title: e.currentTarget.value } : c)), `kcol:${col.id}`)} />
           <span class="count">{col.cards.length}</span>
-          {#if !locked}<button type="button" class="icon-btn" aria-label="Delete column {col.title}" title="Delete column" onclick={() => (askDelCol = col.id)}>✕</button>{/if}
+          {#if !locked}<button type="button" class="icon-btn" aria-label="Delete column {col.title}" title="Delete column" onclick={() => (askDelCol = col.id)}><UiIcon name="close" size={16} /></button>{/if}
         </div>
         {#each col.cards as card, i (card.id)}
           {#if target?.col === col.id && target.at === i && dragging}<div class="drop"></div>{/if}
@@ -98,7 +106,7 @@
               {#if card.description}<div class="small muted desc" dir="auto">{card.description}</div>{/if}
               <div class="meta">
                 {#each card.tags as t}<span class="tag">{t}</span>{/each}
-                {#if card.subtasks.length}<span class="small muted">☑ {card.subtasks.filter((s) => s.isChecked).length}/{card.subtasks.length}</span>{/if}
+                {#if card.subtasks.length}<span class="small muted"><UiIcon name="checkbox-marked-outline" size={14} /> {card.subtasks.filter((s) => s.isChecked).length}/{card.subtasks.length}</span>{/if}
               </div>
             </div>
           </div>
@@ -134,7 +142,7 @@
       </div>
       <span class="small">Tags</span>
       <div class="meta">
-        {#each editing.tags as t, i}<button type="button" class="tag" aria-label="Remove tag {t}" onclick={() => editing!.tags.splice(i, 1)}>{t} ✕</button>{/each}
+        {#each editing.tags as t, i}<button type="button" class="tag" aria-label="Remove tag {t}" onclick={() => editing!.tags.splice(i, 1)}>{t} <UiIcon name="close" size={12} /></button>{/each}
       </div>
       <div class="row">
         <input class="field spacer" placeholder="Type tag and press Add..." bind:value={tagDraft} dir="auto" onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), tagDraft.trim() && (editing!.tags.push(tagDraft.trim()), (tagDraft = "")))} />
@@ -145,7 +153,7 @@
         <div class="row">
           <input type="checkbox" aria-label="Done: {s.text}" bind:checked={s.isChecked} />
           <input class="field spacer" aria-label="Subtask {i + 1}" bind:value={s.text} dir="auto" />
-          <button type="button" class="icon-btn" aria-label="Remove subtask {i + 1}" onclick={() => editing!.subtasks.splice(i, 1)}>✕</button>
+          <button type="button" class="icon-btn" aria-label="Remove subtask {i + 1}" onclick={() => editing!.subtasks.splice(i, 1)}><UiIcon name="close" size={16} /></button>
         </div>
       {/each}
       <div class="row">

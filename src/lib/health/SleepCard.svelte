@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiIcon from "../ui/UiIcon.svelte";
   import { rightClick } from "../ui/rightClick.svelte";
   // Last night's sleep: hours (half-hour steps, 1–16 h) and how rested you feel, plus the 7-day average.
   import { clock } from "../dates.svelte";
@@ -79,7 +80,7 @@
         <p class="hours">{hoursText(hours)}{#if tonight}<span class="small muted"> · {tonight[0]} → {tonight[1]}</span>{/if}</p>
         {#if rating > 0}
           <p class="stars" aria-label="Rated {rating} of 5, {WORDS[rating]}">
-            {#each [1, 2, 3, 4, 5] as s}<span class={{ on: s <= rating }}>★</span>{/each}
+            {#each [1, 2, 3, 4, 5] as s}<UiIcon name={s <= rating ? "star" : "star-outline"} tone={s <= rating ? "gold" : "muted"} size={16} />{/each}
             <span class="small muted">{WORDS[rating]}</span>
           </p>
         {/if}
@@ -112,7 +113,7 @@
   <p class="muted small center">How rested do you feel?</p>
   <div class="rate" role="radiogroup" aria-label="How rested">
     {#each [1, 2, 3, 4, 5] as s}
-      <button type="button" role="radio" aria-checked={pickRating === s} aria-label="{s} of 5, {WORDS[s]}" class={{ on: s <= pickRating }} onclick={() => (pickRating = s)}>★</button>
+      <button type="button" role="radio" aria-checked={pickRating === s} aria-label="{s} of 5, {WORDS[s]}" class={{ on: s <= pickRating }} onclick={() => (pickRating = s)}><UiIcon name={s <= pickRating ? "star" : "star-outline"} tone={s <= pickRating ? "gold" : "muted"} size={28} /></button>
     {/each}
   </div>
   <p class="center">{WORDS[pickRating]}</p>
@@ -131,13 +132,9 @@
     font-weight: 700;
     color: var(--primary);
   }
-  .stars span,
-  .rate button {
-    color: var(--outline-variant);
-  }
-  .stars .on,
-  .rate .on {
-    color: #ffa726;
+  .stars {
+    display: inline-flex;
+    gap: 1px;
   }
   .avg {
     margin-top: 8px;

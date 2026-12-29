@@ -1,6 +1,8 @@
 <script lang="ts">
   // Skincare on Health: pinned routines with their steps, "Log another routine", and the routine
   // editor (name, show on Home, products in order from the library, each product's details).
+  import { timeOfUseGlyph } from "../ui/emojiIcons";
+  import Glyph from "../ui/Glyph.svelte";
   import { decodeList } from "../data/live.svelte";
   import { productNames, setRoutineDone, stepId, toggleStep } from "../data/routines";
   import { products as productsOf } from "../data/skincare";
@@ -58,7 +60,7 @@
       {#each products as pr, i (i)}
         <label class="step">
           <input type="checkbox" checked={steps.has(stepId(r.name, pr.name))} onchange={() => toggleStep(r.name, pr.name, names)} />
-          <span class="emoji" aria-hidden="true">{pr.timeOfUseEmoji}</span>
+          <span class="emoji" aria-hidden="true"><Glyph value={timeOfUseGlyph(pr.timeOfUseEmoji)} size={18} /></span>
           <span class={{ done: steps.has(stepId(r.name, pr.name)) }} dir="auto">{pr.name}</span>
         </label>
       {/each}

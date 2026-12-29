@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiIcon from "../ui/UiIcon.svelte";
   import { rightClick } from "../ui/rightClick.svelte";
   // Fasting: start, ring with elapsed time and goal, change start time, goal choices, end (saved)
   // or discard, recent fasts with Undo, and the fasting streak.
@@ -157,7 +158,7 @@
     <p class="recent">Recent fasts</p>
     {#each showAll ? health.fasts.slice(0, 10) : health.fasts.slice(0, 3) as s (s.id)}
       <div class="row fast" {@attach rightClick(() => [{ label: "Edit times", run: () => openFast(s) }, { label: "Remove", danger: true, run: () => delFast(s) }], "Fast options")}>
-        <span aria-hidden="true">{reachedGoal(s) ? "✅" : "⏳"}</span>
+        <UiIcon name={reachedGoal(s) ? "check-circle" : "timer-sand"} size={20} />
         <button class="spacer fast-open" title="Edit the times" onclick={() => openFast(s)}>
           <b>{formatDuration(s.endMillis - s.startMillis)}</b>
           <span class="small muted block">{startLabel(s.startMillis)} → {formatClock(s.endMillis)} · goal {s.goalHours} h</span>

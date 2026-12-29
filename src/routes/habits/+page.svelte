@@ -1,8 +1,9 @@
 <script lang="ts">
   // Habits (the phone's Habits screen): this week's score, each habit's streak and 12-week history,
   // add / edit (including "Ticks itself when…") / reorder / archive, and archived ones to restore or delete.
+  import UiIcon from "$lib/ui/UiIcon.svelte";
   import {
-    AREAS, checksByHabit, DAY_CODES, daysText, DEFAULT_HABIT_ICON, deleteHabit, habitStats, HISTORY_DAYS, moved, reorderHabits, saveHabit, setCheck, TIMES,
+    checksByHabit, DAY_CODES, daysText, DEFAULT_HABIT_ICON, deleteArea, deleteHabit, habitAreas, habitStats, HISTORY_DAYS, moved, renameArea, reorderHabits, saveHabit, setCheck, setHabitAreas, TIMES,
     type Habit, type HabitCheck,
   } from "$lib/data/habits";
   import { habitLinks, LINK_LABELS, setLink, type LinkKind } from "$lib/data/links";
@@ -21,6 +22,7 @@
   import Glyph from "$lib/ui/Glyph.svelte";
   import { status } from "$lib/data/habits";
   import { statsOf } from "$lib/data/habitExtras";
+  import { sideScroll } from "$lib/ui/sideScroll";
   let habits = $state<Habit[]>([]);
   let checks = $state<HabitCheck[]>([]);
   $effect(() => {
@@ -105,12 +107,62 @@
   // Shown from the chosen first day, stored as "SAT,MON,…"
   const weekdays = $derived(Array.from({ length: 7 }, (_, i) => DAY_CODES[(start + i) % 7]));
   const picked = $derived(new Set(f.daysOfWeek.split(",").map((d) => d.trim()).filter(Boolean)));
+  /** Every day: no days picked (or all seven, which is the same) */
+  const everyDay = $derived(picked.size === 0 || picked.size === 7);
   function toggleDay(d: string) {
-    const next = new Set(picked);
+    // From "every day", clicking a day starts a custom choice with just that day
+    const next = everyDay ? new Set<string>() : new Set(picked);
     if (next.has(d)) next.delete(d);
     else next.add(d);
-    f.daysOfWeek = weekdays.filter((w) => next.has(w)).join(",");
+    f.daysOfWeek = next.size === 7 ? "" : weekdays.filter((w) => next.has(w)).join(",");
   }
+
+  // ---- Areas: your own list; click to pick (again to clear), right-click to rename or delete, + to add
+  const areas = $derived(habitAreas(habits));
+  let areaOpen = $state(false);
+  let areaFrom = $state<string | null>(null);
+  let areaName = $state("");
+  const areaClash = $derived(areas.some((a) => a.toLowerCase() === areaName.trim().toLowerCase() && a !== areaFrom));
+  function editArea(from: string | null) {
+    areaFrom = from;
+    areaName = from ?? "";
+    areaOpen = true;
+  }
+  async function saveArea() {
+    const name = areaName.trim();
+    areaOpen = false;
+    if (!name) return;
+    if (areaFrom === null) {
+      await setHabitAreas([...areas, name]);
+      f.area = name;
+      return;
+    }
+    const from = areaFrom;
+    const undo = await renameArea(from, name, habits);
+    if (f.area === from) f.area = name;
+    snackbar.undo(`Area renamed to “${name}”`, async () => {
+      await undo();
+      if (f.area === name) f.area = from;
+    });
+  }
+  async function removeArea(name: string) {
+    const used = habits.filter((h) => h.area === name).length;
+    const had = f.area === name;
+    const undo = await deleteArea(name, habits);
+    if (had) f.area = "";
+    snackbar.undo(used ? `Area “${name}” deleted (${used} habit${used === 1 ? "" : "s"} now without an area)` : `Area “${name}” deleted`, async () => {
+      await undo();
+      if (had) f.area = name;
+    });
+  }
+
+  // ---- Complete automatically
+  const AUTO: [LinkKind | "", string][] = [
+    ["", "Off: I tick it myself"],
+    ["water", "When I reach my water goal"],
+    ["skincare", "When all skincare routines are done"],
+    ["supplements", "When all supplements are taken"],
+  ];
   const dayName = (code: string) => (isJalali() ? persianWeekdayLetters[DAY_CODES.indexOf(code)] : code[0] + code.slice(1).toLowerCase());
   async function save() {
     if (!f.name.trim()) return;
@@ -182,7 +234,7 @@
           </Menu>
         </div>
         <p class="small streak">🔥 {s.streak.current} day streak · best {s.streak.best} · this week {s.doneThisWeek}/{s.scheduledThisWeek}</p>
-        {#if links[String(h.id)]}<p class="small muted link">🔗 {LINK_LABELS[links[String(h.id)]]}</p>{/if}
+        {#if links[String(h.id)]}<p class="small muted link"><UiIcon name="link-variant" size={14} /> {LINK_LABELS[links[String(h.id)]]}</p>{/if}
         <!-- 12 weeks: months on top, weekdays on the side; click a day to tick or untick it -->
         <div class="heat" role="group" aria-label="Last 12 weeks: {s.history.filter((x) => x === true).length} of {s.history.filter((x) => x !== null).length} scheduled days done">
           <div class="col days" aria-hidden="true">
@@ -241,23 +293,40 @@
     </div>
   </div>
   <span class="field-label">Area</span>
-  <div class="chips">
-    {#each AREAS as a}<button type="button" class={["chip", { selected: f.area === a }]} onclick={() => (f.area = a)}>{a}</button>{/each}
+  <div class="area-row">
+    <div class="chips line" {@attach sideScroll}>
+      {#each areas as a (a)}
+        <button type="button" class={["chip", { selected: f.area === a }]} aria-pressed={f.area === a} title="Right-click to rename or delete"
+          onclick={() => (f.area = f.area === a ? "" : a)}
+          {@attach rightClick(() => [
+            { label: "Rename", run: () => editArea(a) },
+            { label: "Delete", danger: true, run: () => removeArea(a) },
+          ], `Area ${a}`)}>{a}</button>
+      {/each}
+    </div>
+    <button type="button" class="icon-btn add-area" aria-label="New area" title="New area (right-click an area to rename or delete it)" onclick={() => editArea(null)}><Icon name="add" size={20} /></button>
   </div>
   <span class="field-label">Time of day</span>
   <div class="chips">
     {#each TIMES as t}<button type="button" class={["chip", { selected: f.timeOfDay === t }]} onclick={() => (f.timeOfDay = t)}>{t}</button>{/each}
   </div>
-  <span class="field-label">Days (none selected = every day)</span>
+  <span class="field-label">Days</span>
   <div class="chips">
-    {#each weekdays as d}<button type="button" class={["chip", { selected: picked.has(d) }]} aria-pressed={picked.has(d)} onclick={() => toggleDay(d)}>{dayName(d)}</button>{/each}
+    <button type="button" class={["chip", { selected: everyDay }]} aria-pressed={everyDay} onclick={() => (f.daysOfWeek = "")}>Every day</button>
+    <span class="day-sep" aria-hidden="true"></span>
+    {#each weekdays as d}<button type="button" class={["chip", "day", { selected: !everyDay && picked.has(d) }]} aria-pressed={!everyDay && picked.has(d)} onclick={() => toggleDay(d)}>{dayName(d)}</button>{/each}
   </div>
-  <span class="field-label">Ticks itself when…</span>
-  <div class="chips">
-    {#each [["", "Never (tick by hand)"], ["water", "Water goal reached"], ["skincare", "Skincare routines done"], ["supplements", "Supplements taken"]] as [k, label]}
-      <button type="button" class={["chip", { selected: link === k }]} onclick={() => (link = k as LinkKind | "")}>{label}</button>
-    {/each}
-  </div>
+  <span class="field-label">Complete automatically</span>
+  <Menu label="Complete automatically" btnClass={`chip auto-pick ${link ? "selected" : ""}`}>
+    {#snippet face()}<span>{AUTO.find(([k]) => k === link)?.[1]}</span><Icon name="expand" size={18} />{/snippet}
+    {#snippet items(close)}
+      {#each AUTO as [k, label]}
+        <button type="button" role="menuitemradio" aria-checked={link === k} onclick={() => { link = k; close(); }}>
+          <span class="tick">{#if link === k}<Icon name="check" size={18} />{/if}</span>{label}
+        </button>
+      {/each}
+    {/snippet}
+  </Menu>
   {#if link}<p class="small muted">{LINK_LABELS[link]}. You can still tick or untick it by hand.</p>{/if}
 </Dialog>
 
@@ -283,6 +352,13 @@
       {/each}
     </div>
   {/if}
+</Dialog>
+
+<Dialog bind:open={areaOpen} title={areaFrom === null ? "New area" : "Rename area"} confirmText={areaFrom === null ? "Add" : "Save"} confirmEnabled={!!areaName.trim() && !areaClash} onconfirm={saveArea} width={380}>
+  <label class="field-label" for="area-name">Name</label>
+  <input id="area-name" class="field" bind:value={areaName} dir="auto" placeholder="e.g. Study, Health, Family" />
+  {#if areaClash}<p class="error-text">You already have this area</p>{/if}
+  {#if areaFrom !== null}<p class="small muted">Habits in “{areaFrom}” move to the new name.</p>{/if}
 </Dialog>
 
 <GlyphPicker bind:open={emojiOpen} value={f.emoji} onpick={(e) => (f.emoji = e)} title="Habit Icon" />
@@ -482,7 +558,55 @@
   .chips {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
     margin-bottom: 4px;
+  }
+  /* Areas: one line that scrolls sideways when there are many; the + stays at the end */
+  .area-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .chips.line {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-bottom: 4px;
+    margin-bottom: 0;
+  }
+  .chips.line > :global(*) {
+    flex: none;
+  }
+  .add-area {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px dashed var(--outline-variant);
+    color: var(--on-surface-variant);
+  }
+  .day-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--outline-variant);
+    margin: 0 2px;
+  }
+  .chip.day {
+    min-width: 44px;
+    justify-content: center;
+  }
+  :global(.chip.auto-pick) {
+    gap: 4px;
+    padding: 0 6px 0 12px;
+    margin-bottom: 4px;
+  }
+  .tick {
+    display: inline-flex;
+    width: 18px;
+    color: var(--primary);
   }
 </style>

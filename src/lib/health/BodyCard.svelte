@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiIcon from "../ui/UiIcon.svelte";
   import { fromWeight, showHeight, showWeight, toWeight, weightUnit, imperial, fromLength, toLength, lengthUnit } from "$lib/units";
   import { rightClick } from "../ui/rightClick.svelte";
   // Body & Goals: profile, phase progress, energy and daily targets (with calorie cycling), weight log.
@@ -163,10 +164,10 @@
       {/if}
     </div>
     <div class="badges">
-      <div><span>🔥</span><b>{target.calories + shift}</b><span class="small muted">kcal</span></div>
-      <div><span>🥩</span><b>{target.protein}g</b><span class="small muted">Protein</span></div>
-      <div><span>🍞</span><b>{Math.max(0, target.carbs + Math.trunc(shift / 4))}g</b><span class="small muted">Carbs</span></div>
-      <div><span>🥑</span><b>{target.fats}g</b><span class="small muted">Fats</span></div>
+      <div><UiIcon name="fire" size={22} /><b>{target.calories + shift}</b><span class="small muted">kcal</span></div>
+      <div><UiIcon name="food-steak" size={22} /><b>{target.protein}g</b><span class="small muted">Protein</span></div>
+      <div><UiIcon name="bread-slice-outline" size={22} /><b>{Math.max(0, target.carbs + Math.trunc(shift / 4))}g</b><span class="small muted">Carbs</span></div>
+      <div><UiIcon name="oil" size={22} /><b>{target.fats}g</b><span class="small muted">Fats</span></div>
     </div>
     <button class="btn text pad0 small" onclick={openTargets}>{targetsByHand() ? "Targets set by hand · change" : "Type my own targets"}</button>
     <button class="energy small muted" onclick={() => (infoOpen = true)}>

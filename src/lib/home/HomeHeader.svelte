@@ -1,5 +1,6 @@
 <script lang="ts">
   // Greeting, the (logical) date and this week's habit rings.
+  import UiIcon from "../ui/UiIcon.svelte";
   import { clock, homeDateLabel, isJalali, parseDateId, persianWeekdayLetters, weekOf } from "../dates.svelte";
   import { fromGregorian, persianDigits } from "../jalali";
   import { prefs } from "../prefs.svelte";
@@ -39,7 +40,7 @@
         {#if updates.showOnHome}
           <span class="new-version" role="status">
             <a href="/settings#updates" title="Loom {updates.available?.version} is out: see what's new and update in Settings">New version available</a>
-            <button type="button" aria-label="Not now" title="Hide until the next version" onclick={() => updates.dismiss()}>✕</button>
+            <button type="button" aria-label="Not now" title="Hide until the next version" onclick={() => updates.dismiss()}><UiIcon name="close" size={16} /></button>
           </span>
         {/if}
       </div>

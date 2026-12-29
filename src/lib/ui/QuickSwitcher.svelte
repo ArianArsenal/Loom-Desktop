@@ -1,6 +1,7 @@
 <script lang="ts">
   // Ctrl+K: jump anywhere. Pages, and what the search finds in spaces, diary entries, tasks, habits and
   // foods (private ones left out). Arrow keys move, Enter opens.
+  import UiIcon from "./UiIcon.svelte";
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import Dialog from "./Dialog.svelte";
@@ -8,7 +9,7 @@
   let { open = $bindable(false) }: { open?: boolean } = $props();
   type Hit = { kind: string; id: string | number; title: string; detail: string; date?: string; href?: string };
   const PAGES: Hit[] = [
-    ["Home", "/"], ["Health", "/health"], ["Calendar", "/calendar"], ["Habits", "/habits"], ["Diary", "/diary"], ["Spaces", "/spaces"], ["Settings", "/settings"],
+    ["Home", "/"], ["Health", "/health"], ["Calendar", "/calendar"], ["Habits", "/habits"], ["Journal", "/diary"], ["Spaces", "/spaces"], ["Settings", "/settings"],
   ].map(([t, h]) => ({ kind: "page", id: h, title: t, detail: "Page", href: h }));
   let q = $state("");
   let hits = $state<Hit[]>([]);
@@ -46,15 +47,15 @@
     else if (e.key === "ArrowUp") (e.preventDefault(), (at = Math.max(0, at - 1)));
     else if (e.key === "Enter") (e.preventDefault(), go(hits[at]));
   }
-  const ICON: Record<string, string> = { page: "📄", space: "🗂️", diary: "📔", task: "✅", habit: "🔁", food: "🍽️" };
+  const ICON: Record<string, string> = { page: "file-document-outline", space: "folder-outline", diary: "book-open-variant", task: "check-circle-outline", habit: "repeat", food: "silverware-fork-knife" };
 </script>
 
 <Dialog bind:open title="Go to…" confirmText={null} dismissText="Close" width={560}>
-  <input bind:this={input} class="field" type="search" placeholder="Search pages, spaces, diary, tasks, habits, foods…" aria-label="Search everything" bind:value={q} onkeydown={onkey} dir="auto" />
+  <input bind:this={input} class="field" type="search" placeholder="Search pages, spaces, journal, tasks, habits, foods…" aria-label="Search everything" bind:value={q} onkeydown={onkey} dir="auto" />
   <div class="hits" role="listbox" aria-label="Results">
     {#each hits as h, i (h.kind + h.id)}
       <button type="button" role="option" aria-selected={i === at} class={{ on: i === at }} onmouseenter={() => (at = i)} onclick={() => go(h)}>
-        <span aria-hidden="true">{ICON[h.kind] ?? "•"}</span>
+        {#if ICON[h.kind]}<UiIcon name={ICON[h.kind]} size={18} />{:else}<span aria-hidden="true">•</span>{/if}
         <span class="t" dir="auto">{h.title || "Untitled"}</span>
         <span class="small muted">{h.detail}</span>
       </button>

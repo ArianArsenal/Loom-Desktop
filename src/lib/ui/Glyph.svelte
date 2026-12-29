@@ -3,8 +3,10 @@
 </script>
 
 <script lang="ts">
-  // A habit's (or anything's) icon: an emoji, a doodle in its colour, or an icon from the pack in its colour.
+  // A habit's (or anything's) icon: an emoji, a doodle in its colour, an icon from the pack in its colour, or
+  // one of Loom's own icons ("ui:name", in the colour of what it means).
   import SpaceIcon from "../spaces/SpaceIcon.svelte";
+  import UiIcon from "./UiIcon.svelte";
   import { glyphKind, loadMdi } from "./glyphs";
 
   let { value, size = 20 }: { value: string; size?: number } = $props();
@@ -19,7 +21,9 @@
   });
 </script>
 
-{#if kind === "icon"}
+{#if value.startsWith("ui:")}
+  <UiIcon name={value.slice(3)} {size} />
+{:else if kind === "icon"}
   <svg class="glyph" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" style:color><path d={path ?? ""} fill="currentColor" /></svg>
 {:else if kind === "doodle"}
   <SpaceIcon icon={value} {size} />

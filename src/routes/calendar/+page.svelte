@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiIcon from "$lib/ui/UiIcon.svelte";
   import { rightClick } from "$lib/ui/rightClick.svelte";
   // Calendar: the month (or week) on the left with each day shaded by how much was logged, and the
   // picked day on the right. With no day open, the month's overview shows instead.
@@ -182,10 +183,10 @@
             {#if weekView}
               {@const w = weekItems(id)}
               <span class="week-items">
-                {#each w.due.slice(0, 4) as t (t.id)}<span class={["wi", { done: t.isCompleted }]} dir="auto">{t.isCompleted ? "✓" : "•"} {t.title}</span>{/each}
+                {#each w.due.slice(0, 4) as t (t.id)}<span class={["wi", { done: t.isCompleted }]} dir="auto">{#if t.isCompleted}<UiIcon name="check" size={12} />{:else}•{/if} {t.title}</span>{/each}
                 {#if w.due.length > 4}<span class="wi muted">+{w.due.length - 4} more</span>{/if}
-                {#if w.workouts}<span class="wi">🏋 {w.workouts}</span>{/if}
-                {#if w.kcal}<span class="wi">🍽 {w.kcal.toLocaleString("en")} kcal</span>{/if}
+                {#if w.workouts}<span class="wi"><UiIcon name="dumbbell" size={12} /> {w.workouts}</span>{/if}
+                {#if w.kcal}<span class="wi"><UiIcon name="silverware-fork-knife" size={12} /> {w.kcal.toLocaleString("en")} kcal</span>{/if}
               </span>
             {/if}
             {#if cakes.has(id)}<span class="cakeMark" aria-hidden="true"><Icon name="cake" size={14} /></span>{/if}
@@ -205,10 +206,10 @@
     </div>
     <footer>
       <div class="boxes" aria-label="Month overview">
-        <div class="box"><span aria-hidden="true">🌙</span><span><b>{stats.averageSleep > 0 ? `${stats.averageSleep.toFixed(1)}h` : "—"}</b><span class="small muted block">Avg Sleep</span></span></div>
-        <div class="box"><span aria-hidden="true">🏃</span><span><b>{stats.workoutDays} Days</b><span class="small muted block">Workouts</span></span></div>
-        <div class="box"><span aria-hidden="true">🍽️</span><span><b>{stats.averageCalories > 0 ? `${stats.averageCalories} kcal` : "—"}</b><span class="small muted block">Avg Cals</span></span></div>
-        <div class="box"><span aria-hidden="true">✅</span><span><b>{stats.tasksCompleted}/{stats.totalTasks}</b><span class="small muted block">Tasks Done</span></span></div>
+        <div class="box"><UiIcon name="sleep" size={22} /><span><b>{stats.averageSleep > 0 ? `${stats.averageSleep.toFixed(1)}h` : "—"}</b><span class="small muted block">Avg Sleep</span></span></div>
+        <div class="box"><UiIcon name="run" size={22} /><span><b>{stats.workoutDays} Days</b><span class="small muted block">Workouts</span></span></div>
+        <div class="box"><UiIcon name="silverware-fork-knife" size={22} /><span><b>{stats.averageCalories > 0 ? `${stats.averageCalories} kcal` : "—"}</b><span class="small muted block">Avg Cals</span></span></div>
+        <div class="box"><UiIcon name="check-circle-outline" size={22} /><span><b>{stats.tasksCompleted}/{stats.totalTasks}</b><span class="small muted block">Tasks Done</span></span></div>
       </div>
       <div class="upcoming" aria-label="Upcoming birthdays">
         {#each upcoming as u (u.birthday.id)}
@@ -216,12 +217,12 @@
             { label: "Show the day", run: () => pick(u.date, true) },
             { label: "Edit birthdays…", run: () => (birthdaysOpen = true) },
           ], `${u.birthday.name} options`)}>
-            <span aria-hidden="true">{u.daysLeft === 0 ? "🎉" : "🎂"}</span>
+            <UiIcon name={u.daysLeft === 0 ? "party-popper" : "cake-variant-outline"} />
             <span dir="auto">{u.birthday.name}</span>
             <span class={["small", u.daysLeft <= 7 ? "soon" : "muted"]}>{daysLeftLabel(u.daysLeft)}</span>
           </button>
         {:else}
-          <button class="bday muted" onclick={() => (birthdaysOpen = true)}><span aria-hidden="true">🎂</span>Add birthdays to see them here</button>
+          <button class="bday muted" onclick={() => (birthdaysOpen = true)}><UiIcon name="cake-variant-outline" />Add birthdays to see them here</button>
         {/each}
       </div>
     </footer>

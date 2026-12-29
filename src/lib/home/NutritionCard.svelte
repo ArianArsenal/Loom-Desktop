@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { mealGlyph } from "../ui/emojiIcons";
+  import Glyph from "../ui/Glyph.svelte";
   import { profileSet, targetsFor } from "../data/body";
   import { number } from "../numbers";
   import { rightClick } from "../ui/rightClick.svelte";
@@ -86,7 +88,7 @@
   {:else}
     {#each showAll ? meals : meals.slice(0, 5) as m (m.id)}
       <button class="meal" onclick={() => openDetails(m)} {@attach rightClick(() => mealItems(m), `${m.foodName} options`)}>
-        <span class="emoji" aria-hidden="true">{m.emoji}</span>
+        <span class="emoji" aria-hidden="true"><Glyph value={mealGlyph(m.emoji)} size={20} /></span>
         <span class="spacer text">
           <span dir="auto" class="name">{m.foodName}{m.servings !== 1 ? ` ×${fmtNum(m.servings)}` : ""}</span>
           <span class="small muted">{m.calories.toLocaleString("en")} kcal • P:{m.protein} C:{m.carbs} F:{m.fats}</span>

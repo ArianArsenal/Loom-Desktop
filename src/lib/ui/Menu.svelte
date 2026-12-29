@@ -6,8 +6,8 @@
   import Icon from "./Icon.svelte";
   import { holdMenu } from "./hold";
 
-  /** `text`: show a text button instead of the ⋮ icon */
-  let { label, items, text }: { label: string; items: Snippet<[() => void]>; text?: string } = $props();
+  /** `text`: show a text button instead of the ⋮ icon; `face` + `btnClass`: a button of your own look */
+  let { label, items, text, face, btnClass }: { label: string; items: Snippet<[() => void]>; text?: string; face?: Snippet; btnClass?: string } = $props();
 
   let open = $state(false);
   let btn: HTMLButtonElement | undefined = $state();
@@ -58,13 +58,13 @@
 <button
   bind:this={btn}
   type="button"
-  class={text ? "btn text" : "icon-btn"}
+  class={btnClass ?? (text ? "btn text" : "icon-btn")}
   aria-label={label}
-  title={text ? undefined : label}
+  title={text || face ? undefined : label}
   aria-haspopup="menu"
   aria-expanded={open}
   onclick={toggle}>
-  {#if text}{text}{:else}<Icon name="more" />{/if}
+  {#if face}{@render face()}{:else if text}{text}{:else}<Icon name="more" />{/if}
 </button>
 {#if open}
   <div bind:this={pop} class="menu" role="menu" style:top="{pos.top}px" style:left="{pos.left}px">

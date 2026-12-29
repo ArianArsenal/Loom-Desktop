@@ -10,6 +10,12 @@ const menu = async (name: string, item: string) => {
   await $(`.//div[@role="menu"]//button[normalize-space()="${item}"]`).click();
 };
 const links = async () => JSON.parse((await call<any[]>("prefs_all", { store: "prefs" })).find((p) => p.key === "habit_links")?.value ?? "{}");
+const openMenu = () => $("div.menu");
+/** Picks an option of the editor's "Complete automatically" dropdown */
+const auto = async (d: any, label: string) => {
+  await d.$('button[aria-label="Complete automatically"]').click();
+  await btn(openMenu(), label).click();
+};
 const order = async () => (await $$("div.grid section.card b")).map((b) => b.getText());
 
 describe("Habits page", () => {
@@ -43,15 +49,18 @@ describe("Habits page", () => {
     // The icon: emojis found by name
     await d.$("#h-emoji").click();
     const e = await topDialog();
+    // New habits start with a star icon, so the picker opens on Icons
+    await btn(e, "Emojis").click();
     await e.$('input[aria-label="Search icons"]').setValue("droplet");
     await e.$('button[aria-label="Emoji 💧"]').click();
     await expect(d.$("#h-emoji")).toHaveText("💧");
     await btn(d, "Body").click();
     await btn(d, "Morning").click();
-    await btn(d, "Water goal reached").click();
-    await expect(d).toHaveText(expect.stringContaining("Ticks itself when you reach your water goal"));
+    await auto(d, "When I reach my water goal");
+    await expect(d.$('button[aria-label="Complete automatically"]')).toHaveText("When I reach my water goal");
+    await expect(d).toHaveText(expect.stringContaining("Completes automatically when you reach your water goal"));
     await btn(d, "Save").click();
-    await expect(habitCard("Drink water")).toHaveText(expect.stringContaining("🔗 Ticks itself when you reach your water goal"));
+    await expect(habitCard("Drink water")).toHaveText(expect.stringContaining("Completes automatically when you reach your water goal"));
     const h = (await rows("habits")).find((x) => x.name === "Drink water");
     expect([h.emoji, h.area, h.timeOfDay, h.daysOfWeek, h.orderIndex]).toEqual(["💧", "Body", "Morning", "", 4]);
     expect((await links())[String(h.id)]).toBe("water");
@@ -66,10 +75,14 @@ describe("Habits page", () => {
     await habitCard("Drink water").$('button[aria-label="Edit Drink water"]').click();
     const d = await topDialog();
     const days = await d.$$(".chips")[2].$$("button");
-    expect(await days[0].getText()).toBe("Sat");
+    // "Every day" first, then the days from the week start
+    expect(await days[0].getText()).toBe("Every day");
+    await expect(days[0]).toHaveAttribute("aria-pressed", "true");
+    expect(await days[1].getText()).toBe("Sat");
     await btn(d, "Mon").click();
     await btn(d, "Sat").click();
-    await btn(d, "Never (tick by hand)").click();
+    await expect(btn(d, "Every day")).toHaveAttribute("aria-pressed", "false");
+    await auto(d, "Off: I tick it myself");
     await d.$("#h-name").setValue("Water");
     await btn(d, "Save").click();
     await expect(habitCard("Water")).toHaveText(expect.stringContaining("Sat Mon"));
@@ -117,15 +130,17 @@ describe("Habits page", () => {
     await btn(p, "Icons").click();
     await p.$('input[aria-label="Search icons"]').setValue("run fast");
     await p.$('div[aria-label="Icons"] button[aria-label="run fast"]').click();
-    await expect(d.$("#h-emoji svg path")).toBeExisting();
-    // A colour recolours the chosen icon straight away
-    await d.$("#h-emoji").click();
-    p = await topDialog();
-    await expect(btn(p, "Icons")).toHaveAttribute("aria-selected", "true");
-    // The icon in use is shown, and a colour only recolours it
+    // The picker stays open with the icon picked, so a colour can follow straight away
+    await expect(p).toBeDisplayed();
     await expect(p.$('div[aria-label="Current icon"] svg path')).toBeExisting();
     await p.$('button[aria-label="Colour #1E88E5"]').click();
     await expect(p.$('div[aria-label="Current icon"] svg')).toHaveAttribute("style", expect.stringMatching(/1E88E5|30, 136, 229/i));
+    await btn(p, "Done").click();
+    await expect(d.$("#h-emoji svg path")).toBeExisting();
+    // Opened again, it's on the Icons tab
+    await d.$("#h-emoji").click();
+    p = await topDialog();
+    await expect(btn(p, "Icons")).toHaveAttribute("aria-selected", "true");
     await btn(p, "Done").click();
     await btn(d, "Save").click();
     await browser.waitUntil(async () => (await rows("habits")).find((x) => x.name === "Run")?.emoji === "mdi:run-fast|#1E88E5");
@@ -138,9 +153,44 @@ describe("Habits page", () => {
     await btn(p, "Doodles").click();
     await p.$('input[aria-label="Search icons"]').setValue("sun");
     await p.$$('div[aria-label="Doodles"] button')[0].click();
+    await btn(p, "Done").click();
     await btn(d2, "Save").click();
     await browser.waitUntil(async () => /^sun\w*\|#1E88E5$/.test((await rows("habits")).find((x) => x.name === "Run")?.emoji ?? ""));
     await menu("Run", "Delete");
+    await btn(await topDialog(), "Delete").click();
+  });
+  it("areas: add, pick, rename and delete them (with Undo)", async () => {
+    await btn($("main"), "New habit").click();
+    const d = await topDialog();
+    await d.$("#h-name").setValue("Flashcards");
+    await d.$('button[aria-label="New area"]').click();
+    let a = await topDialog();
+    await a.$("#area-name").setValue("body");
+    await expect(a).toHaveText(expect.stringContaining("You already have this area"));
+    await a.$("#area-name").setValue("Study");
+    await btn(a, "Add").click();
+    await expect(btn(d, "Study")).toHaveAttribute("aria-pressed", "true");
+    await btn(d, "Save").click();
+    await browser.waitUntil(async () => (await rows("habits")).find((x) => x.name === "Flashcards")?.area === "Study");
+    // Rename: the habit moves with it
+    await menu("Flashcards", "Edit");
+    const e = await topDialog();
+    await btn(e, "Study").click({ button: "right" });
+    await btn($('div[role="menu"][aria-label="Area Study"]'), "Rename").click();
+    a = await topDialog();
+    await a.$("#area-name").setValue("Learning");
+    await btn(a, "Save").click();
+    await browser.waitUntil(async () => (await rows("habits")).find((x) => x.name === "Flashcards")?.area === "Learning");
+    await expect(btn(e, "Learning")).toHaveAttribute("aria-pressed", "true");
+    // Delete: the habit keeps everything but the area; Undo brings it back
+    await btn(e, "Learning").click({ button: "right" });
+    await btn($('div[role="menu"][aria-label="Area Learning"]'), "Delete").click();
+    await browser.waitUntil(async () => (await rows("habits")).find((x) => x.name === "Flashcards")?.area === "");
+    await expect(btn(e, "Learning")).not.toBeExisting();
+    await $("div.snack button").click();
+    await browser.waitUntil(async () => (await rows("habits")).find((x) => x.name === "Flashcards")?.area === "Learning");
+    await closeDialogs();
+    await menu("Flashcards", "Delete");
     await btn(await topDialog(), "Delete").click();
   });
   it("right-click on a habit card opens its menu", async () => {

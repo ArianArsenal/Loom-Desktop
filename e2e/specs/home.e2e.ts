@@ -258,8 +258,8 @@ describe("Home", () => {
 
     it("are marked as automatic", async () => {
       const row = checkRow(card("Today"), "3L Water Daily");
-      await expect(row.$(".sub")).toHaveText("🔗 auto");
-      await expect(row).toHaveAttribute("title", "Ticks itself when you reach your water goal");
+      await expect(row.$(".sub")).toHaveText("auto");
+      await expect(row).toHaveAttribute("title", "Completes automatically when you reach your water goal");
     });
 
     it("water: ticks at the goal, unticks below it", async () => {

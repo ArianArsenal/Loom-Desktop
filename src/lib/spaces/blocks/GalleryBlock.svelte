@@ -1,7 +1,9 @@
 <script lang="ts">
   // A gallery: a title and a grid of photos or solid colours, each with a date badge, title, comment and
-  // position number (shown per the gallery's settings). Add photos from files or by pasting; click one to
+  // position number (shown per the gallery's settings). Add photos from files, by pasting, or from a web
+  // link (downloaded, so it works offline); click one to
   // see it large; the lock makes it read-only.
+  import UiIcon from "../../ui/UiIcon.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { backupApi } from "../../api";
   import { uuid } from "../../data/live.svelte";
@@ -42,6 +44,24 @@
     e.stopPropagation();
     add(await Promise.all(files.map(async (f) => backupApi.mediaAddBytes(await f.arrayBuffer(), f.type.split("/")[1].replace("jpeg", "jpg")))));
   }
+  // ---- From a web link: the picture is downloaded into Loom's media folder
+  let linkOpen = $state(false);
+  let link = $state("");
+  let fetching = $state(false);
+  let linkError = $state("");
+  async function addFromLink() {
+    fetching = true;
+    linkError = "";
+    try {
+      add([await backupApi.mediaAddUrl(link.trim())]);
+      linkOpen = false;
+      link = "";
+    } catch (e) {
+      linkError = String(e);
+    } finally {
+      fetching = false;
+    }
+  }
   function remove(item: GalleryItem) {
     const i = block.galleryItems.findIndex((x) => x.id === item.id);
     items((l) => l.filter((x) => x.id !== item.id));
@@ -74,6 +94,7 @@
         {#if menuOpen}
           <div class="menu-pop" role="menu">
             <button type="button" role="menuitem" onclick={addPhotos}>Add Photos</button>
+            <button type="button" role="menuitem" onclick={() => ((menuOpen = false), (linkError = ""), (linkOpen = true))}>Add from a Link</button>
             <button type="button" role="menuitem" onclick={() => ((menuOpen = false), (colorOpen = true))}>Add Solid Color</button>
           </div>
         {/if}
@@ -91,7 +112,7 @@
             {#if isColor(item.url)}<span class="solid" style:background={item.url}></span>{:else}<MediaImage url={item.url} alt={item.title} />{/if}
           </button>
           {#if s.showDate}<span class="badge date">{dateOf(item.timestamp)}</span>{/if}
-          {#if !locked}<button type="button" class="badge del" aria-label="Remove {item.title || `photo ${i + 1}`}" onclick={() => remove(item)}>✕</button>{/if}
+          {#if !locked}<button type="button" class="badge del" aria-label="Remove {item.title || `photo ${i + 1}`}" onclick={() => remove(item)}><UiIcon name="close" size={16} /></button>{/if}
           {#if s.showTitle || s.showComment || s.showNumbers}
             <div class="caption">
               <div class="texts">
@@ -108,6 +129,12 @@
     <p class="small muted empty">{locked ? "No photos yet." : "No photos yet. Add some, or paste one here."}</p>
   {/if}
 </div>
+
+<Dialog bind:open={linkOpen} title="Add from a Link" confirmText={fetching ? "Downloading…" : "Add"} confirmEnabled={!!link.trim() && !fetching} onconfirm={addFromLink}>
+  <label class="field-label" for="gallery-link-{block.id}">Picture address</label>
+  <input id="gallery-link-{block.id}" class="field" type="url" bind:value={link} placeholder="https://…/photo.jpg" spellcheck="false" />
+  {#if linkError}<p class="error-text">{linkError}</p>{:else}<p class="small muted">Right-click a picture on a website and copy its image address. Loom saves a copy, so it shows even offline.</p>{/if}
+</Dialog>
 
 <Dialog bind:open={colorOpen} title="Add Solid Color" confirmText="Add" onconfirm={() => { add([color.toUpperCase()]); colorOpen = false; }}>
   <input type="color" class="color" aria-label="Colour" bind:value={color} />

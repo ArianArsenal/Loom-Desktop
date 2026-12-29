@@ -21,7 +21,7 @@ pub const AREAS: &[(&str, &str, &[&str])] = &[
     ("routines", "Workout routines", &["workoutPresets"]),
     ("days", "Daily logs: meals, water, sleep, weight", &["dailyRecords", "foodItems"]),
     ("skincare", "Skincare", &["skincareRoutines", "skincareProducts"]),
-    ("diary", "Diary", &["diaryNotes", "noteTags"]),
+    ("diary", "Journal", &["diaryNotes", "noteTags"]),
     ("spaces", "Spaces", &["notionSpaces", "templatePrefs"]),
     ("birthdays", "Birthdays", &["birthdays"]),
     ("fasting", "Fasting", &["fastingSessions"]),

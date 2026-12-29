@@ -223,7 +223,7 @@
     color: var(--on-primary);
   }
   .seg button.on.warn {
-    background: var(--error);
+    background: var(--danger, #E53935);
     color: var(--on-error, #fff);
   }
   .effects {

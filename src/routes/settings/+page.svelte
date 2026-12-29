@@ -26,12 +26,28 @@
   import PrivacyCard from "$lib/security/PrivacyCard.svelte";
   import SyncCard from "$lib/sync/SyncCard.svelte";
   import { snackbar } from "$lib/ui/snackbar.svelte";
+  import { rightClick } from "$lib/ui/rightClick.svelte";
+  import Icon from "$lib/ui/Icon.svelte";
+  import ProfileAvatar from "$lib/settings/ProfileAvatar.svelte";
+  import ProfilePhotoDialog from "$lib/settings/ProfilePhotoDialog.svelte";
 
   // ---- Profile (the name greets you on Home; the numbers are Body & Goals' and set the targets)
   const name = $derived(prefs.str("user_name"));
   const hasBio = $derived(prefs.values["bio_age"] !== undefined && prefs.values["bio_height"] !== undefined && prefs.values["bio_weight"] !== undefined);
   const fmtKg = (w: number) => (Number.isInteger(w) ? String(w) : w.toFixed(1));
   let profileOpen = $state(false);
+  // The picture: picked from the computer, moved and zoomed in a circle (ProfilePhotoDialog)
+  let photoDialog: ProfilePhotoDialog | undefined = $state();
+  const hasPhoto = $derived(!!prefs.str("profile_photo"));
+  async function removePhoto() {
+    const was = prefs.str("profile_photo");
+    await prefs.set("profile_photo", "string", null);
+    snackbar.undo("Profile picture removed", () => prefs.set("profile_photo", "string", was));
+  }
+  const photoItems = () => [
+    { label: hasPhoto ? "Change picture…" : "Add a picture…", run: () => photoDialog?.pick() },
+    hasPhoto && { label: "Remove picture", danger: true, run: removePhoto },
+  ];
   let p = $state({ name: "", age: "", height: "", weight: "" });
   // Typed in the chosen units, kept in cm and kg
   const kgOf = (t: string) => ((v) => (v === null ? null : fromWeight(v)))(num(t));
@@ -244,8 +260,13 @@
   <h1>Settings</h1>
 
   <Card title="Profile">
+    <div class="profile-row">
+      <button class="avatar-btn" aria-label={hasPhoto ? "Change profile picture" : "Add a profile picture"} title={hasPhoto ? "Change picture (right-click for more)" : "Add a picture"}
+        onclick={() => photoDialog?.pick()} {@attach rightClick(photoItems, "Profile picture")}>
+        <ProfileAvatar size={48} />
+        <span class="cam" aria-hidden="true"><Icon name="camera" size={14} /></span>
+      </button>
     <button class="profile" onclick={openProfile} aria-label="Edit profile">
-      <span class="avatar" aria-hidden="true">{([...name.trim()][0] ?? "?").toUpperCase()}</span>
       <span class="spacer">
         <b>{name.trim() || "Add your name"}</b>
         <span class="small muted block">
@@ -254,6 +275,8 @@
       </span>
       <span class="chev" aria-hidden="true">›</span>
     </button>
+    </div>
+    <ProfilePhotoDialog bind:this={photoDialog} />
   </Card>
 
   <Card title="Appearance">
@@ -272,7 +295,7 @@
       <input type="checkbox" checked={prefs.bool("amoled_black")} disabled={!isDarkTheme() || laptop.bool("festive")} onchange={(e) => prefs.set("amoled_black", "bool", e.currentTarget.checked)} />
     </label>
     <label class="switch-row">
-      <span>Festive (Christmas)<span class="muted small sub">Red, green and gold, twinkling lights, and a cozy corner on Home</span></span>
+      <span>Festive (Christmas)<span class="muted small sub">Lights, snow and a cozy corner on Home</span></span>
       <input type="checkbox" aria-label="Festive theme" checked={laptop.bool("festive")} onchange={(e) => laptop.set("festive", "bool", e.currentTarget.checked)} />
     </label>
     {#if laptop.bool("festive")}
@@ -283,11 +306,11 @@
     {/if}
     {#if laptop.bool("festive")}
       <label class="switch-row">
-        <span>Festive with my accent<span class="muted small sub">Keep your accent colour instead of the festive red</span></span>
+        <span>Festive with my accent<span class="muted small sub">Keep your colour instead of the red</span></span>
         <input type="checkbox" aria-label="Festive with my accent" checked={laptop.bool("festive_keep_accent")} onchange={(e) => laptop.set("festive_keep_accent", "bool", e.currentTarget.checked)} />
       </label>
     {/if}
-    <p class="muted small">Accent colour{#if accentsOff} · the festive look uses its own red and green until it's off{/if}</p>
+    <p class="label">Accent colour{#if accentsOff}<span class="muted small"> · off while the festive look is on</span>{/if}</p>
     <div class={["swatches", { off: accentsOff }]} role="radiogroup" aria-label="Accent colour">
       {#each ACCENTS as [argb, label]}
         {@const on = prefs.int("accent_color", 0) === argb || (argb === 0 && accentHex(prefs.int("accent_color", 0)) === "#6B8E76")}
@@ -302,19 +325,19 @@
           onclick={() => prefs.set("accent_color", "int", argb)}></button>
       {/each}
       <!-- Any colour (kept readable automatically) -->
-      <label class={["swatch", "custom", { selected: custom }]} title="Any colour" style:background={custom ? accentHex(prefs.int("accent_color", 0)) : undefined}>
+      <label class={["swatch", "custom", { selected: custom }]} title="Any colour">
         <input type="color" aria-label="Any accent colour" disabled={accentsOff} value={accentHex(prefs.int("accent_color", 0)).toLowerCase()} onchange={(e) => prefs.set("accent_color", "int", argbOf(e.currentTarget.value))} />
-        {#if !custom}<span aria-hidden="true">＋</span>{/if}
+        {#if custom}<span class="picked" aria-hidden="true" style:background={accentHex(prefs.int("accent_color", 0))}></span>{/if}
       </label>
     </div>
-    <p class="muted small">Text size</p>
+    <p class="label">Text size</p>
     <div class="segmented" role="radiogroup" aria-label="Text size">
       {#each [[90, "Smaller"], [100, "Normal"], [115, "Larger"], [130, "Largest"]] as [pct, label]}
         <button role="radio" aria-checked={laptop.int("text_size_percent", 100) === pct} class={{ selected: laptop.int("text_size_percent", 100) === pct }}
           onclick={() => laptop.set("text_size_percent", "int", pct as number)}>{label}</button>
       {/each}
     </div>
-    <p class="muted small">Ctrl + and Ctrl − zoom everything in or out (Ctrl 0 goes back); Ctrl 1–6 open Home, Health, Calendar, Diary, Spaces and Settings.</p>
+    <p class="muted small hint">Ctrl + and Ctrl − zoom, Ctrl 0 resets. Ctrl 1–6 switch pages.</p>
   </Card>
 
   <Card title="Units">
@@ -323,12 +346,12 @@
         <button type="button" role="radio" aria-checked={laptop.str("units", "metric") === v} class={["chip", { selected: laptop.str("units", "metric") === v }]} onclick={() => laptop.set("units", "string", v)}>{label}</button>
       {/each}
     </div>
-    <p class="muted small">Only changes what's shown and typed on this computer; everything is kept in kg and cm, as on the phone.</p>
+    <p class="muted small hint">Only changes what you see here; data is always kept in kg and cm.</p>
   </Card>
 
   <Card title="Date & time">
     <label class="switch-row">
-      <span>Jalali calendar<span class="muted small sub">Show dates in the Solar Hijri calendar</span></span>
+      <span>Jalali calendar<span class="muted small sub">Solar Hijri dates</span></span>
       <input type="checkbox" aria-label="Jalali calendar" checked={isJalali()} onchange={(e) => prefs.set("calendar_system", "string", e.currentTarget.checked ? "Jalali" : "Gregorian")} />
     </label>
     <p class="label">Week starts on</p>
@@ -340,7 +363,7 @@
     <label class="switch-row top">
       <span>
         New day starts at {rolloverLabel(prefs.int("day_rollover_hour", 2))}
-        <span class="muted small sub">Things you log before this time count for the day before, handy if you stay up late</span>
+        <span class="muted small sub">Logs before this count for the day before</span>
       </span>
       <select class="field hour" aria-label="New day starts at" value={String(prefs.int("day_rollover_hour", 2))} onchange={(e) => prefs.set("day_rollover_hour", "int", Number(e.currentTarget.value))}>
         {#each [0, 1, 2, 3, 4, 5, 6] as h}<option value={String(h)}>{rolloverLabel(h)}</option>{/each}
@@ -363,16 +386,16 @@
     <label class="switch-row">
       <span>
         Start with Windows
-        <span class="muted small sub">{installed ? "Opens Loom minimised on the taskbar when you sign in" : "Available in the installed app"}</span>
+        <span class="muted small sub">{installed ? "Opens minimised when you sign in" : "Available in the installed app"}</span>
       </span>
       <input type="checkbox" id="autostart" disabled={startWithWindows === null || !installed || isTestApp} checked={!!startWithWindows} onchange={(e) => toggleAutostart(e.currentTarget.checked)} />
     </label>
     <label class="switch-row">
-      <span>Keep running in the tray<span class="muted small sub">Closing the window hides Loom next to the clock, so reminders still come; Quit from its tray menu</span></span>
+      <span>Keep running in the tray<span class="muted small sub">Closing the window keeps Loom by the clock, so reminders still come</span></span>
       <input type="checkbox" aria-label="Keep running in the tray" checked={laptop.bool("close_to_tray", true)} onchange={(e) => laptop.set("close_to_tray", "bool", e.currentTarget.checked)} />
     </label>
     <label class="switch-row">
-      <span>Start in the tray<span class="muted small sub">When Loom starts with Windows, wait in the tray instead of the taskbar</span></span>
+      <span>Start in the tray<span class="muted small sub">When it starts with Windows</span></span>
       <input type="checkbox" aria-label="Start in the tray" checked={laptop.bool("start_in_tray")} onchange={(e) => laptop.set("start_in_tray", "bool", e.currentTarget.checked)} />
     </label>
     <div class="switch-row">
@@ -380,10 +403,10 @@
         The loom command
         <span class="muted small sub">
           {#if !cli}Checking…
-          {:else if cli.testApp}The test app leaves PATH alone: <code>loom</code> in a terminal is your real Loom's
+          {:else if cli.testApp}Not in this test copy
           {:else if !installed}Available in the installed app
-          {:else if cli.exists && cli.inPath}Ready: type <code>loom</code> in a new terminal, or <code>loom help</code>
-          {:else}Not found in new terminals: repair adds Loom's folder to your PATH{/if}
+          {:else if cli.exists && cli.inPath}Ready: type <code>loom help</code> in a terminal
+          {:else}Not found in terminals yet{/if}
         </span>
       </span>
       {#if cli && !cli.testApp && installed}
@@ -398,10 +421,7 @@
   <PrivacyCard />
 
   <Card title="Backup & restore">
-    <p class="muted">
-      The same backup ZIP as the phone. Export here and import on the phone, or the other way round. Import adds to what's here, or replaces it: you
-      choose for each part (a safety copy is saved first).
-    </p>
+    <p class="muted small hint top">The same ZIP as the phone. Importing lets you add or replace each part, and saves a safety copy first.</p>
     <div class="row actions">
       <button class="btn" disabled={busy} onclick={exportBackup}>Export data</button>
       <button class="btn tonal" disabled={busy} onclick={chooseImport}>Import data</button>
@@ -412,7 +432,7 @@
       <span>
         Weekly automatic backup
         <span class={["small", "sub", autoError ? "error-text" : "muted"]} aria-live="polite">
-          {#if !autoFolder}A backup ZIP every week in a folder you choose; the last four are kept
+          {#if !autoFolder}Into a folder you choose; keeps the last four
           {:else if autoError}{autoError}
           {:else}{autoLast ? `Last backup ${daysAgo(autoLast)}` : "No backup yet"} · {autoFolder}{/if}
         </span>
@@ -440,12 +460,17 @@
     <h2>Danger zone</h2>
     <button class="danger-row" disabled={busy} onclick={() => { eraseText = ""; eraseOpen = true; }}>
       <b>Erase all data</b>
-      <span class="small muted block">Delete every task, log, entry, space and setting on this computer</span>
+      <span class="small muted block">Deletes everything on this computer</span>
     </button>
   </section>
 </div>
 
 <Dialog bind:open={profileOpen} title="Edit Profile" confirmEnabled={profileOk} onconfirm={saveProfile}>
+  <div class="photo-row">
+    <ProfileAvatar size={56} />
+    <button type="button" class="btn tonal" onclick={() => photoDialog?.pick()}>{hasPhoto ? "Change picture…" : "Add a picture…"}</button>
+    {#if hasPhoto}<button type="button" class="btn text" onclick={removePhoto}>Remove</button>{/if}
+  </div>
   <label class="field-label" for="pf-name">Your name</label>
   <input id="pf-name" class="field" bind:value={p.name} dir="auto" />
   {#if !p.name.trim()}<p class="error-text">Enter your name</p>{/if}
@@ -477,8 +502,8 @@
 
 <Dialog bind:open={eraseOpen} title="Erase everything?" confirmText="Erase everything" destructive confirmEnabled={eraseText.trim() === "ERASE"} onconfirm={eraseAll}>
   <p>
-    Every task, log, journal entry, space, photo and setting on this computer is deleted, including the app password, weekly
-    backups and the paired phone. Only the theme and the sidebar stay. A safety copy is saved first, so it can be imported back.
+    Everything on this computer is deleted: tasks, logs, journal, spaces, photos, settings, the password and the paired phone.
+    A safety copy is saved first, so you can import it back.
   </p>
   <label class="field-label" for="erase-confirm">Type ERASE to confirm</label>
   <input id="erase-confirm" class="field" bind:value={eraseText} autocomplete="off" />
@@ -508,17 +533,45 @@
   .profile:hover {
     background: color-mix(in srgb, var(--on-surface) 5%, transparent);
   }
-  .avatar {
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
+  .profile-row {
     display: flex;
     align-items: center;
-    justify-content: center;
-    font-size: 1.3rem;
-    font-weight: 700;
-    background: var(--primary);
+    gap: 4px;
+  }
+  .avatar-btn {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    margin-left: 8px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+  }
+  .avatar-btn:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+  .cam {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    display: flex;
+    padding: 4px;
+    border-radius: 50%;
+    color: var(--on-surface);
+    background: var(--surface-container-high);
+    box-shadow: 0 0 0 2px var(--surface-container);
+  }
+  .avatar-btn:hover .cam {
     color: var(--on-primary);
+    background: var(--primary);
+  }
+  .photo-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
   }
   .chev {
     font-size: 1.6rem;
@@ -532,7 +585,7 @@
     border: 1px solid var(--outline);
     border-radius: 20px;
     overflow: hidden;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
   }
   .segmented button {
     flex: 1;
@@ -553,6 +606,7 @@
     justify-content: space-between;
     gap: 16px;
     min-height: 44px;
+    padding: 4px 0;
     cursor: pointer;
   }
   .switch-row input[type="checkbox"] {
@@ -567,9 +621,17 @@
   .sub {
     display: block;
   }
+  /* A label over a group of choices (Accent colour, Text size, Week starts on): the same everywhere */
   .label {
-    margin: 12px 0 6px;
+    margin: 16px 0 8px;
+    font-size: 0.9rem;
     font-weight: 600;
+  }
+  .hint {
+    margin: 8px 0 0;
+  }
+  .hint.top {
+    margin: 0 0 12px;
   }
   .chips {
     display: flex;
@@ -609,10 +671,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: conic-gradient(#e57373, #ffd54f, #81c784, #64b5f6, #ba68c8, #e57373);
-    color: #fff;
-    font-weight: 800;
+    background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
     cursor: pointer;
+  }
+  .swatch.custom .picked {
+    width: 55%;
+    height: 55%;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--surface-container);
+    pointer-events: none;
   }
   .swatch.custom input {
     position: absolute;
@@ -624,7 +691,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
-    margin-top: 8px;
+    margin-top: 0;
   }
   .swatch {
     width: 36px;
@@ -666,7 +733,8 @@
     margin: 0 0 8px;
   }
   .danger-row {
-    width: 100%;
+    width: calc(100% + 16px);
+    margin: 0 -8px;
     padding: 10px 8px;
     border: none;
     border-radius: 12px;

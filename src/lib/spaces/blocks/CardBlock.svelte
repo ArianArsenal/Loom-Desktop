@@ -1,6 +1,7 @@
 <script lang="ts">
   // A card: a framed box with a title and its own lines. It can be locked (read-only) and pinned to
   // Home and/or Health ("Home,Health" in pinnedTab), where it shows as one of their cards.
+  import UiIcon from "../../ui/UiIcon.svelte";
   import { newBlock, type Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
   import Icon from "../../ui/Icon.svelte";
@@ -53,7 +54,7 @@
           <div class="pin-menu" role="menu">
             {#each ["Home", "Health"] as t}
               <button type="button" role="menuitemcheckbox" aria-checked={tabs.includes(t)} onclick={() => togglePin(t)}>
-                <span class="check">{tabs.includes(t) ? "✓" : ""}</span>{t}
+                <span class="check">{#if tabs.includes(t)}<UiIcon name="check" size={16} />{/if}</span>{t}
               </button>
             {/each}
           </div>

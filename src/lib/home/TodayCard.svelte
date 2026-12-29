@@ -3,7 +3,8 @@
   import { clock, formatClock, shortDateLabel } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { habitsToday } from "../data/habits";
-  import { birthdayLine, occurrencesBetween } from "../data/birthdays";
+  import { occurrencesBetween, turns } from "../data/birthdays";
+  import UiIcon from "../ui/UiIcon.svelte";
   import { LINK_LABELS, linkOf } from "../data/links";
   import { decodeList, save, remove } from "../data/live.svelte";
   import { productNames, roster, routineSlot, setRoutineDone, stepId, supplementScheduled, toggleSupplement } from "../data/routines";
@@ -32,6 +33,8 @@
     slot: Slot;
     emoji: string;
     title: string;
+    /** A habit that completes itself */
+    auto?: boolean;
     subtitle: string;
     done: boolean;
     toggle?: () => void;
@@ -70,7 +73,8 @@
     for (const h of habitsToday(home.habits, home.checks, today)) {
       out.push({
         key: `habit-${h.habit.id}`, slot: slotFor(h.habit.timeOfDay), emoji: h.habit.emoji, title: h.habit.name,
-        subtitle: [h.streak.current > 0 ? `🔥 ${h.streak.current}` : "", linkOf(h.habit.id) ? "🔗 auto" : ""].filter(Boolean).join(" · "),
+        subtitle: h.streak.current > 0 ? `🔥 ${h.streak.current}` : "",
+        auto: !!linkOf(h.habit.id),
         done: h.done, toggle: () => toggleHabit(h.habit.id, h.done),
         menu: () => habitItems(h.habit, h.done, () => toggleHabit(h.habit.id, h.done)),
         hint: linkOf(h.habit.id) ? LINK_LABELS[linkOf(h.habit.id)!] : undefined,
@@ -79,7 +83,7 @@
     const supps = decodeList(rec.completedSupplementsJson);
     for (const s of roster().filter((s) => supplementScheduled(s, today))) {
       out.push({
-        key: `supp-${s.id}`, slot: slotFor(s.timeOfUse), emoji: "💊", title: s.name, subtitle: s.dosage,
+        key: `supp-${s.id}`, slot: slotFor(s.timeOfUse), emoji: "ui:pill", title: s.name, subtitle: s.dosage,
         done: supps.includes(s.id), toggle: () => toggleSupplement(s.id),
         menu: () => [
           { label: supps.includes(s.id) ? "Mark not taken" : "Mark taken", run: () => toggleSupplement(s.id) },
@@ -96,7 +100,7 @@
       const doneCount = products.filter((p) => steps.has(stepId(r.name, p))).length;
       const done = products.length ? doneCount === products.length : routinesDone.includes(r.name);
       out.push({
-        key: `skin-${r.id}`, slot: routineSlot(r.name), emoji: "🧴", title: r.name,
+        key: `skin-${r.id}`, slot: routineSlot(r.name), emoji: "ui:lotion-outline", title: r.name,
         subtitle: products.length ? `${doneCount}/${products.length} steps` : "", done,
         toggle: () => setRoutineDone(r.name, products, !done),
         menu: () => [
@@ -108,7 +112,7 @@
     }
     for (const t of dueTasks.shown) {
       out.push({
-        key: `task-${t.id}`, slot: "Anytime", emoji: "📌", title: t.title,
+        key: `task-${t.id}`, slot: "Anytime", emoji: "ui:pin-outline", title: t.title,
         subtitle: t.targetDate < today ? `Overdue · ${shortDateLabel(t.targetDate)}` : "Due today", done: t.isCompleted,
         toggle: () => tickTask(t),
         menu: () => [
@@ -122,7 +126,7 @@
     if (prefs.bool("is_fasting") && start > 0) {
       const goal = prefs.int("fasting_goal_hours", 16);
       const end = start + goal * 3_600_000;
-      out.push({ key: "fasting", slot: "Anytime", emoji: "⏳", title: "Fasting", subtitle: `${goal}h goal · ends ${formatClock(end)}`, done: clock.now >= end });
+      out.push({ key: "fasting", slot: "Anytime", emoji: "ui:timer-sand", title: "Fasting", subtitle: `${goal}h goal · ends ${formatClock(end)}`, done: clock.now >= end });
     }
     return out;
   });
@@ -141,7 +145,9 @@
   {#snippet action()}
     <span class="muted small">{done} of {items.length} done</span>
   {/snippet}
-  {#if birthdays.length}<p class="bday">{birthdayLine(birthdays, clock.today)}</p>{/if}
+  {#if birthdays.length}
+    <p class="bday">{#each birthdays as b, i (b.id)}{#if i} · {/if}<UiIcon name="cake-variant-outline" size={16} /> <span dir="auto">{b.name}</span>{#if turns(b, clock.today)}{` turns ${turns(b, clock.today)}`}{/if}{/each}</p>
+  {/if}
   {#if items.length === 0}
     <p class="muted">Nothing scheduled for today. Add habits, supplements or skincare routines and they show up here.</p>
   {:else}
@@ -161,6 +167,7 @@
               emoji={r.emoji}
               title={r.title}
               subtitle={r.subtitle}
+              auto={r.auto}
               done={r.done}
               hint={r.hint}
               menu={r.menu}

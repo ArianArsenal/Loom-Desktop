@@ -1,7 +1,7 @@
 <script lang="ts">
   // One block with its hover gutter: a ⋮⋮ handle to drag it (or click for its menu: turn into,
   // duplicate, move, indent, colour, delete with Undo), and the block itself.
-  import { TEXT_TYPES, toggleFormat, type Block } from "../data/spaces";
+  import { CONTAINERS, indentOf, MAX_INDENT, TEXT_TYPES, toggleFormat, type Block } from "../data/spaces";
   import { snackbar } from "../ui/snackbar.svelte";
   import { holdMenu } from "../ui/hold";
   import { CHOICES, labelOf, LINE_TYPES } from "./blockTypes";
@@ -117,11 +117,18 @@
     if (drop) ed.moveTo(block.id, drop.id, drop.after);
   }
   const isText = $derived(TEXT_TYPES.includes(block.type) && block.type !== "TOGGLE");
+  // Indent works under any line above (or into the toggle / card just above); outdent when indented or inside one
+  const prevLine = $derived(ed.previousSibling(block.id));
+  const canIndent = $derived(
+    !!prevLine && ((indentOf(block) === 0 && CONTAINERS.includes(prevLine.type)) || (indentOf(block) < MAX_INDENT && indentOf(block) <= indentOf(prevLine))),
+  );
+  const canOutdent = $derived(indentOf(block) > 0 || !!ed.parentOf(block.id));
 </script>
 
 <div
   class={["row", { dragging, picked: ed.selected.includes(block.id), "drop-before": ed.dropAt?.id === block.id && !ed.dropAt.after, "drop-after": ed.dropAt?.id === block.id && ed.dropAt.after }]}
   data-row-id={block.id}
+  style:--indent={indentOf(block)}
   {@attach !fixed && holdMenu((x, y) => openMenuAt(x, y))}>
   {#if !fixed}
     <button
@@ -200,8 +207,8 @@
     <button type="button" role="menuitem" onclick={act(() => ed.duplicate(block.id))}>Duplicate</button>
     <button type="button" role="menuitem" onclick={act(() => ed.move(block.id, -1))}>Move up</button>
     <button type="button" role="menuitem" onclick={act(() => ed.move(block.id, 1))}>Move down</button>
-    <button type="button" role="menuitem" onclick={act(() => ed.indent(block.id))}>Indent (into the toggle or card above)</button>
-    <button type="button" role="menuitem" onclick={act(() => ed.outdent(block.id))}>Outdent</button>
+    <button type="button" role="menuitem" disabled={!canIndent} title={canIndent ? "Tab" : "The first line, or a line already one step deeper than the one above, can't go further in"} onclick={act(() => ed.indent(block.id))}>Indent</button>
+    <button type="button" role="menuitem" disabled={!canOutdent} title={canOutdent ? "Shift+Tab" : "This line isn't indented"} onclick={act(() => ed.outdent(block.id))}>Outdent</button>
     {#if TEXT_TYPES.includes(block.type)}
       <p class="small muted head">Colour</p>
       <div class="swatches">
@@ -225,7 +232,7 @@
     display: flex;
     align-items: flex-start;
     gap: 2px;
-    margin-left: -26px;
+    margin-left: calc(-26px + var(--indent, 0) * 28px);
   }
   .handle {
     width: 24px;
@@ -303,6 +310,11 @@
   }
   .row-menu > button:hover {
     background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  }
+  .row-menu > button:disabled {
+    opacity: 0.4;
+    cursor: default;
+    background: transparent;
   }
   .row-menu .danger {
     color: var(--error);

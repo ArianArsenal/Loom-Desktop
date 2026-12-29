@@ -10,6 +10,8 @@
   let { block, number = 0 }: { block: Block; number?: number } = $props();
   const ed = useEditor();
   const locked = $derived(ed.isReadOnly(block.id));
+  /** Locked: the cells can still be filled in, but rows and properties stay as they are */
+  const use = $derived(ed.canUse(block.id));
   let emojiOpen = $state(false);
   let colorsOpen = $state(false);
   // The phone's default callout colour is green; these are quick picks, the last button takes any colour
@@ -37,7 +39,7 @@
       class="tick"
       aria-label={block.isChecked ? "Done" : "Not done"}
       checked={block.isChecked}
-      disabled={locked}
+      disabled={!use}
       onchange={(e) => ed.update(block.id, { isChecked: e.currentTarget.checked })} />
   {:else if block.type === "CALLOUT"}
     <button type="button" class="call" aria-label="Callout icon {block.icon || '💡'}" title={locked ? "" : "Change the icon"} disabled={locked} onclick={() => (emojiOpen = true)}><Glyph value={block.icon || "💡"} size={20} /></button>

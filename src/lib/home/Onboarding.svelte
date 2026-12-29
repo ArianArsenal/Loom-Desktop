@@ -53,14 +53,22 @@
     {#if step > 0}<button type="button" class="btn text" onclick={() => step--}>Back</button>{/if}
   {/snippet}
   {#if step === 0}
-    <p>Habits, health, tasks, a diary and your notes in one place. A few things first:</p>
-    <label class="field-label" for="ob-name">Your name (for the greeting)</label>
-    <input id="ob-name" class="field" bind:value={name} dir="auto" placeholder="Name" />
-    <label class="switch-row">
-      <span>Jalali calendar<span class="muted small sub">Dates in the Solar Hijri calendar, weeks from Saturday</span></span>
-      <input type="checkbox" aria-label="Jalali calendar" bind:checked={jalali} />
-    </label>
-    <p class="small muted">Everything stays on this computer. You can change all of this in Settings.</p>
+    <div class="step">
+      <p class="intro">Habits, health, tasks, a journal and your notes in one place. Two quick things first.</p>
+      <div class="group">
+        <label class="field-label" for="ob-name">Your name</label>
+        <input id="ob-name" class="field" bind:value={name} dir="auto" placeholder="What should Loom call you?" />
+        <span class="small muted">Used for the greeting on Home.</span>
+      </div>
+      <label class="option">
+        <span class="opt-text">
+          <b>Jalali calendar</b>
+          <span class="small muted">Dates in the Solar Hijri calendar, weeks starting on Saturday</span>
+        </span>
+        <input type="checkbox" class="toggle" aria-label="Jalali calendar" bind:checked={jalali} />
+      </label>
+      <p class="small muted foot">Everything stays on this computer. You can change these any time in Settings.</p>
+    </div>
   {:else if step === 1}
     <p>Already use Loom on your phone? Bring everything over, or start fresh.</p>
     <div class="choices">
@@ -71,13 +79,55 @@
   {:else}
     <ul class="tips">
       <li><b>Right-click</b> (or press and hold) anything to edit, move or delete it.</li>
-      <li><b>Ctrl 1–6</b> opens Home, Health, Calendar, Diary, Spaces and Settings; <b>Ctrl K</b> finds anything; <b>?</b> lists every shortcut.</li>
+      <li><b>Ctrl 1–6</b> opens Home, Health, Calendar, Journal, Spaces and Settings; <b>Ctrl K</b> finds anything; <b>?</b> lists every shortcut.</li>
       <li>The <b>Getting started</b> card on Home lists a few first steps; hide it any time.</li>
     </ul>
   {/if}
 </Dialog>
 
 <style>
+  .step {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .intro {
+    margin: 0;
+    line-height: 1.5;
+  }
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .group .field-label {
+    margin: 0;
+  }
+  .option {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--on-surface) 14%, transparent);
+    border-radius: 14px;
+    cursor: pointer;
+  }
+  .opt-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    line-height: 1.4;
+  }
+  .toggle {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    accent-color: var(--primary);
+  }
+  .foot {
+    margin: 0;
+  }
   .choices {
     display: flex;
     flex-direction: column;

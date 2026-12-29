@@ -92,7 +92,7 @@
         {:else}
           {@render extra?.()}
           <div class="spacer"></div>
-          <button type="button" class="btn text" onclick={close}>{dismissText}</button>
+          <button type="button" class={["btn", "text", { neutral: destructive }]} onclick={close}>{dismissText}</button>
           {#if confirmText}
             <button type="submit" class={["btn", { danger: destructive }]} disabled={!confirmEnabled}>{confirmText}</button>
           {/if}

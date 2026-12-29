@@ -1,6 +1,7 @@
 <script lang="ts">
   // Find & replace in a space (Ctrl+F): every match marked on the page, next / previous, replace one or
   // all (one Undo step). Looks in text blocks (headings, lists, to-dos, quotes, callouts, toggles).
+  import UiIcon from "../ui/UiIcon.svelte";
   import { adjustFormats, flatten, TEXT_TYPES, update, type Block } from "../data/spaces";
   import { snackbar } from "../ui/snackbar.svelte";
   import type { Editor } from "./editorState.svelte";
@@ -149,7 +150,7 @@
       <button class="btn text" disabled={!hits.length} onclick={replaceOne}>Replace</button>
       <button class="btn text" disabled={!hits.length} onclick={replaceAll}>All</button>
     {/if}
-    <button class="icon-btn" aria-label="Close find" onclick={() => (open = false)}>✕</button>
+    <button class="icon-btn" aria-label="Close find" onclick={() => (open = false)}><UiIcon name="close" size={16} /></button>
   </div>
 {/if}
 

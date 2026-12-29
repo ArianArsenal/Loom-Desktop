@@ -3,6 +3,7 @@
   // follows Settings) where days with
   // cards say how many. Click a day for its cards: tasks (title and details), checklists and images,
   // each editable and removable, and "+ Create Card".
+  import UiIcon from "../../ui/UiIcon.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { backupApi } from "../../api";
   import { dayLabel, daysOf, visibleMonth } from "../../data/calendar";
@@ -109,7 +110,7 @@
     <div class="ev">
       <div class="ev-head" {@attach rightClick(() => locked ? [] : [{ label: "Remove card", danger: true, run: () => removeEvent(ev) }], `${ev.title || "Card"} options`)}>
         <span class="kind small">{ev.type}</span>
-        {#if !locked}<button type="button" class="icon-btn mini" aria-label="Remove card" onclick={() => removeEvent(ev)}>✕</button>{/if}
+        {#if !locked}<button type="button" class="icon-btn mini" aria-label="Remove card" onclick={() => removeEvent(ev)}><UiIcon name="close" size={16} /></button>{/if}
       </div>
       <input class="field" placeholder="Title" aria-label="Card title" value={ev.title} readonly={locked} dir="auto" oninput={(e) => patch(ev.id, { title: e.currentTarget.value }, `ev:${ev.id}:t`)} />
       {#if ev.type === "Task" || ev.type === "Note"}
@@ -119,7 +120,7 @@
           <div class="item">
             <input type="checkbox" aria-label="Done" checked={item.isChecked} disabled={locked} onchange={(e) => patch(ev.id, { checklist: ev.checklist.map((x) => (x.id === item.id ? { ...x, isChecked: e.currentTarget.checked } : x)) })} />
             <input class={["item-text", { done: item.isChecked }]} aria-label="Item {k + 1}" value={item.text} readonly={locked} dir="auto" oninput={(e) => patch(ev.id, { checklist: ev.checklist.map((x) => (x.id === item.id ? { ...x, text: e.currentTarget.value } : x)) }, `ev:${ev.id}:${item.id}`)} />
-            {#if !locked}<button type="button" class="icon-btn mini" aria-label="Remove item" onclick={() => patch(ev.id, { checklist: ev.checklist.filter((x) => x.id !== item.id) })}>✕</button>{/if}
+            {#if !locked}<button type="button" class="icon-btn mini" aria-label="Remove item" onclick={() => patch(ev.id, { checklist: ev.checklist.filter((x) => x.id !== item.id) })}><UiIcon name="close" size={16} /></button>{/if}
           </div>
         {/each}
         {#if !locked}<button type="button" class="btn text small-btn" onclick={() => patch(ev.id, { checklist: [...ev.checklist, { id: uuid(), text: "", isChecked: false }] })}>+ Add Item</button>{/if}

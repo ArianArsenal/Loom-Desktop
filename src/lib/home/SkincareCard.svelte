@@ -39,7 +39,7 @@
         <div class="head">
           <div class="spacer">
             <CheckRow
-              emoji="🧴"
+              emoji="ui:lotion-outline"
               title={r.name}
               subtitle={products.length ? `${count}/${products.length} steps` : ""}
               {done}

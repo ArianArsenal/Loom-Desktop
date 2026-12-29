@@ -105,13 +105,14 @@ export function daySummary(dateId: string, rec: DailyRecord | undefined, exercis
     habitsTotal: scheduled.length,
   };
 }
-export function summaryParts(s: DaySummary): string[] {
-  const out: string[] = [];
-  if (s.sleepHours > 0) out.push(`😴 ${Number.isInteger(s.sleepHours) ? s.sleepHours : s.sleepHours.toFixed(1)} h`);
-  if (s.exercisesDone > 0) out.push(`🏋️ ${s.exercisesDone} exercise${s.exercisesDone === 1 ? "" : "s"}`);
-  if (s.calories > 0) out.push(`🍽️ ${s.calories} kcal`);
-  if (s.waterMl > 0) out.push(`💧 ${(s.waterMl / 1000).toFixed(1)} L`);
-  if (s.habitsTotal > 0) out.push(`✅ ${s.habitsDone}/${s.habitsTotal} habits`);
+/** The day's facts for an entry: each with the icon it shows */
+export function summaryParts(s: DaySummary): { icon: string; text: string }[] {
+  const out: { icon: string; text: string }[] = [];
+  if (s.sleepHours > 0) out.push({ icon: "sleep", text: `${Number.isInteger(s.sleepHours) ? s.sleepHours : s.sleepHours.toFixed(1)} h` });
+  if (s.exercisesDone > 0) out.push({ icon: "dumbbell", text: `${s.exercisesDone} exercise${s.exercisesDone === 1 ? "" : "s"}` });
+  if (s.calories > 0) out.push({ icon: "silverware-fork-knife", text: `${s.calories} kcal` });
+  if (s.waterMl > 0) out.push({ icon: "water", text: `${(s.waterMl / 1000).toFixed(1)} L` });
+  if (s.habitsTotal > 0) out.push({ icon: "check-circle-outline", text: `${s.habitsDone}/${s.habitsTotal} habits` });
   return out;
 }
 

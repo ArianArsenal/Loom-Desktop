@@ -1,3 +1,8 @@
-// Which app this is: the real Loom, or Loom Test Features (built with VITE_LOOM_FLAVOR=features), which
-// never updates itself, never starts with Windows and never syncs with the phone.
-export const isTestApp = import.meta.env.VITE_LOOM_FLAVOR === "features";
+// Which app this is: the real Loom, or a side copy built with VITE_LOOM_FLAVOR:
+// "features" = Loom Test Features (purple, TEST badge), "fresh" = Loom Fresh (looks exactly like Loom,
+// starts empty, to see Loom as a new user does). Side copies never update themselves, never start
+// with Windows and never sync with the phone.
+const flavor = import.meta.env.VITE_LOOM_FLAVOR;
+export const isTestApp = flavor === "features" || flavor === "fresh";
+export const isFeaturesApp = flavor === "features";
+export const testAppName = flavor === "fresh" ? "Loom Fresh" : "Loom Test Features";

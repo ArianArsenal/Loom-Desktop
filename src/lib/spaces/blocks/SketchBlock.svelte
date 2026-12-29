@@ -2,6 +2,7 @@
   // Sketch: draw with the mouse or a pen. Strokes are saved the phone's way, as fractions of the canvas
   // ({color, width, points:[{x,y}]}, "ERASER" clears ink), so a drawing looks the same on both. The
   // canvas keeps the phone's shape (normal or tall) so nothing stretches; widths are phone pixels.
+  import UiIcon from "../../ui/UiIcon.svelte";
   import type { Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
   import { useEditor } from "../editorState.svelte";
@@ -110,7 +111,7 @@
       <label class="sw custom" title="Custom colour">
         <input type="color" aria-label="Custom colour" value={color === ERASER ? "#000000" : color} oninput={(e) => (color = e.currentTarget.value.toUpperCase())} />
       </label>
-      <button type="button" class={["tool", { on: color === ERASER }]} aria-label="Eraser" title="Eraser" onclick={() => (color = ERASER)}>⌫</button>
+      <button type="button" class={["tool", { on: color === ERASER }]} aria-label="Eraser" title="Eraser" onclick={() => (color = ERASER)}><UiIcon name="eraser" size={18} /></button>
       <label class="size" title="Brush size">
         <input type="range" min="2" max="40" step="1" aria-label="Brush size" bind:value={width} />
         <span class="dot" style:width="{4 + width / 2}px" style:height="{4 + width / 2}px" style:background={color === ERASER ? "#bbb" : color}></span>
@@ -118,7 +119,7 @@
       <span class="spacer"></span>
       <button type="button" class="tool" aria-label="Undo stroke" title="Undo stroke" disabled={!strokes.length} onclick={() => ed.update(block.id, (b) => ({ ...b, sketchStrokes: b.sketchStrokes.slice(0, -1) }))}>↶</button>
       <button type="button" class="tool" aria-label={tall ? "Normal size" : "Tall canvas"} title={tall ? "Normal size" : "Tall canvas"} onclick={() => ed.update(block.id, { secondaryContent: tall ? "" : "tall" })}>{tall ? "▭" : "▯"}</button>
-      <button type="button" class="tool" aria-label="Clear" title="Clear" disabled={!strokes.length} onclick={() => (clearAsk = true)}>🗑</button>
+      <button type="button" class="tool" aria-label="Clear" title="Clear" disabled={!strokes.length} onclick={() => (clearAsk = true)}><UiIcon name="delete-outline" size={18} /></button>
     </div>
   {/if}
   <canvas

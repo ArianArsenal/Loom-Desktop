@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { timeOfUseGlyph } from "../ui/emojiIcons";
+  import Glyph from "../ui/Glyph.svelte";
   import { rightClick } from "../ui/rightClick.svelte";
   // The skincare routine editor (name, show on Home, products in order from the library, each
   // product's details) and its delete confirmation, shared by Health and Calendar.
@@ -108,7 +110,7 @@
         { label: "Remove", danger: true, run: () => (list = list.filter((_, j) => j !== i)) },
       ], `${pr.name} options`)}>
         <button type="button" class="entry" onclick={() => openProduct(i)}>
-          <span aria-hidden="true">{pr.timeOfUseEmoji}</span>
+          <span aria-hidden="true"><Glyph value={timeOfUseGlyph(pr.timeOfUseEmoji)} size={16} /></span>
           <span><b dir="auto">{pr.name}</b>{#if pr.brand || pr.details}<span class="small muted block">{[pr.brand, pr.details].filter(Boolean).join(" · ")}</span>{/if}</span>
         </button>
         <button type="button" class="icon-btn up" aria-label="Move {pr.name} up" disabled={i === 0} onclick={() => move(i, -1)}><Icon name="expand" size={20} /></button>
@@ -153,7 +155,7 @@
   <textarea class="field" rows="2" placeholder="Notes (optional)" aria-label="Notes" bind:value={p.details} dir="auto"></textarea>
   <span class="field-label">When</span>
   <div class="chips">
-    {#each TIMES_OF_USE as [emoji, label]}<button type="button" class={["chip", { selected: p.timeOfUseEmoji === emoji }]} onclick={() => (p.timeOfUseEmoji = emoji)}>{emoji} {label}</button>{/each}
+    {#each TIMES_OF_USE as [emoji, label]}<button type="button" class={["chip", { selected: p.timeOfUseEmoji === emoji }]} onclick={() => (p.timeOfUseEmoji = emoji)}><Glyph value={timeOfUseGlyph(emoji)} size={16} /> {label}</button>{/each}
   </div>
   <span class="field-label">How often</span>
   <div class="chips">

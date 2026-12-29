@@ -1,5 +1,7 @@
 <script lang="ts">
-  // A tickable row: emoji (or doodle / icon), title, optional subtitle, circle check on the right.
+  // A tickable row: emoji (or doodle / icon), title, optional subtitle (and an "auto" mark for habits that
+  // complete themselves), circle check on the right.
+  import UiIcon from "./UiIcon.svelte";
   import Glyph from "./Glyph.svelte";
   import { isRtl } from "./rtl";
   import { rightClick, type MenuItem } from "./rightClick.svelte";
@@ -7,11 +9,12 @@
     emoji,
     title,
     subtitle = "",
+    auto = false,
     done,
     ontoggle,
     hint,
     menu,
-  }: { emoji?: string; title: string; subtitle?: string; done: boolean; ontoggle?: () => void; hint?: string; menu?: () => (MenuItem | false | null | undefined)[] } = $props();
+  }: { emoji?: string; title: string; subtitle?: string; auto?: boolean; done: boolean; ontoggle?: () => void; hint?: string; menu?: () => (MenuItem | false | null | undefined)[] } = $props();
 </script>
 
 <!-- A Persian title mirrors the whole row, so the icon stays next to its text -->
@@ -19,7 +22,7 @@
   {#if emoji}<span class="emoji" aria-hidden="true"><Glyph value={emoji} size={22} /></span>{/if}
   <span class="text">
     <span class="title" dir="auto">{title}</span>
-    {#if subtitle}<span class="sub" dir="auto">{subtitle}</span>{/if}
+    {#if subtitle || auto}<span class="sub" dir="auto">{subtitle}{#if auto}{subtitle ? " · " : ""}<UiIcon name="link-variant" size={13} /> auto{/if}</span>{/if}
   </span>
   <span class="tick" aria-hidden="true">
     {#if done}

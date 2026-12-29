@@ -56,9 +56,7 @@
 
 <div id="privacy">
   <Card title="Privacy">
-    <p class="muted">
-      A password for this computer: private spaces and private diary entries ask for it before they open. Once entered, they stay open until Loom closes.
-    </p>
+    <p class="muted small">Private spaces and journal entries ask for this password before they open.</p>
     {#if lock.hasPassword}
       <label class="switch-row">
         <span>
@@ -76,11 +74,11 @@
       <label class="switch-row">
         <span>
           Encrypt private entries and spaces
-          <span class="muted small sub">{vault.enabled ? "On: they're stored encrypted with your password (AES-256)" : "Off: the password keeps them out of sight, but they're stored as plain text"}</span>
+          <span class="muted small sub">{vault.enabled ? "Stored encrypted with your password" : "Off: hidden, but stored as plain text"}</span>
         </span>
         <input type="checkbox" aria-label="Encrypt private entries and spaces" checked={vault.enabled} disabled={encBusy} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = vault.enabled; if (on) { encSure = false; encAsk = true; } else setEncryption(false); }} />
       </label>
-      <p class="muted small">Forgot it? Removing it needs the old one.{vault.enabled ? " With encryption on, a forgotten password means the private things can't be opened by anyone." : ""}</p>
+      {#if vault.enabled}<p class="muted small">A forgotten password can't be recovered: keep it safe.</p>{/if}
     {:else}
       <div class="row actions">
         <button class="btn" onclick={() => start("set")}>Set a password</button>
@@ -90,7 +88,7 @@
 </div>
 
 <Dialog bind:open={encAsk} title="Encrypt private things?" confirmText="Encrypt" destructive confirmEnabled={encSure && !encBusy} onconfirm={() => setEncryption(true)} width={480}>
-  <p><b>Read this first.</b> Private diary entries and private spaces will be stored encrypted with your password.</p>
+  <p><b>Read this first.</b> Private journal entries and private spaces will be stored encrypted with your password.</p>
   <ul class="warn">
     <li><b>Forget the password and they're gone.</b> Nobody can open them, not even with a backup.</li>
     <li><b>The phone can't read them.</b> Backups and phone sync carry them encrypted; on the phone they show as scrambled text. Don't edit them there.</li>
@@ -143,6 +141,7 @@
   .actions {
     gap: 8px;
     flex-wrap: wrap;
+    margin: 12px 0 4px;
   }
   .full {
     width: 100%;

@@ -1,6 +1,6 @@
 {
   "name": "loom-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "",
   "type": "module",
   "scripts": {
@@ -14,7 +14,8 @@
     "test:unit": "vitest run",
     "test:e2e": "wdio run e2e/wdio.conf.ts",
     "test": "vitest run && cd src-tauri && cargo test -q && cd .. && wdio run e2e/wdio.conf.ts",
-    "build:features": "node scripts/build-features.mjs"
+    "build:features": "node scripts/build-features.mjs",
+    "build:fresh": "node scripts/build-fresh.mjs"
   },
   "license": "MIT",
   "dependencies": {

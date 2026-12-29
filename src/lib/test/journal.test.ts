@@ -36,7 +36,8 @@ describe("Journal", () => {
   it("sums up the day", () => {
     const habit = (id: number, days = ""): Habit => ({ id, name: "", emoji: "", area: "", timeOfDay: "Anytime", daysOfWeek: days, orderIndex: 0, archived: false, createdAt: 0 });
     const s = daySummary("2026-12-21", { ...emptyRecord("2026-12-21"), sleepHours: 7.5, calories: 2400, waterIntakeMl: 3000 }, [], [habit(1), habit(2), habit(3, "SUN")], [{ habitId: 1, dateId: "2026-12-21" }]);
-    expect(summaryParts(s)).toEqual(["😴 7.5 h", "🍽️ 2400 kcal", "💧 3.0 L", "✅ 1/2 habits"]);
+    expect(summaryParts(s).map((p) => p.text)).toEqual(["7.5 h", "2400 kcal", "3.0 L", "1/2 habits"]);
+    expect(summaryParts(s).map((p) => p.icon)).toEqual(["sleep", "silverware-fork-knife", "water", "check-circle-outline"]);
   });
   it("lists newest days first", () => {
     expect(sortEntries([entry({ id: 1, dateId: "2026-12-01" }), entry({ id: 2, dateId: "2026-12-20" })]).map((n) => n.id)).toEqual([2, 1]);

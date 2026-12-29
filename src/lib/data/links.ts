@@ -11,9 +11,9 @@ import { productNames, roster, stepId, supplementScheduled, type SkincareRoutine
 export type LinkKind = "water" | "skincare" | "supplements";
 
 export const LINK_LABELS: Record<LinkKind, string> = {
-  water: "Ticks itself when you reach your water goal",
-  skincare: "Ticks itself when all your skincare routines are done",
-  supplements: "Ticks itself when all of today's supplements are taken",
+  water: "Completes automatically when you reach your water goal",
+  skincare: "Completes automatically when all your skincare routines are done",
+  supplements: "Completes automatically when all of today's supplements are taken",
 };
 
 export const habitLinks = (): Record<string, LinkKind> => prefs.json<Record<string, LinkKind>>("habit_links", {});

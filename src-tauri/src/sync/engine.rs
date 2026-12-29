@@ -790,9 +790,9 @@ fn label(list: &str, uid: &str, r: &Row, plan: &Plan) -> String {
         "exerciseTemplates" => format!("Exercise {}", q(s(r, "name"))),
         "diaryNotes" => {
             let t = s(r, "title");
-            if t.trim().is_empty() { format!("Diary entry of {}", s(r, "dateId")) } else { format!("Diary entry {}", q(t)) }
+            if t.trim().is_empty() { format!("Journal entry of {}", s(r, "dateId")) } else { format!("Journal entry {}", q(t)) }
         }
-        "noteTags" => format!("Diary tag {}", q(uid)),
+        "noteTags" => format!("Journal tag {}", q(uid)),
         "skincareProducts" => format!("Skincare product {}", q(s(r, "name"))),
         "skincareRoutines" => format!("Skincare routine {}", q(s(r, "name"))),
         "foodItems" => format!("Food {}", q(s(r, "name"))),

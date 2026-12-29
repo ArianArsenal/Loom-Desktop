@@ -36,12 +36,8 @@
           <CheckRow
             emoji={h.habit.emoji}
             title={h.habit.name}
-            subtitle={[
-              h.streak.current > 0 ? `🔥 ${h.streak.current} day${h.streak.current === 1 ? "" : "s"}` : "",
-              linkOf(h.habit.id) ? "🔗 auto" : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            subtitle={h.streak.current > 0 ? `🔥 ${h.streak.current} day${h.streak.current === 1 ? "" : "s"}` : ""}
+            auto={!!linkOf(h.habit.id)}
             hint={linkOf(h.habit.id) ? LINK_LABELS[linkOf(h.habit.id)!] : undefined}
             done={h.done}
             menu={() => habitItems(h.habit, h.done, () => toggle(h.habit.id, h.done))}

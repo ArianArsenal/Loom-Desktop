@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings ▸ Updates: this version, the automatic check (the only thing that goes online), what's
   // new in a newer version, and updating in place.
+  import Glyph from "./Glyph.svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import { invoke } from "@tauri-apps/api/core";
   import { clock, yearDateLabel } from "../dates.svelte";
@@ -62,7 +63,7 @@
         <span class="muted small sub">
           {#if updates.checking}Checking…
           {:else if updates.lastChecked}Checked {ago(updates.lastChecked)}{updates.available ? "" : " · you're up to date"}
-          {:else}Asks GitHub for a newer version when Loom starts and once a day. Nothing else is ever sent.{/if}
+          {:else}Asks GitHub once a day; nothing else is sent{/if}
         </span>
       </span>
       <input type="checkbox" aria-label="Check for updates automatically" checked={updates.auto} onchange={(e) => updates.setAuto(e.currentTarget.checked)} />
@@ -96,10 +97,9 @@
       <button class="btn tonal" disabled={updates.checking || updates.installing || !installed} title={installed ? undefined : "Checking and updating work in the installed app"} onclick={() => updates.checkNow()}>{updates.checking ? "Checking…" : "Check now"}</button>
       <span class="muted small spacer ver">This is Loom {version}</span>
     </div>
-    {#if !installed}<p class="muted small">Checking for updates and updating work in the installed app.</p>{/if}
 
     {#if shown.length}
-      <details class="whats-new" open>
+      <details class="whats-new">
         <summary><b>What's new in Loom {shown[0].version}</b> <span class="muted small">· {yearDateLabel(shown[0].date)}</span></summary>
         {@render release(shown[0])}
         {#if shown.length > 1}
@@ -121,7 +121,7 @@
   <div class="groups">
     {#each r.groups as g (g.title)}
       <section class="group" aria-label={g.title}>
-        <span class="g-icon" aria-hidden="true">{g.icon}</span>
+        <span class="g-icon" aria-hidden="true"><Glyph value={g.icon} size={22} /></span>
         <div>
           <b>{g.title}</b>
           <ul>
@@ -210,7 +210,7 @@
   .badge {
     padding: 1px 8px;
     border-radius: 10px;
-    background: var(--error);
+    background: var(--danger, #E53935);
     color: #fff;
     font-size: 0.72rem;
     font-weight: 700;

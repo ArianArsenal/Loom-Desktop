@@ -72,6 +72,7 @@
   let query = $state("");
   let tagFilter = $state<string | null>(null);
   let sort = $state<"LATEST" | "OLDEST" | "TITLE">("LATEST");
+  const SORTS: ["LATEST" | "OLDEST" | "TITLE", string][] = [["LATEST", "Latest"], ["OLDEST", "Oldest"], ["TITLE", "A–Z"]];
   const filtering = $derived(!!query.trim() || !!tagFilter);
   // Searching inside spaces: asked of the Rust side as the words change (and after each save)
   $effect(() => {
@@ -224,13 +225,11 @@
     if (!s?.isPrivate) return true;
     return lock.require(`“${s.title || "Untitled"}” is a private space.`, id);
   }
-  /** Where to land when nothing is asked for: the first space that doesn't need the password */
-  const firstOpen = () => roots.find((s) => !s.isPrivate || lock.isOpen(s.id))?.id ?? null;
   async function open(id: string | null) {
     await flush();
     if (id && !(await mayOpen(id))) {
       // Cancelled: back to the space that was open, or the first one that isn't locked
-      const back = openId && openId !== id && spaces.some((s) => s.id === openId) ? openId : firstOpen();
+      const back = openId && openId !== id && spaces.some((s) => s.id === openId) ? openId : null;
       goto(back ? `/spaces?id=${back}` : "/spaces", { replaceState: true });
       return;
     }
@@ -286,15 +285,15 @@
   });
   // A space in the trash opens read-only (to look before restoring it)
   $effect(() => {
-    if (editor && space) editor.readOnly = space.isDeleted;
+    if (editor && space) editor.readOnly = editor.frozen = space.isDeleted;
   });
-  // /spaces?id=… opens that space; otherwise the newest one
+  // /spaces?id=… opens that space; otherwise the page starts empty (pick one from the list)
   $effect(() => {
     if (!loaded) return;
     const want = page.url.searchParams.get("id");
     untrack(() => {
       // A space just made may not be in the list yet: it opens all the same and shows once the list catches up
-      const target = want ?? (openId && spaces.some((s) => s.id === openId) ? openId : firstOpen());
+      const target = want;
       if (target !== openId || !editor) open(target).then(() => editor && (editor.canvas = page.url.searchParams.get("canvas")));
       else if (editor) editor.canvas = page.url.searchParams.get("canvas");
     });
@@ -306,8 +305,7 @@
       await flush();
       openId = null;
       editor = null;
-      const next = firstOpen();
-      goto(next ? `/spaces?id=${next}` : "/spaces", { replaceState: true });
+      goto("/spaces", { replaceState: true });
     });
   });
   // A timeline event's canvas, shown in place of the space
@@ -486,11 +484,16 @@
         onclick={() => laptop.set("spaces_group_by_tag", "bool", !grouped)}><Icon name="label" size={20} /></button>
       <button class={["icon-btn", "group-btn", { on: subPages }]} aria-label="Sub-pages under their parent" aria-pressed={subPages} title={subPages ? "Linked spaces show only under their parent (click to list every space)" : "List linked spaces only under their parent"}
         onclick={() => laptop.set("spaces_subpages", "bool", !subPages)}>⤷</button>
-      <select class="field sort" aria-label="Sort spaces" bind:value={sort}>
-        <option value="LATEST">Latest</option>
-        <option value="OLDEST">Oldest</option>
-        <option value="TITLE">A–Z</option>
-      </select>
+      <Menu label="Sort spaces" btnClass="chip sort-pick">
+        {#snippet face()}<span>{SORTS.find(([k]) => k === sort)?.[1]}</span><Icon name="expand" size={18} />{/snippet}
+        {#snippet items(close)}
+          {#each SORTS as [k, label]}
+            <button type="button" role="menuitemradio" aria-checked={sort === k} onclick={() => { sort = k; close(); }}>
+              <span class="tick">{#if sort === k}<Icon name="check" size={18} />{/if}</span>{label}
+            </button>
+          {/each}
+        {/snippet}
+      </Menu>
     </div>
 
     <nav class="tree" aria-label="Spaces">
@@ -666,10 +669,16 @@
       {/key}
     </section>
   {:else if loaded}
-    <section class="card page empty-page">
-      {#if listHidden}<button class="btn text" onclick={() => setListHidden(false)}>Show the spaces list</button>{/if}
-      <p class="muted">{live.length ? "Pick a space on the left." : "Your spaces will show here."}</p>
-      <button class="btn" onclick={() => newSpace()}>+ New space</button>
+    <section class="card page empty-page" aria-label="No space open">
+      <!-- The list hidden: the same corner button as on a space, and a plain one in the middle -->
+      {#if listHidden}<button class="show-list" aria-label="Show the spaces list" title="Show the spaces list" onclick={() => setListHidden(false)}><Icon name="menu" size={20} /></button>{/if}
+      <span class="empty-icon"><Icon name="spaces" size={44} /></span>
+      <p class="muted">{live.length ? (listHidden ? "Open the spaces list to pick a space, or make a new one." : "Pick a space from the list, or make a new one.") : "Make your first space: a blank page, or start from a layout."}</p>
+      <div class="row empty-actions">
+        {#if listHidden && live.length}<button class="btn tonal" onclick={() => setListHidden(false)}><Icon name="menu" size={18} /> Show the spaces list</button>{/if}
+        <button class="btn filled" onclick={() => newSpace()}>+ New space</button>
+        <button class="btn" onclick={() => (layoutsOpen = true)}>From a layout…</button>
+      </div>
     </section>
   {/if}
 </div>
@@ -786,24 +795,34 @@
     overflow-x: auto;
     scrollbar-width: none; /* the mouse wheel scrolls it sideways */
   }
+  /* Every chip and the two buttons beside them carry an outline */
   .tag-row > :global(*) {
     flex: none;
     height: 34px;
     box-sizing: border-box;
+    border: 1px solid var(--outline-variant);
   }
-  .sort {
-    width: auto;
+  .filters :global(.sort-pick) {
     flex: none;
     height: 34px;
-    min-height: 34px;
-    box-sizing: border-box;
-    padding: 0 8px;
+    gap: 2px;
+    padding: 0 4px 0 10px;
+    border: 1px solid var(--outline-variant);
+    color: var(--on-surface);
+  }
+  .tick {
+    display: inline-flex;
+    width: 18px;
+    color: var(--primary);
   }
   /* The tag's colour tints the chip; the text stays readable in both themes */
   .tag.selected {
     color: var(--on-surface);
-    border-color: var(--tag);
+    border-color: var(--tag) !important;
     background: color-mix(in srgb, var(--tag) 22%, transparent);
+  }
+  .tag-row > .chip.selected:not(.tag) {
+    border-color: var(--primary);
   }
   .tree {
     flex: 1;
@@ -872,6 +891,7 @@
     width: 34px;
     height: 34px;
     border-radius: 8px;
+    border: 1px solid var(--outline-variant);
   }
   .group-btn.on {
     color: var(--primary);
@@ -1061,5 +1081,14 @@
     align-items: center;
     justify-content: center;
     gap: 12px;
+    text-align: center;
+  }
+  .empty-icon {
+    display: flex;
+    color: color-mix(in srgb, var(--primary) 60%, transparent);
+  }
+  .empty-actions {
+    gap: 8px;
+    justify-content: center;
   }
 </style>

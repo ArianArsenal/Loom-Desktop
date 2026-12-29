@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiIcon from "../../ui/UiIcon.svelte";
   import { rightClick } from "../../ui/rightClick.svelte";
   // Chart: bars, a line or a pie from "Label: value" lines (the block's text, as on the phone), with a
   // list of data points to edit below. Drawn as SVG.
@@ -109,7 +110,7 @@
         const n = number(e.currentTarget.value);
         if (n !== null) save(points.map((p, j) => (j === i ? [p[0], n] : p)));
       }} />
-      {#if !locked}<button type="button" class="btn text x" aria-label="Remove point {i + 1}" onclick={() => save(points.filter((_, j) => j !== i))}>✕</button>{/if}
+      {#if !locked}<button type="button" class="btn text x" aria-label="Remove point {i + 1}" onclick={() => save(points.filter((_, j) => j !== i))}><UiIcon name="close" size={16} /></button>{/if}
     </div>
   {/each}
   {#if !locked}<button type="button" class="btn text" onclick={() => save([...points, [`Item ${points.length + 1}`, 0]])}>+ Add Data Point</button>{/if}

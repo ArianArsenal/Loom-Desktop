@@ -25,8 +25,50 @@ export interface Streak {
 }
 
 export const AREAS = ["Sleep", "Body", "Work", "Mind"];
+/** The areas to pick from: your own list (add, rename and delete them in the habit editor), at first the
+ * four above. Areas only some habit still uses (e.g. from the phone) are offered too. */
+export function habitAreas(all: Habit[] = []): string[] {
+  const mine = prefs.json<string[]>("habit_areas", AREAS);
+  return [...mine, ...new Set(all.map((h) => h.area).filter((a) => a && !mine.includes(a)))];
+}
+export const setHabitAreas = (areas: string[]) => prefs.setJson("habit_areas", areas);
+/** Renames an area in the list and on every habit in it; returns how to undo it. */
+export async function renameArea(from: string, to: string, all: Habit[]): Promise<() => Promise<void>> {
+  const before = prefs.json<string[]>("habit_areas", AREAS);
+  await setHabitAreas(before.includes(from) ? before.map((a) => (a === from ? to : a)) : [...before, to]);
+  const moved = all.filter((h) => h.area === from);
+  if (moved.length) {
+    await db.upsertMany("habits", moved.map((h) => ({ ...h, area: to })));
+    versions.bump("habits");
+  }
+  return async () => {
+    await setHabitAreas(before);
+    if (moved.length) {
+      await db.upsertMany("habits", moved);
+      versions.bump("habits");
+    }
+  };
+}
+/** Takes an area off the list and off its habits (they keep everything else); returns how to undo it. */
+export async function deleteArea(name: string, all: Habit[]): Promise<() => Promise<void>> {
+  const before = prefs.json<string[]>("habit_areas", AREAS);
+  await setHabitAreas(before.filter((a) => a !== name));
+  const had = all.filter((h) => h.area === name);
+  if (had.length) {
+    await db.upsertMany("habits", had.map((h) => ({ ...h, area: "" })));
+    versions.bump("habits");
+  }
+  return async () => {
+    await setHabitAreas(before);
+    if (had.length) {
+      await db.upsertMany("habits", had);
+      versions.bump("habits");
+    }
+  };
+}
 /** A new habit's icon: a star (a green tick looked already done next to the tick circle) */
-export const DEFAULT_HABIT_ICON = "⭐";
+/** A new habit starts with a gold star (from the icon pack) */
+export const DEFAULT_HABIT_ICON = "mdi:star|#E5A50A";
 export const TIMES = ["Morning", "Afternoon", "Evening", "Anytime"];
 export const DAY_CODES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { containerGlyph } from "../ui/emojiIcons";
+  import Glyph from "../ui/Glyph.svelte";
   import { rightClick } from "../ui/rightClick.svelte";
   // Hydration on Health: goal (manual or from weight), container tiles, big log button, today's logs.
   import { clock, formatClock } from "../dates.svelte";
   import {
-    autoWaterGoal, chooseContainer, CONTAINER_ICONS, containers, effectiveMl, iconOf, logContainer, removeWaterLog, restoreWaterLog,
+    autoWaterGoal, chooseContainer, CONTAINER_ICONS, containers, effectiveMl, logContainer, removeWaterLog, restoreWaterLog,
     saveContainers, saveWaterGoal, goalFollowsWeight, selectedContainer, type WaterContainer, type WaterLog,
   } from "../data/hydration";
   import { decodeList } from "../data/live.svelte";
@@ -96,7 +98,7 @@
     <p class="small logs-title">Today's Logs</p>
     {#each logs as l (l.id)}
       <div class="row log" {@attach rightClick(() => [{ label: "Remove", danger: true, run: () => remove(l) }], `${l.containerName} options`)}>
-        <span aria-hidden="true">{iconOf(l.emoji)}</span>
+        <span aria-hidden="true"><Glyph value={containerGlyph(l.emoji)} size={18} /></span>
         <span class="spacer"><b>{l.containerName}</b><span class="small muted block">{formatClock(l.timestamp)}</span></span>
         <span class="plus">+{effectiveMl(l)} ml{l.hydrationFactor !== 1 ? ` (${l.amountMl} × ${fmtWeight(l.hydrationFactor)})` : ""}</span>
         <button class="icon-btn" aria-label="Remove {l.containerName} at {formatClock(l.timestamp)}" onclick={() => remove(l)}><Icon name="close" size={20} /></button>
@@ -137,7 +139,7 @@
       { label: "Remove", danger: true, run: () => (draft = draft.filter((x) => x.id !== c.id)) },
     ], `${c.name} options`)}>
       <button type="button" class="entry" onclick={() => editContainer(c)}>
-        <span aria-hidden="true">{iconOf(c.iconEmoji)}</span>
+        <span aria-hidden="true"><Glyph value={containerGlyph(c.iconEmoji)} size={18} /></span>
         <span><b>{c.name}</b><span class="small muted block">{c.volumeMl} ml{c.hydrationFactor !== 1 ? ` × ${fmtWeight(c.hydrationFactor)} = ${effectiveMl(c)} ml counted` : ""}</span></span>
       </button>
       <button type="button" class="icon-btn" style:color="var(--error)" aria-label="Remove {c.name}" onclick={() => (draft = draft.filter((x) => x.id !== c.id))}><Icon name="delete" /></button>
@@ -152,8 +154,8 @@
   <input class="field" placeholder="Name (e.g. Glass)" bind:value={e.name} aria-label="Name" dir="auto" />
   <span class="field-label">Icon</span>
   <div class="icons" role="radiogroup" aria-label="Icon">
-    {#each CONTAINER_ICONS as [key, emoji, label]}
-      <button type="button" role="radio" aria-checked={e.icon === key} aria-label={label} class={{ on: e.icon === key }} onclick={() => (e.icon = key)}>{emoji}</button>
+    {#each CONTAINER_ICONS as [key, , label]}
+      <button type="button" role="radio" aria-checked={e.icon === key} aria-label={label} class={{ on: e.icon === key }} onclick={() => (e.icon = key)}><Glyph value={containerGlyph(key)} size={22} /></button>
     {/each}
   </div>
   <div class="two">

@@ -1,6 +1,8 @@
 <script lang="ts">
   // Diary: the entries on the left (search, tags, pinned first) and the open entry on the right.
-  // One entry per day; today's is ready to write in when nothing else is open.
+  // One entry per day. It opens on an empty page: pick an entry, or write today's.
+  import UiIcon from "$lib/ui/UiIcon.svelte";
+  import { moodIcon } from "$lib/ui/emojiIcons";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import Dialog from "$lib/ui/Dialog.svelte";
@@ -10,17 +12,17 @@
   import { placeTags, scoped } from "$lib/data/tags";
   import { list, versions } from "$lib/data/live.svelte";
   import {
-    deleteEntry, entryDateLabel, entryPreview, filterEntries, isSealed, moodFace, moodLabel, newEntry, restoreEntry, sortEntries,
+    DEFAULT_TAG, deleteEntry, entryDateLabel, entryPreview, filterEntries, isSealed, moodLabel, newEntry, restoreEntry, sortEntries,
     type DiaryNote,
   } from "$lib/data/journal";
   import { clock, isJalali } from "$lib/dates.svelte";
   import type { NoteTag } from "$lib/home/homeData.svelte";
   import Icon from "$lib/ui/Icon.svelte";
-  import Menu from "$lib/ui/Menu.svelte";
   import { sideScroll } from "$lib/ui/sideScroll";
   import { snackbar } from "$lib/ui/snackbar.svelte";
   import { lock } from "$lib/security/lock.svelte";
   import { rightClick } from "$lib/ui/rightClick.svelte";
+  import { putVoice, takeVoice } from "$lib/diary/voice";
 
   let notes = $state.raw<DiaryNote[]>([]);
   let tagRows = $state<NoteTag[]>([]);
@@ -60,7 +62,7 @@
     open = n;
     openKey++;
     // A private entry clicked in the list asks for the password right away
-    if (ask && n.isPrivate && n.id) lock.require("This diary entry is private.", n.id);
+    if (ask && n.isPrivate && n.id) lock.require("This journal entry is private.", n.id);
   }
 
   // Ctrl+N on this page
@@ -74,17 +76,21 @@
     const e = newEntry(dateId);
     return tags.length && !tags.some((t) => t.name === e.tag) ? { ...e, tag: tags[0].name } : e;
   };
-  /** A day's entry, or a new one for that day. */
+  /** A day's entry, or a new one for that day (the open one stays when it's that day already). */
   function openDay(dateId: string) {
+    if (open && open.dateId === dateId) return;
     show(notes.find((n) => n.dateId === dateId) ?? fresh(dateId));
   }
-  // Today by default; /diary?date=… (from Calendar) opens that day once the list is in
-  // (only when the address changes, not each time the list reloads after a save)
+  // /diary?date=… (from Calendar) opens that day once the list is in (only when the address changes, not
+  // each time the list reloads after a save); otherwise the page starts empty
   $effect(() => {
     if (!loaded) return;
     const d = page.url.searchParams.get("date");
-    untrack(() => openDay(d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= clock.today ? d : clock.today));
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= clock.today) untrack(() => openDay(d));
   });
+  /** Today already has an entry (or it's the one open): no "+ Today" */
+  const todayHas = $derived(notes.some((n) => n.dateId === clock.today));
+  const showToday = $derived(!todayHas && !(open && open.dateId === clock.today));
   // An entry that was still encrypted when it opened shows again once the password opened it
   $effect(() => {
     const o = open;
@@ -94,20 +100,29 @@
   });
   const isOpen = (n: DiaryNote) => !!open && (open.id ? open.id === n.id : open.dateId === n.dateId);
 
+  let editor: EntryEditor | undefined = $state();
   async function remove(n: DiaryNote) {
-    await deleteEntry(n);
-    snackbar.undo("Entry deleted", () => restoreEntry(n));
-    // Back to today (a fresh page if today's was the one deleted)
-    show(notes.find((x) => x.dateId === clock.today && x.id !== n.id) ?? fresh(clock.today));
+    // The open entry first stops saving itself (its draft is what Undo brings back)
+    const gone = isOpen(n) && editor ? await editor.retire() : n;
+    if (isOpen(n)) open = null;
+    await deleteEntry(gone);
+    // Its voice notes go with it, and come back with Undo
+    const voice = takeVoice(gone.dateId);
+    snackbar.undo("Entry deleted", async () => {
+      const back = await restoreEntry(gone);
+      putVoice(gone.dateId, voice);
+      // A new, still empty page for that day gives way to the entry that came back
+      if (open && !open.id && open.dateId === gone.dateId) show(back);
+    });
   }
   let tagDialogs: TagDialogs;
   const jalali = $derived(isJalali());
 
   // ---- Right-click (or hold) an entry or a tag
   async function patchEntry(n: DiaryNote, p: Partial<DiaryNote>) {
-    const next = { ...n, ...p };
-    await restoreEntry(next);
-    if (isOpen(n)) show(next);
+    // The open entry takes the change into its draft, so a save waiting there can't undo it
+    if (isOpen(n) && editor) editor.patch(p);
+    else await restoreEntry({ ...n, ...p });
   }
   const entryItems = (n: DiaryNote) => [
     { label: "Open", run: () => show(n, true) },
@@ -120,17 +135,29 @@
     } },
     { label: "Delete", danger: true, run: () => remove(n) },
   ];
+  // The open entry follows a renamed or deleted tag (or its next save would bring the old one back)
   const tagItems = (t: NoteTag) => [
-    { label: "Edit", run: () => tagDialogs.openEdit(t, (to) => { if (tagFilter === t.name) tagFilter = to; }) },
-    { label: "Delete", danger: true, run: () => tagDialogs.confirmDelete(t, () => { if (tagFilter === t.name) tagFilter = null; }) },
+    { label: "Edit", run: () => tagDialogs.openEdit(
+      t,
+      (to) => { if (tagFilter === t.name) tagFilter = to; editor?.retag(t.name, to); },
+      (to) => { if (tagFilter === to) tagFilter = t.name; editor?.retag(to, t.name); },
+    ) },
+    { label: "Delete", danger: true, run: () => {
+      const had = open?.tag === t.name;
+      tagDialogs.confirmDelete(
+        t,
+        () => { if (tagFilter === t.name) tagFilter = null; if (had) editor?.retag(t.name, DEFAULT_TAG); },
+        () => { if (had) editor?.retag(DEFAULT_TAG, t.name); },
+      );
+    } },
   ];
 </script>
 
 <div class="diary">
   <section class="card listing" aria-label="Entries">
     <header class="row">
-      <h1 class="spacer">Diary</h1>
-      <button class="btn" onclick={() => openDay(clock.today)}><Icon name="add" size={20} />Today</button>
+      <h1 class="spacer">Journal</h1>
+      {#if showToday}<button class="btn" onclick={() => openDay(clock.today)}><Icon name="add" size={20} />Today</button>{/if}
     </header>
     <input class="field search" type="search" placeholder="Search entries..." aria-label="Search entries" bind:value={query} dir="auto" />
     <div class="tags">
@@ -145,21 +172,12 @@
           onclick={() => (tagFilter = tagFilter === t.name ? null : t.name)}>{t.name}</button>
       {/each}
       </div>
-      {#if tags.length}
-        <Menu label="Tag options">
-          {#snippet items(close)}
-            <button onclick={() => { close(); tagDialogs.openNew(); }}>New tag…</button>
-            {#each tags as t (t.name)}
-              <button class="danger" onclick={() => { close(); tagDialogs.confirmDelete(t, () => { if (tagFilter === t.name) tagFilter = null; }); }}>Delete “{t.name}”</button>
-            {/each}
-          {/snippet}
-        </Menu>
-      {/if}
+      <button type="button" class="icon-btn add-tag" aria-label="New tag" title="New tag (right-click a tag to edit or delete it)" onclick={() => tagDialogs.openNew()}><Icon name="add" size={20} /></button>
     </div>
 
     <div class="entries">
       {#if loaded && !notes.length}
-        <p class="muted empty">No entries yet. Write about today to start.</p>
+        <p class="muted empty">No entries yet.</p>
       {:else if loaded && !shown.length}
         <p class="muted empty">No entries match.</p>
       {/if}
@@ -180,10 +198,10 @@
                 {#if n.isFavorite && !(n.isPrivate || isSealed(n))}<span class="heart"><Icon name="favorite" size={14} /></span>{/if}
                 <b class="spacer date" dir={jalali ? "rtl" : "auto"}>{entryDateLabel(n.dateId, jalali)}</b>
                 <!-- A private entry shows nothing about itself (no mood, favourite or tag) -->
-                {#if moodFace(n.mood) && !(n.isPrivate || isSealed(n))}<span aria-hidden="true">{moodFace(n.mood)}</span>{/if}
+                {#if moodIcon(n.mood) && !(n.isPrivate || isSealed(n))}<UiIcon name={moodIcon(n.mood)!} size={18} />{/if}
               </span>
               {#if n.isPrivate || isSealed(n)}
-                <span class="small muted locked"><Icon name="lock" size={13} /> Private entry</span>
+                <span class="small muted locked"><UiIcon name="lock-outline" size={14} /> Private entry</span>
               {:else}
                 {#if n.title.trim()}<span class="title" dir="auto">{n.title}</span>{/if}
                 {#if preview.trim()}<span class="small muted preview" dir="auto">{preview}</span>{/if}
@@ -202,6 +220,7 @@
   {#if open}
     {#key openKey}
       <EntryEditor
+        bind:this={editor}
         entry={open}
         {tags}
         onsaved={(row) => {
@@ -210,6 +229,14 @@
         onopenday={openDay}
         ondelete={remove} />
     {/key}
+  {:else}
+    <section class="card blank" aria-label="No entry open">
+      <span class="blank-icon"><Icon name="diary" size={44} /></span>
+      <p class="muted">{notes.length ? "Pick an entry from the list, or write about today." : "Write about today to start your journal."}</p>
+      <button class="btn filled" onclick={() => { openDay(clock.today); requestAnimationFrame(() => document.querySelector<HTMLElement>('section[aria-label="Entry"] textarea')?.focus()); }}>
+        {todayHas ? "Open today's entry" : "Write about today"}
+      </button>
+    </section>
   {/if}
 </div>
 
@@ -255,12 +282,32 @@
     font-size: 1.5rem;
     font-weight: 700;
   }
-  /* One line of tags that scrolls sideways; the ⋮ stays at the end */
+  /* One line of tags that scrolls sideways; the + stays at the end, level with the chips */
   .tags {
     display: flex;
     gap: 4px;
-    align-items: center;
+    align-items: flex-start;
     min-width: 0;
+  }
+  .add-tag {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px dashed var(--outline-variant);
+    color: var(--on-surface-variant);
+  }
+  .blank {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+  }
+  .blank-icon {
+    display: flex;
+    color: color-mix(in srgb, var(--primary) 60%, transparent);
   }
   .tag-row {
     flex: 1;

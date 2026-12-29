@@ -196,6 +196,7 @@ export interface ExerciseAchievement {
 export interface Milestone {
   id: string;
   group: string;
+  /** Its icon (one of Loom's own, uiIcons.ts) */
   emoji: string;
   title: string;
   description: string;
@@ -309,18 +310,18 @@ export function computeAchievements(exercises: Exercise[], templates: ExerciseTe
     id, group, emoji, title, description, current, target,
   });
   const milestones = [
-    m("first", "Workouts", "🏁", "First workout", "Finish your first exercise", n, 1),
-    m("days10", "Workouts", "💪", "10 workouts", "Work out on 10 different days", n, 10),
-    m("days50", "Workouts", "🔥", "50 workouts", "Work out on 50 different days", n, 50),
-    m("days100", "Workouts", "🏋️", "100 workouts", "Work out on 100 different days", n, 100),
-    m("days250", "Workouts", "👑", "250 workouts", "Work out on 250 different days", n, 250),
-    m("streak7", "Streaks", "📅", "Week streak", "Work out 7 days in a row", bestStreak, 7),
-    m("streak30", "Streaks", "🗓️", "Month streak", "Work out 30 days in a row", bestStreak, 30),
-    m("ton1", "Weight lifted", "🪨", "1 tonne", "Lift 1,000 kg in total", tonnage, 1_000),
-    m("ton10", "Weight lifted", "🏗️", "10 tonnes", "Lift 10,000 kg in total", tonnage, 10_000),
-    m("ton100", "Weight lifted", "🐘", "100 tonnes", "Lift 100,000 kg in total", tonnage, 100_000),
-    m("pr10", "PRs", "⭐", "10 PRs", "Beat your best 10 times", prs, 10),
-    m("pr50", "PRs", "🌟", "50 PRs", "Beat your best 50 times", prs, 50),
+    m("first", "Workouts", "flag-checkered", "First workout", "Finish your first exercise", n, 1),
+    m("days10", "Workouts", "arm-flex", "10 workouts", "Work out on 10 different days", n, 10),
+    m("days50", "Workouts", "fire", "50 workouts", "Work out on 50 different days", n, 50),
+    m("days100", "Workouts", "weight-lifter", "100 workouts", "Work out on 100 different days", n, 100),
+    m("days250", "Workouts", "crown", "250 workouts", "Work out on 250 different days", n, 250),
+    m("streak7", "Streaks", "calendar-week", "Week streak", "Work out 7 days in a row", bestStreak, 7),
+    m("streak30", "Streaks", "calendar-month-outline", "Month streak", "Work out 30 days in a row", bestStreak, 30),
+    m("ton1", "Weight lifted", "weight", "1 tonne", "Lift 1,000 kg in total", tonnage, 1_000),
+    m("ton10", "Weight lifted", "crane", "10 tonnes", "Lift 10,000 kg in total", tonnage, 10_000),
+    m("ton100", "Weight lifted", "elephant", "100 tonnes", "Lift 100,000 kg in total", tonnage, 100_000),
+    m("pr10", "PRs", "star", "10 PRs", "Beat your best 10 times", prs, 10),
+    m("pr50", "PRs", "star-shooting-outline", "50 PRs", "Beat your best 50 times", prs, 50),
   ];
   const month = today.slice(0, 7);
   return { exercises: per, milestones, prsThisMonth: per.reduce((a, x) => a + x.prs.filter((p) => p.date.startsWith(month)).length, 0) };

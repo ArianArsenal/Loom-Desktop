@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { mealGlyph } from "../ui/emojiIcons";
+  import Glyph from "../ui/Glyph.svelte";
   import { targetsFor, trainedOn } from "../data/body";
   import { number } from "../numbers";
   import { rightClick } from "../ui/rightClick.svelte";
@@ -146,7 +148,7 @@
           ...SLOTS.filter((x) => x !== slot).map((x) => ({ label: `Move to ${x}`, run: () => moveSlot(m, x) })),
           { label: "Delete", danger: true, run: () => del(m) },
         ], `${m.foodName} options`)}>
-          <span class="emoji" aria-hidden="true">{m.emoji}</span>
+          <span class="emoji" aria-hidden="true"><Glyph value={mealGlyph(m.emoji)} size={20} /></span>
           <span class="spacer text">
             <span class="row name-row"><span class="serving">{fmtNum(m.servings)} × {m.servingUnit || "serving"}</span><b class="name" dir="auto">{m.foodName}</b></span>
             <span class="small muted">{m.calories.toLocaleString("en")} kcal · P {m.protein} · C {m.carbs} · F {m.fats} g</span>

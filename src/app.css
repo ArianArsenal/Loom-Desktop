@@ -43,6 +43,13 @@ button {
   cursor: pointer;
 }
 
+/* Drop-down lists follow the theme (they opened black in the light theme) */
+select option,
+select optgroup {
+  background-color: var(--surface-container-high);
+  color: var(--on-surface);
+}
+
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
@@ -84,7 +91,7 @@ button {
   padding: 0 10px;
 }
 .btn.danger {
-  background: var(--error);
+  background: var(--danger, #E53935);
   color: #fff;
 }
 .btn.text.danger {
@@ -217,4 +224,84 @@ label.field-label {
   html[data-print-space] .find {
     display: none !important;
   }
+}
+
+/* Colours of Loom's own icons, by what they mean (UiIcon): a deeper shade on light, a lighter one on dark
+   (set per theme: the build turns light-dark() into something that needs a CSS color-scheme) */
+:root {
+  --tone-water: #2B9FD6;
+  --tone-drink: #C08A3E;
+  --tone-coffee: #8D6648;
+  --tone-wine: #B0475E;
+  --tone-sleep: #7C6BC4;
+  --tone-body: #1F9A8A;
+  --tone-journal: #A0724F;
+  --tone-workout: #E0663A;
+  --tone-food: #D48A1E;
+  --tone-apple: #D4534A;
+  --tone-done: #3C9A56;
+  --tone-birthday: #D6588A;
+  --tone-mood1: #DA5546;
+  --tone-mood2: #E38A35;
+  --tone-mood3: #C9A41E;
+  --tone-mood4: #7FAF3E;
+  --tone-mood5: #2FA866;
+  --tone-supplement: #C9557A;
+  --tone-skin: #CF7462;
+  --tone-task: #4E7FD1;
+  --tone-fast: #B7791F;
+  --tone-link: #3E86CF;
+  --tone-gold: #D19A0E;
+  --tone-fire: #E3622C;
+  --tone-protein: #C8574B;
+  --tone-carbs: #C08A3E;
+  --tone-fats: #C9A227;
+  --tone-sun: #E09A12;
+  --tone-calendar: #4E7FD1;
+  --tone-record: #D64545;
+  --tone-pdf: #D04A3C;
+  --tone-page: #5F7A8A;
+  --tone-habit: #8A5CC2;
+}
+:root[data-theme="dark"] {
+  --tone-water: #74C9F2;
+  --tone-drink: #E2B577;
+  --tone-coffee: #C49A78;
+  --tone-wine: #E08499;
+  --tone-sleep: #B4A6F0;
+  --tone-body: #62D0C1;
+  --tone-journal: #D6AB86;
+  --tone-workout: #F59C76;
+  --tone-food: #F2BA5C;
+  --tone-apple: #F08A80;
+  --tone-done: #7DCB90;
+  --tone-birthday: #F29BBE;
+  --tone-mood1: #F28B80;
+  --tone-mood2: #F4AE70;
+  --tone-mood3: #E8CC5C;
+  --tone-mood4: #A9D46E;
+  --tone-mood5: #6FD69A;
+  --tone-supplement: #EF8FAE;
+  --tone-skin: #F2A898;
+  --tone-task: #8FB2EE;
+  --tone-fast: #E2B25E;
+  --tone-link: #82B6EC;
+  --tone-gold: #F2C94C;
+  --tone-fire: #F79A6B;
+  --tone-protein: #EE8B80;
+  --tone-carbs: #E6BC7A;
+  --tone-fats: #EAD06A;
+  --tone-sun: #F5C451;
+  --tone-calendar: #8FB2EE;
+  --tone-record: #F28383;
+  --tone-pdf: #F08476;
+  --tone-page: #A2B8C4;
+  --tone-habit: #BE9BEA;
+}
+/* Cancel next to a red button: plain grey, so only the dangerous choice is coloured */
+.btn.text.neutral {
+  color: var(--on-surface-variant);
+}
+.btn.text.neutral:focus-visible {
+  outline-color: var(--outline);
 }

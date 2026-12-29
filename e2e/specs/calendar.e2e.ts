@@ -163,7 +163,7 @@ describe("Calendar", () => {
       await expect(dayCard()).toHaveText(expect.stringContaining("No routines logged."));
     });
     it("logs, changes and deletes sleep with Undo", async () => {
-      await btn(dayCard(), "🌙 Log Sleep...").click();
+      await btn(dayCard(), "Log Sleep...").click();
       const d = await topDialog();
       await d.$('button[aria-label="Rate 5"]').click();
       await btn(d, "Save").click();
@@ -178,7 +178,7 @@ describe("Calendar", () => {
     });
     it("logs a past weight without touching the profile", async () => {
       const before = await pref("bio_weight");
-      await btn(dayCard(), "⚖️ Log Weight...").click();
+      await btn(dayCard(), "Log Weight...").click();
       const d = await topDialog();
       await d.$('input[aria-label="Weight in kg"]').setValue("300");
       await expect(btn(d, "Save")).toBeDisabled();
@@ -190,7 +190,7 @@ describe("Calendar", () => {
       await expect(dayCard()).toHaveText(expect.stringContaining("Weight · 64.3 kg"));
     });
     it("logs measurements for that day", async () => {
-      await btn(dayCard(), "📏 Log Measurements...").click();
+      await btn(dayCard(), "Log Measurements...").click();
       const d = await topDialog();
       await d.$("#m-Waist").setValue("80");
       await btn(d, "Save").click();
@@ -215,7 +215,7 @@ describe("Calendar", () => {
       await expect(row).toBeExisting();
     });
     it("opens the journal for that day", async () => {
-      await btn(dayCard(), "📔 Write about this day...").click();
+      await btn(dayCard(), "Write about this day...").click();
       await browser.waitUntil(async () => (await browser.execute(() => location.pathname + location.search)) === `/diary?date=${yesterday()}`);
       await go("/calendar");
     });
@@ -244,10 +244,10 @@ describe("Calendar", () => {
       await panel().$('button[aria-label="Close"]').click();
       await expect($('button[aria-label="Birthdays, one is today"]')).toBeExisting();
       await dayBtn(today()).click();
-      await expect(dayCard()).toHaveText(expect.stringContaining("🎂 Sara turns 27"));
+      await expect(dayCard()).toHaveText(expect.stringContaining("Sara turns 27"));
       await expect(dayBtn(today())).toHaveAttribute("aria-label", expect.stringContaining("birthday: Sara"));
       await go("/");
-      await expect(card("Today")).toHaveText(expect.stringContaining("🎂 Sara turns 27"));
+      await expect(card("Today")).toHaveText(expect.stringContaining("Sara turns 27"));
       await go("/calendar");
     });
     it("adds a Jalali birthday and deletes one with Undo", async () => {

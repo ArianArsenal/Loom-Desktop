@@ -1,6 +1,6 @@
 // Colour roles from the phone's ui/theme/Theme.kt, as CSS variables on <html>.
 import { laptop, prefs } from "./prefs.svelte";
-import { isTestApp } from "./flavor";
+import { isFeaturesApp } from "./flavor";
 
 const SAGE = "#6B8E76";
 const ACCENT_WARM = "#DDBEA9";
@@ -60,7 +60,8 @@ function light(accent: string): Record<string, string> {
     "surface-container-high": "#ECEAE3", "surface-container-highest": "#E6E4DC",
     // Field borders dark enough to see (the phone's #B4B9B0 was 2:1 on white)
     outline: "#8E948B", "outline-variant": "#DCDDD5",
-    error: "#B3261E", "error-container": "#FBE3E1", "on-error-container": "#7A1C17",
+    // A real red: text and icons in #D32F2F, filled Delete buttons in #E53935 with white text
+    error: "#D32F2F", danger: "#E53935", "error-container": "#FBE3E1", "on-error-container": "#7A1C17",
     scrim: "rgba(0,0,0,.32)",
   };
 }
@@ -77,7 +78,8 @@ function dark(p: string, amoled: boolean): Record<string, string> {
     "surface-container-low": amoled ? "#080808" : "#1B1B1B", "surface-container": container,
     "surface-container-high": amoled ? "#151515" : "#242424", "surface-container-highest": amoled ? "#1C1C1C" : "#2C2C2C",
     outline: "#5E625C", "outline-variant": "#3A3C39",
-    error: "#F2B8B5", "error-container": "#5C1D1A", "on-error-container": "#F9DEDC",
+    // Brighter red text so it reads on dark grey; filled Delete buttons stay #E53935 with white text
+    error: "#FF6B6B", danger: "#E53935", "error-container": "#5C1D1A", "on-error-container": "#F9DEDC",
     scrim: "rgba(0,0,0,.5)",
   };
 }
@@ -118,7 +120,7 @@ export const isDarkTheme = () => {
 export function applyTheme() {
   const isDark = isDarkTheme();
   // Loom Test Features: purple unless an accent was picked, so it's never mistaken for the real Loom
-  const p = isTestApp && !prefs.int("accent_color", 0) ? "#7B4FB8" : accentHex(prefs.int("accent_color", 0));
+  const p = isFeaturesApp && !prefs.int("accent_color", 0) ? "#7B4FB8" : accentHex(prefs.int("accent_color", 0));
   const base = isDark ? dark(p, prefs.bool("amoled_black")) : light(p);
   const roles = festiveOn() ? festive(base, isDark) : base;
   const root = document.documentElement;

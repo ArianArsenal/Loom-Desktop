@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Sync window: the code (first time), waiting for the phone, choosing between the two versions
   // of anything changed on both, and what happened. Closing it stops listening.
+  import UiIcon from "../ui/UiIcon.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import { refreshAll } from "../launch";
   import { sync, fieldName, shown, counts, listDiff, type Choice, type Conflict, type Part } from "./sync.svelte";
@@ -135,7 +136,7 @@
       {/each}
     </div>
   {:else if st.stage === "done"}
-    <p class="ok" data-testid="sync-done">✓ Synced</p>
+    <p class="ok" data-testid="sync-done"><UiIcon name="check-circle" size={18} /> Synced</p>
     {#if st.summary}
       <p>On your phone: {counts(st.summary.phone)}.<br />On this laptop: {counts(st.summary.laptop)}.</p>
       {#if st.summary.filesIn || st.summary.filesOut}

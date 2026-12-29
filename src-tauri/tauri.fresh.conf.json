@@ -1,0 +1,28 @@
+{
+  "identifier": "com.arian.loom.fresh",
+  "productName": "Loom Fresh",
+  "app": {
+    "windows": [
+      {
+        "title": "Loom Fresh",
+        "width": 1200,
+        "height": 740,
+        "minWidth": 420,
+        "minHeight": 480,
+        "center": true,
+        "maximized": true,
+        "visible": false
+      }
+    ]
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks-fresh.nsh",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

@@ -56,6 +56,8 @@ export interface Block {
   galleryItems: GalleryItem[];
   pinnedTab: string;
   isLocked: boolean;
+  /** How far the line is indented (laptop only for now; absent = not indented) */
+  indent?: number;
   /** Date blocks: their own calendar, whatever Settings says (laptop only for now; absent = follow Settings) */
   dateSystem?: "JALALI" | "GREGORIAN";
   [other: string]: unknown;
@@ -178,18 +180,36 @@ export function moveBefore(blocks: Block[], id: string, beforeId: string | null)
   return tree;
 }
 /** Into the toggle or card just above it (as its last child). */
+/** How far a line is indented (laptop: a number on the block; the phone shows the line un-indented) */
+export const MAX_INDENT = 6;
+export const indentOf = (b: Block) => Math.max(0, Math.min(MAX_INDENT, Math.floor(Number(b.indent) || 0)));
+/** Tab: into the toggle or card just above (when it isn't indented itself), otherwise one step further in,
+ * at most one step deeper than the line above it. */
 export function indent(blocks: Block[], id: string): Block[] {
   const at = find(blocks, id);
   if (!at) return blocks;
   const [listRef, i] = locate(blocks, at.path);
   const prev = listRef[i - 1];
-  if (!prev || !CONTAINERS.includes(prev.type)) return blocks;
-  return update(removeBlock(blocks, id), prev.id, (p) => ({ ...p, children: [...p.children, at.block], isExpanded: true }));
+  if (!prev) return blocks;
+  const level = indentOf(at.block);
+  if (level === 0 && CONTAINERS.includes(prev.type)) {
+    return update(removeBlock(blocks, id), prev.id, (p) => ({ ...p, children: [...p.children, at.block], isExpanded: true }));
+  }
+  if (level >= MAX_INDENT || level > indentOf(prev)) return blocks;
+  return update(blocks, id, (b) => ({ ...b, indent: level + 1 }));
 }
-/** Out of its toggle or card, to just after it. */
+/** Shift+Tab: one step back out; a line that isn't indented leaves its toggle or card, to just after it. */
 export function outdent(blocks: Block[], id: string): Block[] {
   const at = find(blocks, id);
-  if (!at || at.path.length < 2) return blocks;
+  if (!at) return blocks;
+  const level = indentOf(at.block);
+  if (level > 0) {
+    return update(blocks, id, (b) => {
+      const { indent: _, ...rest } = b;
+      return (level > 1 ? { ...rest, indent: level - 1 } : rest) as Block;
+    });
+  }
+  if (at.path.length < 2) return blocks;
   let parent = blocks[at.path[0]];
   for (const i of at.path.slice(1, -1)) parent = parent.children[i];
   return insertAfter(removeBlock(blocks, id), parent.id, at.block);

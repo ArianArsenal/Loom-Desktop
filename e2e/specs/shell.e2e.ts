@@ -16,7 +16,7 @@ describe("App shell", () => {
       ["/health", "Health"],
       // Calendar's heading is the month shown
       ["/calendar", new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" })],
-      ["/diary", "Diary"],
+      ["/diary", "Journal"],
       ["/spaces", "Spaces"],
       ["/settings", "Settings"],
       ["/", "Good"],

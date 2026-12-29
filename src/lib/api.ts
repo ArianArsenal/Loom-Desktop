@@ -62,6 +62,8 @@ export const backupApi = {
   mediaAdd: (path: string) => invoke<string>("media_add", { path }),
   /** Pasted or dropped photo bytes (sent as they are, not as a list of numbers) */
   mediaAddBytes: (data: ArrayBuffer | Uint8Array, ext: string) => addRaw(data, ext, "image"),
+  /** A picture from a web address, downloaded into the media folder */
+  mediaAddUrl: (url: string) => invoke<string>("media_add_url", { url }),
   /** Any media kind: "image" | "video" | "audio" | "file"; returns [url, original file name] */
   mediaAddKind: (path: string, kind: string) => invoke<[string, string]>("media_add_kind", { path, kind }),
   mediaAddKindBytes: (data: ArrayBuffer | Uint8Array, ext: string, kind: string) => addRaw(data, ext, kind),

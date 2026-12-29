@@ -17,16 +17,20 @@
   let color = $state(SWATCHES[1]);
   let existing = $state<string[]>([]);
   let done: ((name: string) => void) | undefined;
+  let undone: ((name: string) => void) | undefined;
   export async function openNew(oncreated?: (name: string) => void) {
     done = oncreated;
+    undone = undefined;
     editing = null;
     name = "";
     color = SWATCHES[1];
     existing = await namesIn(scope);
     formOpen = true;
   }
-  export async function openEdit(tag: NoteTag, onedited?: (name: string) => void) {
+  /** `onedited(newName)` after saving; `onundone(newName)` when its Undo puts the old name back */
+  export async function openEdit(tag: NoteTag, onedited?: (name: string) => void, onundone?: (name: string) => void) {
     done = onedited;
+    undone = onundone;
     editing = tag;
     name = tag.name;
     color = /^#[0-9a-f]{6}$/i.test(tag.colorHex) ? tag.colorHex : SWATCHES[1];
@@ -45,7 +49,11 @@
     const was = editing;
     const undo = await editTag(scope, was, n, color.toUpperCase());
     done?.(n);
-    snackbar.undo("Tag saved", undo);
+    const back = undone;
+    snackbar.undo("Tag saved", async () => {
+      await undo();
+      back?.(n);
+    });
   }
 
   // ---- Delete

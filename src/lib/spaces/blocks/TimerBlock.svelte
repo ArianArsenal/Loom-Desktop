@@ -14,6 +14,8 @@
   let { block }: { block: Block } = $props();
   const ed = useEditor();
   const locked = $derived(ed.isReadOnly(block.id));
+  /** Locked: the cells can still be filled in, but rows and properties stay as they are */
+  const use = $derived(ed.canUse(block.id));
   const meta = $derived(timerMeta(block));
   const work = $derived(meta.mode !== "BREAK");
   const max = $derived((work ? meta.workMin : meta.breakMin) * 60);
@@ -115,8 +117,8 @@
 
 <div class={["timer", { brk: !work }]}>
   <div class="modes" role="radiogroup" aria-label="Session">
-    <button type="button" role="radio" aria-checked={work} class={{ on: work }} disabled={locked} onclick={() => setMode(true)}>Focus</button>
-    <button type="button" role="radio" aria-checked={!work} class={{ on: !work }} disabled={locked} onclick={() => setMode(false)}>Break</button>
+    <button type="button" role="radio" aria-checked={work} class={{ on: work }} disabled={!use} onclick={() => setMode(true)}>Focus</button>
+    <button type="button" role="radio" aria-checked={!work} class={{ on: !work }} disabled={!use} onclick={() => setMode(false)}>Break</button>
   </div>
   <div class="ring" role="timer" aria-label="{work ? 'Focus' : 'Break'} {mmss(left)} left">
     <svg viewBox="0 0 160 160" aria-hidden="true">
@@ -128,11 +130,11 @@
       <span class="small muted">{left === 0 ? (work ? "Time for a break" : "Break is over") : work ? "Focus" : "Break"}</span>
     </div>
   </div>
-  {#if !locked}
+  {#if use}
     <div class="ctrls">
       <button type="button" class="btn" onclick={toggle}>{running ? "Pause" : left === 0 ? "Restart" : left < max ? "Resume" : "Start"}</button>
       <button type="button" class="btn tonal" onclick={reset}>Reset</button>
-      <button type="button" class="btn text" onclick={() => ((focusMin = meta.workMin), (breakMin = meta.breakMin), (lengthsOpen = true))}>Set lengths</button>
+      {#if !locked}<button type="button" class="btn text" onclick={() => ((focusMin = meta.workMin), (breakMin = meta.breakMin), (lengthsOpen = true))}>Set lengths</button>{/if}
     </div>
     <div class="stats small">
       <label><input type="checkbox" checked={auto} onchange={(e) => laptop.set("pomo_auto", "bool", e.currentTarget.checked)} /> Go on to the next session by itself</label>

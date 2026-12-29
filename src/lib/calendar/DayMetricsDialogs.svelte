@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiIcon from "../ui/UiIcon.svelte";
   import { fromWeight, showHeight, showWeight, toWeight, weightText, weightUnit, imperial, fromLength, toLength, lengthUnit } from "$lib/units";
   // Calendar's sleep and weight dialogs for one day: set, change or delete (with Undo).
   import { logWeightOn, removeWeight, restoreWeight } from "../data/body";
@@ -64,7 +65,7 @@
   <p class="field-label">Recovery Rating</p>
   <div class="stars" role="radiogroup" aria-label="Recovery rating">
     {#each [1, 2, 3, 4, 5] as n}
-      <button type="button" role="radio" aria-checked={rating === n} aria-label="Rate {n}" class={{ on: n <= rating }} onclick={() => (rating = n)}>★</button>
+      <button type="button" role="radio" aria-checked={rating === n} aria-label="Rate {n}" class={{ on: n <= rating }} onclick={() => (rating = n)}><UiIcon name={n <= rating ? "star" : "star-outline"} tone={n <= rating ? "gold" : "muted"} size={28} /></button>
     {/each}
   </div>
 </Dialog>

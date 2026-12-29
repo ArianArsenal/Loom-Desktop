@@ -156,6 +156,18 @@ describe("Audit fixes", () => {
       await expect($('section[aria-label="Spaces list"]')).toBeExisting();
     });
 
+    it("with no space open and the list hidden, the list comes back from the corner button or the middle one", async () => {
+      await openSpace("SR");
+      await $('button[aria-label="Hide the spaces list"]').click();
+      await go("/spaces");
+      const empty = $('section[aria-label="No space open"]');
+      await empty.$('button.show-list').click();
+      await expect($('section[aria-label="Spaces list"]')).toBeExisting();
+      await $('button[aria-label="Hide the spaces list"]').click();
+      await btn(empty, "Show the spaces list").click();
+      await expect($('section[aria-label="Spaces list"]')).toBeExisting();
+    });
+
     it("drag-picks from the last line up to the first, scrolling the page on the way", async () => {
       const lines = Array.from({ length: 80 }, (_, i) => ({ id: `L${i}`, type: "TEXT", content: `Line ${i + 1}`, children: [] }));
       await makeSpace("LONG", "Long page", lines);
@@ -227,7 +239,9 @@ describe("Audit fixes", () => {
     it("Diary keeps its tag row at 1024×640", async () => {
       await resize(1024, 640);
       await go("/diary");
-      const h = await browser.execute(() => (document.querySelector('section[aria-label="Entry"] .tags') as HTMLElement).getBoundingClientRect().height);
+      await $('section[aria-label="No entry open"]').$(".//button").click();
+      await $('section[aria-label="Entry"] .top-row').waitForExist();
+      const h = await browser.execute(() => (document.querySelector('section[aria-label="Entry"] .top-row') as HTMLElement).getBoundingClientRect().height);
       expect(h).toBeGreaterThan(28);
       await resize(1280, 820);
     });
@@ -381,7 +395,7 @@ describe("Audit fixes", () => {
       await browser.waitUntil(async () => (await checksOf(1)).length === before.length);
       await btn($("main"), "New habit").click();
       const d = await topDialog();
-      await expect(d.$("#h-emoji")).toHaveAttribute("aria-label", "Icon ⭐");
+      await expect(d.$("#h-emoji")).toHaveAttribute("aria-label", "Icon mdi:star|#E5A50A");
       // No area picked yet (the first row of chips is the areas)
       expect(await browser.execute(() => document.querySelectorAll("dialog[open] .chips")[0].querySelectorAll(".chip.selected").length)).toBe(0);
       await btn(d, "Cancel").click();
@@ -458,7 +472,7 @@ describe("Audit fixes", () => {
     it("lists safety copies, and Undo after Erase all brings the data back", async () => {
       const tasksBefore = (await rows("tasks")).length;
       await go("/settings");
-      await btn($('section[aria-label="Danger zone"]'), "Erase all data Delete every task, log, entry, space and setting on this computer").click();
+      await btn($('section[aria-label="Danger zone"]'), "Erase all data Deletes everything on this computer").click();
       const d = await topDialog();
       await d.$("#erase-confirm").setValue("ERASE");
       await btn(d, "Erase everything").click();

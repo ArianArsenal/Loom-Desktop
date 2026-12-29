@@ -193,7 +193,9 @@ describe("Settings", () => {
 
   it("shows what's new in this version, and the earlier ones folded", async () => {
     const box = $("#updates details.whats-new");
-    await expect(box).toHaveAttribute("open");
+    // Folded, so Settings stays short; a click opens it
+    await expect(box).not.toHaveAttribute("open");
+    await box.$("summary").click();
     const version = (await $("#updates .ver").getText()).replace("This is Loom ", "");
     await expect(box.$("summary")).toHaveText(expect.stringContaining(`What's new in Loom ${version}`));
     await expect(box.$("section.group")).toBeDisplayed();
@@ -231,6 +233,57 @@ describe("Settings", () => {
     await go("/");
     await expect($("main h1")).toHaveText(expect.stringContaining("Sara"));
     await go("/settings");
+  });
+
+  it("adds a profile picture: moved and zoomed in a circle, shown in Settings and the sidebar, removed with Undo", async () => {
+    // (WebDriver can't use the system file picker: hand the hidden input a made-up 400×200 picture)
+    await browser.execute(async () => {
+      const c = document.createElement("canvas");
+      c.width = 400;
+      c.height = 200;
+      const x = c.getContext("2d")!;
+      x.fillStyle = "#E53935";
+      x.fillRect(0, 0, 200, 200);
+      x.fillStyle = "#1E88E5";
+      x.fillRect(200, 0, 200, 200);
+      const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+      const input = document.querySelector('input[aria-label="Choose a profile picture"]') as HTMLInputElement;
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], "me.png", { type: "image/png" }));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const d = await topDialog();
+    await expect(d).toHaveText(expect.stringContaining("Profile picture"));
+    const frame = d.$('div[aria-label^="Picture position"]');
+    await frame.waitForExist();
+    // A wide picture fills the circle's height and starts centred; dragging right shows more of the red half
+    await browser.waitUntil(async () => (await browser.execute(() => (document.querySelector("dialog[open] .frame img") as HTMLImageElement)?.naturalWidth)) === 400);
+    const left0 = await browser.execute(() => new DOMMatrix(getComputedStyle(document.querySelector("dialog[open] .frame img")!).transform).m41);
+    expect(left0).toBe(-120);
+    await browser.action("pointer").move({ origin: frame }).down().move({ origin: frame, x: 60, y: 0, duration: 100 }).up().perform();
+    const left1 = await browser.execute(() => new DOMMatrix(getComputedStyle(document.querySelector("dialog[open] .frame img")!).transform).m41);
+    expect(left1).toBe(-60);
+    await browser.execute(() => {
+      const z = document.querySelector('dialog[open] input[aria-label="Zoom"]') as HTMLInputElement;
+      z.value = "2";
+      z.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // 2× zoom: the 400×200 picture, 240 px high in the circle at 1×, is 960 px wide
+    await browser.waitUntil(async () => (await browser.execute(() => (document.querySelector("dialog[open] .frame img") as HTMLImageElement).getBoundingClientRect().width)) === 960);
+    await btn(d, "Save").click();
+    await browser.waitUntil(async () => !!(await pref("profile_photo")));
+    expect(await pref("profile_photo")).toMatch(/media_.*\.jpg$/);
+    await expect($('button[aria-label="Change profile picture"] img')).toBeExisting();
+    await expect($('nav a[aria-label="Your profile"] img')).toBeExisting();
+    // Remove, then Undo brings it back
+    const was = await pref("profile_photo");
+    await $('button[aria-label="Change profile picture"]').click({ button: "right" });
+    await $('.//div[@role="menu"]//button[normalize-space()="Remove picture"]').click();
+    await browser.waitUntil(async () => !(await pref("profile_photo")));
+    await expect($('nav a[aria-label="Your profile"] img')).not.toBeExisting();
+    await $('.//div[contains(@class,"snack")]//button[normalize-space()="Undo"]').click();
+    await browser.waitUntil(async () => (await pref("profile_photo")) === was);
   });
 
   it("sets the calendar, the first day of the week and when a new day starts", async () => {
@@ -282,7 +335,7 @@ describe("Settings", () => {
 
   it("erases everything only after typing ERASE, with a safety copy", async () => {
     expect((await rows("tasks")).length).toBeGreaterThan(0);
-    await btn($('section[aria-label="Danger zone"]'), "Erase all data Delete every task, log, entry, space and setting on this computer").click();
+    await btn($('section[aria-label="Danger zone"]'), "Erase all data Deletes everything on this computer").click();
     const d = await topDialog();
     await expect(btn(d, "Erase everything")).toBeDisabled();
     await d.$("#erase-confirm").setValue("erase");

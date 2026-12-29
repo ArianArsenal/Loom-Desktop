@@ -1,15 +1,22 @@
 <script lang="ts">
-  // A list of blocks (the page, or what's inside a toggle or card), numbered lists counted per run.
+  // A list of blocks (the page, or what's inside a toggle or card), numbered lists counted per run and per
+  // indent level (a deeper line between two numbered ones doesn't restart the count).
   // A very long page draws its first 150 blocks, then more as you scroll near the end (laptop).
-  import type { Block } from "../data/spaces";
+  import { indentOf, type Block } from "../data/spaces";
   import BlockRow from "./BlockRow.svelte";
   import { useEditor } from "./editorState.svelte";
 
   let { blocks, depth = 0 }: { blocks: Block[]; depth?: number } = $props();
   const ed = useEditor();
   const numbers = $derived.by(() => {
-    let n = 0;
-    return blocks.map((b) => (b.type === "NUMBER" ? ++n : ((n = 0), 0)));
+    const count: number[] = [];
+    return blocks.map((b) => {
+      const l = indentOf(b);
+      count.length = Math.min(count.length, l + 1);
+      if (b.type === "NUMBER") return (count[l] = (count[l] ?? 0) + 1);
+      count[l] = 0;
+      return 0;
+    });
   });
   const STEP = 150;
   let limit = $state(STEP);

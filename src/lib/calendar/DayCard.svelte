@@ -4,11 +4,11 @@
   // skincare, sleep / weight / measurements, tasks and the journal entry. Past days can be edited.
   import { targetsFor, trainedOn } from "../data/body";
   import { goto } from "$app/navigation";
-  import { birthdayLine, type Birthday } from "../data/birthdays";
+  import { turns, type Birthday } from "../data/birthdays";
   import { tasksOfDay } from "../data/calendar";
   import { fmtNum, removeMeal, restoreMeal, setTotals, type ConsumedFoodLog } from "../data/food";
   import { containers, logContainer, selectedContainer, takeLastDrink } from "../data/hydration";
-  import { entryPreview, moodFace, moodLabel, type DiaryNote } from "../data/journal";
+  import { entryPreview, moodLabel, type DiaryNote } from "../data/journal";
   import { decodeList, list, versions } from "../data/live.svelte";
   import { emptyRecord, getRecord, type DailyRecord } from "../data/records";
   import { productNames, roster, setRoutineDone, stepId, supplementScheduled, toggleStep, toggleSupplement, type SkincareRoutine } from "../data/routines";
@@ -16,6 +16,8 @@
   import { timeRank } from "../data/supplements";
   import { setCheck, status, type Habit, type HabitCheck } from "../data/habits";
   import Glyph from "../ui/Glyph.svelte";
+  import UiIcon from "../ui/UiIcon.svelte";
+  import { mealGlyph, moodIcon, timeOfUseGlyph } from "../ui/emojiIcons";
   import { deleteTask, restoreTask, setStatus, toggleDone, type Task } from "../data/tasks";
   import { rightClick } from "../ui/rightClick.svelte";
   import TaskEditor from "../home/TaskEditor.svelte";
@@ -173,7 +175,9 @@
     <h2 class="spacer" dir={jalali ? "rtl" : "auto"}>{homeDateLabel(dateId)}</h2>
     <button class="icon-btn" aria-label="Close day" onclick={onclose}><Icon name="close" size={20} /></button>
   </header>
-  {#if birthdays.length}<p class="bday">{birthdayLine(birthdays, dateId)}</p>{/if}
+  {#if birthdays.length}
+    <p class="bday">{#each birthdays as b, i (b.id)}{#if i} · {/if}<UiIcon name="cake-variant-outline" size={16} /> <span dir="auto">{b.name}</span>{#if turns(b, dateId)}{` turns ${turns(b, dateId)}`}{/if}{/each}</p>
+  {/if}
 
   {#if ready}
     <div class="row fuel">
@@ -198,7 +202,7 @@
         {#if !future}
         <div class="row tight">
           <button class="icon-btn mini" aria-label="Remove last drink" onclick={async () => { const { label, undo } = await takeLastDrink(dateId, waterStep); snackbar.undo(label, undo); }}><Icon name="remove" size={16} /></button>
-          <span aria-hidden="true">💧</span>
+          <UiIcon name="water" />
           <button class="icon-btn mini" aria-label="Add {waterStep} ml water" onclick={addWater}><Icon name="add" size={16} /></button>
         </div>
         {/if}
@@ -215,7 +219,7 @@
           { label: "Remove", danger: true, run: () => delMeal(m) },
         ], `${m.foodName} options`)}>
           <button class="entry" onclick={() => { details = m; detailsOpen = true; }}>
-            <span aria-hidden="true">{m.emoji}</span>
+            <span aria-hidden="true"><Glyph value={mealGlyph(m.emoji)} size={16} /></span>
             <!-- The name keeps its own direction; the calories stay right after it -->
             <span class="ellipsis"><bdi>{m.foodName}</bdi></span>
             <span class="small">· {m.calories.toLocaleString("en")} kcal</span>
@@ -308,7 +312,7 @@
           {@const done = steps.has(stepId(r.name, pr.name))}
           <button class={["tick", { done }]} role="checkbox" aria-checked={done} onclick={() => toggleStep(r.name, pr.name, names, dateId)}>
             <Icon name={done ? "checkCircle" : "circle"} size={16} />
-            <span aria-hidden="true" class="small">{pr.timeOfUseEmoji}</span>
+            <span aria-hidden="true" class="small"><Glyph value={timeOfUseGlyph(pr.timeOfUseEmoji)} size={14} /></span>
             <span class="spacer" dir="auto">{pr.name}</span>
           </button>
         {/each}
@@ -321,20 +325,20 @@
     <div class="sec">
       <span class="label">Daily Metrics</span>
       <button class="metric" onclick={() => metrics.openSleep(record)} {@attach rightClick(() => [{ label: record.sleepHours > 0 ? "Edit sleep" : "Log sleep", run: () => metrics.openSleep(record) }], "Sleep options")}>
-        <span aria-hidden="true">🌙</span>
+        <UiIcon name="weather-night" />
         {#if record.sleepHours > 0}
           <span class="spacer">Sleep · {record.sleepHours.toFixed(1)}h</span>
           {#if record.sleepRating > 0}
-            <span class="stars" aria-label="{record.sleepRating} of 5">{#each [1, 2, 3, 4, 5] as n}<span class={{ on: n <= record.sleepRating }}>★</span>{/each}</span>
+            <span class="stars" aria-label="{record.sleepRating} of 5">{#each [1, 2, 3, 4, 5] as n}<UiIcon name={n <= record.sleepRating ? "star" : "star-outline"} tone={n <= record.sleepRating ? "gold" : "muted"} size={14} />{/each}</span>
           {/if}
         {:else}<span class="spacer link">Log Sleep...</span>{/if}
       </button>
       <button class="metric" onclick={() => metrics.openWeight(record)} {@attach rightClick(() => [{ label: record.weightLogKg > 0 ? "Edit weight" : "Log weight", run: () => metrics.openWeight(record) }], "Weight options")}>
-        <span aria-hidden="true">⚖️</span>
+        <UiIcon name="scale-bathroom" />
         {#if record.weightLogKg > 0}<span class="spacer">Weight · {showWeight(record.weightLogKg)}</span>{:else}<span class="spacer link">Log Weight...</span>{/if}
       </button>
       <button class="metric" onclick={() => (measureOpen = true)}>
-        <span aria-hidden="true">📏</span>
+        <UiIcon name="tape-measure" />
         {#if measureSummary}<span class="spacer ellipsis2">Measurements · {measureSummary}</span>{:else}<span class="spacer link">Log Measurements...</span>{/if}
       </button>
     </div>
@@ -363,7 +367,7 @@
       <div class="sec">
         <span class="label">Journal</span>
         <button class="metric" onclick={() => goto(`/diary?date=${dateId}`)}>
-          <span aria-hidden="true">{(journal && moodFace(journal.mood)) || "📔"}</span>
+          <UiIcon name={(journal && moodIcon(journal.mood)) || "book-open-variant"} />
           <span class={["spacer", "ellipsis", { link: !journal }]} dir="auto">{journalText}</span>
         </button>
       </div>
@@ -387,7 +391,7 @@
 <Dialog bind:open={detailsOpen} title="Meal Details" confirmText={null} dismissText="Close">
   {#snippet extra()}{#if details}<button type="button" class="btn text danger" onclick={() => delMeal(details!)}>Remove</button>{/if}{/snippet}
   {#if details}
-    <p><b dir="auto">{details.emoji} {details.foodName}</b></p>
+    <p><b dir="auto"><Glyph value={mealGlyph(details.emoji)} size={18} /> {details.foodName}</b></p>
     <p class="small muted">{fmtNum(details.servings)} × {details.servingUnit} · {formatClock(details.timestamp)}</p>
     <div class="macros">
       <div><b>{details.calories}</b><span class="small muted">kcal</span></div>
@@ -556,12 +560,9 @@
   .link {
     color: var(--primary);
   }
-  .stars span {
-    color: color-mix(in srgb, var(--on-surface-variant) 30%, transparent);
-    font-size: 0.7rem;
-  }
-  .stars span.on {
-    color: #ffd700;
+  .stars {
+    display: inline-flex;
+    gap: 1px;
   }
   .macros {
     display: grid;

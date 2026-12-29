@@ -1,6 +1,9 @@
 <script lang="ts">
-  // One journal entry (the phone's NoteEditor): its day, mood, feelings, the day's facts, tag, title and
-  // text / checklist / photo blocks. Saves itself half a second after each change, and when it closes.
+  // One journal entry (the phone's NoteEditor): its day, then one compact row of mood, feelings and tag, the
+  // day's facts, title, voice notes and text / checklist / photo blocks. Saves itself half a second after
+  // each change, and when it closes.
+  import UiIcon from "../ui/UiIcon.svelte";
+  import { MOOD_ICONS } from "../ui/emojiIcons";
   import { lock } from "$lib/security/lock.svelte";
   import { autosize } from "$lib/ui/autosize";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
@@ -9,7 +12,7 @@
   import { clock } from "../dates.svelte";
   import { list, uuid, versions } from "../data/live.svelte";
   import {
-    cleanText, daySummary, DEFAULT_TAG, entryDateLabel, entryOn, FACES, FEELINGS, hasContent, isSealed, LABELS, saveEntry,
+    cleanText, daySummary, DEFAULT_TAG, entryDateLabel, entryOn, FEELINGS, hasContent, isSealed, LABELS, saveEntry,
     summaryParts, type DiaryNote, type NoteBlock,
   } from "../data/journal";
   import { getRecord, type DailyRecord } from "../data/records";
@@ -20,11 +23,11 @@
   import { goto } from "$app/navigation";
   import { onFlush } from "../flush";
   import Icon from "../ui/Icon.svelte";
-  import { sideScroll } from "../ui/sideScroll";
+  import Menu from "../ui/Menu.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
   import PhotoBlock from "./PhotoBlock.svelte";
   import VoiceNotes from "./VoiceNotes.svelte";
-  import { laptop } from "../prefs.svelte";
+  import { moveVoice } from "./voice";
   import { rightClick } from "../ui/rightClick.svelte";
   import TagDialogs from "./TagDialogs.svelte";
 
@@ -77,13 +80,16 @@
   let saving: Promise<void> = Promise.resolve();
   // Once deleted, nothing may save it back
   let deleted = false;
-  /** Saves when something changed (a new entry only once it has content); one save at a time. */
-  function saveNow() {
+  /** Saves when something changed (a new entry only once it has content, or when `force`d: a voice note
+   * was recorded on it); one save at a time. */
+  function saveNow(force = false) {
     if (sealed || deleted) return saving;
     saving = saving.then(async () => {
+      if (deleted) return;
       const d = draft();
       const text = JSON.stringify(d);
-      if (text === lastSaved || (d.id === 0 && !hasContent(d))) return;
+      if (d.id !== 0 && text === lastSaved) return;
+      if (d.id === 0 && !hasContent(d) && !force) return;
       const row = await saveEntry(d);
       lastSaved = JSON.stringify({ ...d, id: row.id });
       savedAt = row.timestamp;
@@ -107,9 +113,24 @@
     saveNow();
   });
   export const flush = () => saveNow();
+  /** The entry is being deleted: nothing saves it again (a recording under way is dropped); its last draft. */
+  export async function retire(): Promise<DiaryNote> {
+    deleted = true;
+    voice?.discard();
+    await saving;
+    return draft();
+  }
+  /** A change made from outside (the list's right-click: pin, favourite, private), kept with the draft */
+  export function patch(p: Partial<DiaryNote>) {
+    Object.assign(note, p);
+  }
+  /** A tag was renamed or deleted elsewhere: this entry follows (or the next save would bring it back) */
+  export function retag(from: string, to: string) {
+    if (note.tag === from) note.tag = to;
+  }
 
   // ---- The day's facts
-  let summary = $state<string[]>([]);
+  let summary = $state<{ icon: string; text: string }[]>([]);
   $effect(() => {
     const id = note.dateId;
     versions.of("daily_records");
@@ -132,14 +153,16 @@
     if (other && other.id !== note.id) {
       otherDay = id;
       otherOpen = true;
-    } else note.dateId = id;
+    } else {
+      // Its voice notes go with it
+      moveVoice(note.dateId, id);
+      note.dateId = id;
+    }
   }
 
   // ---- Blocks
   let focused = $state<string | null>(null);
 
-  // ---- Laptop only: photos side by side
-  const grid = $derived(laptop.bool("diary_photo_grid"));
   const els: Record<string, HTMLTextAreaElement | HTMLInputElement> = {};
   async function focusBlock(id: string, at: number | "end" = "end") {
     await tick();
@@ -187,19 +210,6 @@
       }
     }
   }
-  /** The checklist button: the current line becomes a checklist item (or back), or a new item is added. */
-  function toggleChecklist() {
-    const i = focused ? indexOf(focused) : -1;
-    const b = blocks[i];
-    if (b && (b.type === "text" || b.type === "check")) {
-      setBlock(b.id, { type: b.type === "text" ? "check" : "text" });
-      focusBlock(b.id);
-      return;
-    }
-    const item: NoteBlock = { id: uuid(), type: "check", content: "", isChecked: false };
-    blocks.splice(i >= 0 ? i + 1 : blocks.length, 0, item);
-    focusBlock(item.id);
-  }
   /** Clicking below the last block: type at the end. */
   function typeAtEnd() {
     const lastBlock = blocks.at(-1);
@@ -245,11 +255,55 @@
     focused = null;
     snackbar.undo("Photo removed", () => blocks.splice(Math.min(i, blocks.length), 0, b));
   }
+  const emptyText = (b: NoteBlock | undefined) => !!b && b.type === "text" && !cleanText(b.content).trim();
+  /** Two empty lines in a row (left where a photo was) become one */
+  function tidy() {
+    for (let k = blocks.length - 1; k > 0; k--) if (emptyText(blocks[k]) && emptyText(blocks[k - 1]) && blocks[k].id !== focused) blocks.splice(k, 1);
+  }
+  /** Puts the photo before the block now at `index` (blocks.length: at the end). */
+  function movePhotoTo(b: NoteBlock, index: number) {
+    const i = indexOf(b.id);
+    if (i < 0 || index === i || index === i + 1) return;
+    const [x] = blocks.splice(i, 1);
+    blocks.splice(index > i ? index - 1 : index, 0, x);
+    tidy();
+  }
+  /** Move up / down (right-click): past the next line with something on it */
   function movePhoto(b: NoteBlock, by: number) {
     const i = indexOf(b.id);
-    const j = i + by;
+    let j = i + by;
+    while (j > 0 && j < blocks.length - 1 && emptyText(blocks[j])) j += by;
     if (j < 0 || j >= blocks.length) return;
-    [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+    movePhotoTo(b, by > 0 ? j + 1 : j);
+  }
+
+  // ---- Dragging a photo: a line shows where it lands
+  let editorEl: HTMLElement | undefined = $state();
+  let blocksEl: HTMLDivElement | undefined = $state();
+  let drop = $state<{ index: number; top: number; left: number; width: number } | null>(null);
+  function dropSpot(id: string, y: number) {
+    if (!blocksEl) return null;
+    const host = blocksEl.getBoundingClientRect();
+    const els = [...blocksEl.querySelectorAll<HTMLElement>(":scope > [data-bid]")].filter((el) => el.dataset.bid !== id);
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      if (y < r.top + r.height / 2) return { index: indexOf(el.dataset.bid!), top: r.top - host.top - 2, left: r.left - host.left, width: r.width };
+    }
+    const r = els.at(-1)?.getBoundingClientRect();
+    return { index: blocks.length, top: (r ? r.bottom : host.top) - host.top + 1, left: r ? r.left - host.left : 0, width: r ? r.width : host.width };
+  }
+  function dragPhoto(b: NoteBlock, phase: "move" | "end" | "cancel", y: number) {
+    if (phase === "cancel") return void (drop = null);
+    if (phase === "move") {
+      drop = dropSpot(b.id, y);
+      // Near the top or bottom edge the entry scrolls
+      const r = editorEl?.getBoundingClientRect();
+      if (r && editorEl) editorEl.scrollTop += y < r.top + 40 ? -14 : y > r.bottom - 40 ? 14 : 0;
+      return;
+    }
+    const at = drop ?? dropSpot(b.id, y);
+    drop = null;
+    if (at) movePhotoTo(b, at.index);
   }
 
   const edited = $derived(
@@ -266,16 +320,24 @@
   const missingTag = $derived(note.tag && !tags.some((t) => t.name === note.tag) ? note.tag : null);
   let tagDialogs: TagDialogs;
   const tagColor = (t: NoteTag) => (/^#[0-9a-f]{6}$/i.test(t.colorHex) ? t.colorHex : "var(--primary)");
+  const currentColor = $derived(tags.find((t) => t.name === note.tag) ? tagColor(tags.find((t) => t.name === note.tag)!) : "var(--primary)");
+  const toggleFeeling = (f: string) => (feelings = feelings.includes(f) ? feelings.filter((x) => x !== f) : [...feelings, f]);
+
+  // ---- Voice notes: the mic in the bar records, the notes show under the title
+  let voice: VoiceNotes | undefined = $state();
+  let recording = $state(false);
+  let seconds = $state(0);
+  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 </script>
 
-<section class="card editor" aria-label="Entry" onpaste={onPaste}>
+<section class="card editor" aria-label="Entry" onpaste={onPaste} bind:this={editorEl}>
   {#if sealed}
     <header class="bar"><h2 class="spacer">{entryDateLabel(note.dateId)}</h2></header>
-    <p class="muted locked">🔒 This private entry was locked on your phone with a key that never leaves it, so it can't be opened on this computer. Open it on your phone.</p>
+    <p class="muted locked"><UiIcon name="lock-outline" /> This private entry was locked on your phone with a key that never leaves it, so it can't be opened on this computer. Open it on your phone.</p>
   {:else if hidden}
     <header class="bar"><h2 class="spacer">{entryDateLabel(note.dateId)}</h2></header>
-    <p class="muted locked">🔒 This entry is private.</p>
-    <button class="btn" onclick={() => lock.require("This diary entry is private.", entry.id)}>Unlock</button>
+    <p class="muted locked"><UiIcon name="lock-outline" /> This entry is private.</p>
+    <button class="btn" onclick={() => lock.require("This journal entry is private.", entry.id)}>Unlock</button>
   {:else}
     <header class="bar">
       <label class="day">
@@ -284,63 +346,78 @@
         <input type="date" class="hidden-date" value={note.dateId} max={clock.today} aria-label="Entry day" onchange={(e) => changeDay(e.currentTarget.value)} />
       </label>
       <div class="spacer"></div>
+      {#if !note.isPrivate}
+        {#if recording}
+          <button class="btn rec" aria-label="Stop recording" onclick={() => voice?.toggle()}><Icon name="stop" size={18} />{mmss(seconds)}</button>
+        {:else}
+          <button class="icon-btn" title="Record a voice note" aria-label="Record a voice note" onclick={() => voice?.toggle()}><Icon name="mic" size={20} /></button>
+        {/if}
+      {/if}
       <button class="icon-btn" title="Add photo" aria-label="Add photo" onclick={addPhoto}><Icon name="image" size={20} /></button>
-      <button class="icon-btn" title="Checklist item" aria-label="Checklist item" onmousedown={(e) => e.preventDefault()} onclick={toggleChecklist}><Icon name="checklist" size={20} /></button>
       <button class={["icon-btn", { on: note.isPinned }]} title={note.isPinned ? "Unpin" : "Pin"} aria-label={note.isPinned ? "Unpin" : "Pin"} aria-pressed={note.isPinned} onclick={() => (note.isPinned = !note.isPinned)}><Icon name="pin" size={20} /></button>
       <button class={["icon-btn", { on: note.isPrivate }]} title={note.isPrivate ? "Make not private" : "Make private"} aria-label={note.isPrivate ? "Make not private" : "Make private"} aria-pressed={note.isPrivate} onclick={togglePrivate}><Icon name="lock" size={20} /></button>
       <button class={["icon-btn", "fav", { on: note.isFavorite }]} title={note.isFavorite ? "Remove favourite" : "Favourite"} aria-label={note.isFavorite ? "Remove favourite" : "Favourite"} aria-pressed={note.isFavorite} onclick={() => (note.isFavorite = !note.isFavorite)}><Icon name={note.isFavorite ? "favorite" : "favoriteBorder"} size={20} /></button>
-      {#if note.id}<button class="icon-btn" title="Delete entry" aria-label="Delete entry" onclick={async () => {
-            deleted = true;
-            await saving;
-            ondelete(draft());
-          }}><Icon name="delete" size={20} /></button>{/if}
+      {#if note.id}<button class="icon-btn" title="Delete entry" aria-label="Delete entry" onclick={async () => ondelete(await retire())}><Icon name="delete" size={20} /></button>{/if}
     </header>
 
-    <div class="moods" role="radiogroup" aria-label="Mood">
-      {#each FACES as face, i}
-        <button type="button" role="radio" aria-checked={note.mood === i + 1} aria-label="Mood {LABELS[i]}" title={LABELS[i]} class={{ on: note.mood === i + 1 }} onclick={() => (note.mood = note.mood === i + 1 ? 0 : i + 1)}>{face}</button>
-      {/each}
-    </div>
-    <div class="chips">
-      {#each FEELINGS as f}
-        <button type="button" class={["chip", { selected: feelings.includes(f) }]} aria-pressed={feelings.includes(f)} onclick={() => (feelings = feelings.includes(f) ? feelings.filter((x) => x !== f) : [...feelings, f])}>{f}</button>
-      {/each}
+    <div class="top-row">
+      <div class="moods" role="radiogroup" aria-label="Mood">
+        {#each MOOD_ICONS as _, i}
+          <button type="button" role="radio" aria-checked={note.mood === i + 1} aria-label="Mood {LABELS[i]}" title={LABELS[i]} class={{ on: note.mood === i + 1 }} onclick={() => (note.mood = note.mood === i + 1 ? 0 : i + 1)}><UiIcon name={MOOD_ICONS[i]} size={24} /></button>
+        {/each}
+      </div>
+      <span class="vsep"></span>
+      <Menu label="Feelings" btnClass={`chip pick ${feelings.length ? "selected" : ""}`}>
+        {#snippet face()}<span class="pick-text">{feelings.length ? feelings.join(", ") : "Feelings"}</span><Icon name="expand" size={18} />{/snippet}
+        {#snippet items()}
+          {#each FEELINGS as f}
+            <button type="button" role="menuitemcheckbox" aria-checked={feelings.includes(f)} onclick={() => toggleFeeling(f)}>
+              <span class="tick">{#if feelings.includes(f)}<Icon name="check" size={18} />{/if}</span>{f}
+            </button>
+          {/each}
+        {/snippet}
+      </Menu>
+      <Menu label="Tag: {note.tag}" btnClass="chip pick tag-pick">
+        {#snippet face()}<span class="dot" style:background={currentColor}></span><span class="pick-text">{note.tag}</span><Icon name="expand" size={18} />{/snippet}
+        {#snippet items(close)}
+          {#if missingTag}
+            <button type="button" role="menuitemradio" aria-checked="true" title="This tag isn't in your tag list; pick another to change it"><span class="tick"><Icon name="check" size={18} /></span>{missingTag}</button>
+          {/if}
+          {#each tags as t (t.name)}
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={note.tag === t.name}
+              title="Right-click or hold to edit or delete"
+              onclick={() => { note.tag = t.name; close(); }}
+              {@attach rightClick(() => [
+                { label: "Edit", run: () => tagDialogs.openEdit(t, (to) => retag(t.name, to), (to) => retag(to, t.name)) },
+                { label: "Delete", danger: true, run: () => {
+                  const had = note.tag === t.name;
+                  tagDialogs.confirmDelete(t, () => { if (had) note.tag = DEFAULT_TAG; }, () => { if (had) note.tag = t.name; });
+                } },
+              ], `Tag ${t.name}`)}>
+              <span class="tick">{#if note.tag === t.name}<Icon name="check" size={18} />{/if}</span><span class="dot" style:background={tagColor(t)}></span>{t.name}
+            </button>
+          {/each}
+          <button type="button" onclick={() => { close(); tagDialogs.openNew((name) => (note.tag = name)); }}><span class="tick"><Icon name="add" size={18} /></span>New tag…</button>
+        {/snippet}
+      </Menu>
     </div>
     {#if summary.length}
-      <div class="facts" aria-label="The day">{#each summary as part}<span>{part}</span>{/each}</div>
+      <div class="facts" aria-label="The day">{#each summary as part}<span><UiIcon name={part.icon} size={15} /> {part.text}</span>{/each}</div>
     {/if}
-    <div class="chips tags" {@attach sideScroll}>
-      <button type="button" class="chip" onclick={() => tagDialogs.openNew((name) => (note.tag = name))}>+ New Tag</button>
-      {#if missingTag}<button type="button" class="chip tag selected" aria-pressed="true" title="This tag isn't in your tag list; pick another to change it">{missingTag}</button>{/if}
-      {#each tags as t (t.name)}
-        <button
-          type="button"
-          class={["chip", "tag", { selected: note.tag === t.name }]}
-          style:--tag={tagColor(t)}
-          aria-pressed={note.tag === t.name}
-          title="Right-click or hold to edit or delete"
-          onclick={() => (note.tag = t.name)}
-          {@attach rightClick(() => [
-            { label: "Edit", run: () => tagDialogs.openEdit(t, (to) => { if (note.tag === t.name) note.tag = to; }) },
-            { label: "Delete", danger: true, run: () => {
-              const had = note.tag === t.name;
-              tagDialogs.confirmDelete(t, () => { if (had) note.tag = DEFAULT_TAG; }, () => { if (had) note.tag = t.name; });
-            } },
-          ], `Tag ${t.name}`)}>{t.name}</button>
-      {/each}
-    </div>
     <hr />
     <input class="title" placeholder="Title (optional)" aria-label="Title" bind:value={note.title} dir="auto" />
     {#if edited}<p class="small muted edited">Last edited: {edited}</p>{/if}
+    {#if !note.isPrivate}
+      <VoiceNotes bind:this={voice} dateId={note.dateId} bind:recording bind:seconds onadded={() => saveNow(true)} />
+    {/if}
 
-    <div class="row fmt">
-      <span class="spacer"></span>
-      <label class="small muted"><input type="checkbox" checked={grid} onchange={(e) => laptop.set("diary_photo_grid", "bool", e.currentTarget.checked)} /> Photos side by side</label>
-    </div>
-    <div class={["blocks", { grid }]}>
+    <div class="blocks" bind:this={blocksEl}>
       {#each blocks as b, i (b.id)}
         {#if b.type === "check"}
-          <div class="check">
+          <div class="check" data-bid={b.id}>
             <button type="button" class="box" role="checkbox" aria-checked={!!b.isChecked} aria-label={b.isChecked ? "Done" : "Not done"} onclick={() => setBlock(b.id, { isChecked: !b.isChecked })}>
               <Icon name={b.isChecked ? "checkCircle" : "circle"} size={22} />
             </button>
@@ -363,9 +440,11 @@
             onselect={() => (focused = focused === b.id ? null : b.id)}
             onchange={(nb) => setBlock(b.id, nb)}
             onmove={(by) => movePhoto(b, by)}
+            ondrag={(phase, _x, y) => dragPhoto(b, phase, y)}
             ondelete={() => removePhoto(b)} />
         {:else}
-          <textarea
+          <!-- Its own box, so it narrows beside a photo on the left or right -->
+          <div class="tw" data-bid={b.id}><textarea
             class="text"
             rows="1"
             use:autosize={b.content}
@@ -376,12 +455,12 @@
             bind:this={els[b.id]}
             onfocus={() => (focused = b.id)}
             oninput={(e) => setBlock(b.id, { content: e.currentTarget.value })}
-            onkeydown={(e) => onKey(e, b)}></textarea>
+            onkeydown={(e) => onKey(e, b)}></textarea></div>
         {/if}
       {/each}
       <button type="button" class="below" aria-label="Write at the end" tabindex="-1" onclick={typeAtEnd}></button>
+      {#if drop}<span class="drop" aria-hidden="true" style:top="{drop.top}px" style:left="{drop.left}px" style:width="{drop.width}px"></span>{/if}
     </div>
-    {#if note.id && !note.isPrivate}<VoiceNotes dateId={note.dateId} />{/if}
   {/if}
 </section>
 
@@ -403,27 +482,6 @@
 </Dialog>
 
 <style>
-  .fmt {
-    gap: 2px;
-    align-items: center;
-    margin: 4px 0;
-  }
-  .blocks.grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 10px;
-  }
-  .blocks.grid > :global(:not(.photo)) {
-    flex-basis: 100%;
-  }
-  .blocks.grid > :global(.photo) {
-    flex: 0 1 calc(33.3% - 10px);
-    min-width: 160px;
-  }
-  .blocks.grid > :global(.photo .frame) {
-    width: 100% !important;
-    height: 200px !important;
-  }
   .editor {
     display: flex;
     flex-direction: column;
@@ -433,8 +491,9 @@
     border-radius: 24px;
     padding: 12px 24px 24px;
   }
-  /* Rows keep their height in a short window (the editor scrolls instead of squashing them) */
-  .editor > :global(*:not(.blocks)) {
+  /* Rows keep their height in a short window: the entry scrolls instead of squashing them
+     (squashed, the text spilled under the voice notes) */
+  .editor > :global(*) {
     flex-shrink: 0;
   }
   .bar {
@@ -444,7 +503,7 @@
     gap: 2px;
     position: sticky;
     top: -12px;
-    z-index: 1;
+    z-index: 3;
     margin: -12px -8px 0;
     padding: 12px 8px 4px;
     background: var(--surface-container);
@@ -463,6 +522,14 @@
   .bar .icon-btn.fav.on {
     color: var(--error);
     background: color-mix(in srgb, var(--error) 14%, transparent);
+  }
+  .rec {
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 12px;
+    color: var(--on-error, #fff);
+    background: var(--danger, #E53935);
+    font-variant-numeric: tabular-nums;
   }
   .day {
     position: relative;
@@ -496,56 +563,74 @@
     overflow: hidden;
     clip: rect(0 0 0 0);
   }
+  /* Mood, feelings and tag on one row */
+  .top-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0 2px;
+  }
   .moods {
     display: flex;
-    justify-content: space-between;
-    max-width: 420px;
-    margin: 8px 0;
+    gap: 2px;
   }
   .moods button {
-    width: 52px;
-    height: 52px;
+    width: 36px;
+    height: 36px;
     border: none;
     border-radius: 50%;
     background: transparent;
-    font-size: 1.6rem;
+    font-size: 1.2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     opacity: 0.6;
     transition: transform 100ms;
+  }
+  .moods button:hover {
+    opacity: 0.9;
   }
   .moods button.on {
     opacity: 1;
     background: var(--primary-container, color-mix(in srgb, var(--primary) 25%, transparent));
-    transform: scale(1.15);
+    transform: scale(1.1);
   }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 4px 0;
+  .vsep {
+    width: 1px;
+    height: 22px;
+    background: var(--outline-variant);
   }
-  .tags {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
-    padding-bottom: 2px;
+  .top-row :global(.pick) {
+    gap: 4px;
+    padding: 0 6px 0 12px;
+    max-width: 260px;
   }
-  .tags > :global(*) {
-    flex: none;
+  .pick-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
-  /* The tag's colour tints the chip; the text stays readable in both themes */
-  .tag.selected {
+  .top-row :global(.tag-pick) {
     color: var(--on-surface);
-    border-color: var(--tag);
-    background: color-mix(in srgb, var(--tag) 22%, transparent);
   }
+  .dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+  .tick {
+    display: inline-flex;
+    width: 18px;
+    color: var(--primary);
+  }
+  /* The day's facts: one quiet line */
   .facts {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
-    margin: 8px 0;
-    padding: 8px 12px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+    gap: 4px 14px;
+    margin: 4px 0 0;
     font-size: 0.8rem;
     color: var(--on-surface-variant);
   }
@@ -565,13 +650,17 @@
     padding: 4px 0;
   }
   .edited {
-    margin: 0 0 12px;
+    margin: 0 0 8px;
   }
+  /* Text and photos flow like a page: a photo on the left or right has the text beside it */
   .blocks {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
+    flex: 1 0 auto;
+    display: flow-root;
+    position: relative;
     min-height: 200px;
+  }
+  .tw {
+    display: flow-root;
   }
   .text,
   .line {
@@ -585,12 +674,14 @@
     padding: 2px 0;
   }
   .text {
+    display: block;
     resize: none;
     /* Grows with its text: never a scrollbar of its own */
     overflow: hidden;
     field-sizing: content;
     min-height: 1.6em;
     width: 100%;
+    box-sizing: border-box;
   }
   .check {
     display: flex;
@@ -609,17 +700,29 @@
   }
   .line {
     flex: 1;
+    min-width: 0;
   }
   .line.done {
     text-decoration: line-through;
     color: var(--on-surface-variant);
   }
   .below {
-    flex: 1;
+    clear: both;
+    display: block;
+    width: 100%;
     min-height: 120px;
     border: none;
     background: transparent;
     cursor: text;
+  }
+  /* Where a dragged photo lands */
+  .drop {
+    position: absolute;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--primary);
+    pointer-events: none;
+    z-index: 2;
   }
   .locked {
     margin: 24px 0;

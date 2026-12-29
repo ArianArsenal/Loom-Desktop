@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiIcon from "../ui/UiIcon.svelte";
   import { rightClick } from "../ui/rightClick.svelte";
   // Birthdays (the phone's sheet): everyone by how soon their birthday comes, add / edit / delete
   // with Undo. Each birthday keeps its own calendar (Gregorian or Jalali).
@@ -94,7 +95,7 @@
         { label: "Delete", danger: true, run: () => del(b) },
       ], `${b.name} options`)}>
         <button class="entry" onclick={() => openEditor(b)}>
-          <span class="emoji" aria-hidden="true">{u.daysLeft === 0 ? "🎉" : "🎂"}</span>
+          <span class="emoji" aria-hidden="true"><UiIcon name={u.daysLeft === 0 ? "party-popper" : "cake-variant-outline"} size={22} /></span>
           <span class="spacer">
             <b dir="auto">{b.name}</b>
             <span class="small muted block">{dateLabel(b)}{u.turns ? ` · turns ${u.turns}` : ""}</span>

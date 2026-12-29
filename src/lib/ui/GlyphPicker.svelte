@@ -10,6 +10,7 @@
   import Glyph from "./Glyph.svelte";
   import { searchWords } from "./persianWords";
   import { glyphKind, loadMdi } from "./glyphs";
+  import { sideScroll } from "./sideScroll";
 
   let { open = $bindable(false), value, onpick, title = "Choose an Icon" }: { open?: boolean; value: string; onpick: (v: string) => void; title?: string } = $props();
 
@@ -78,9 +79,10 @@
     if (k === "doodle") onpick(`${current}|${c.toUpperCase()}`);
     if (k === "icon") onpick(`mdi:${current}|${c.toUpperCase()}`);
   }
+  /** An emoji closes the picker; a doodle or icon stays picked with the picker open, so a colour can follow */
   function choose(v: string) {
     onpick(v);
-    open = false;
+    if (glyphKind(v) === "emoji") open = false;
   }
 </script>
 
@@ -90,7 +92,7 @@
     <span class="now-icon"><Glyph value={value || "✅"} size={30} /></span>
     <span class="small muted">
       {#if glyphKind(value) === "emoji"}Your current icon. Pick another below, or a doodle or icon to colour.
-      {:else}Your current icon. Click a colour to recolour it, or pick another below.{/if}
+      {:else}Your current icon. Click a colour to recolour it, pick another below, then Done.{/if}
     </span>
   </div>
   <div class="chips tabs" role="tablist" aria-label="Icon sets">
@@ -107,7 +109,7 @@
       {/each}
       <input type="color" aria-label="Any colour" value={color} onchange={(e) => setColor(e.currentTarget.value)} />
     </div>
-    <div class="chips cats">
+    <div class="chips cats" {@attach sideScroll}>
       {#each ["All", ...cats] as c}
         <button type="button" class={["chip", { selected: category === c }]} onclick={() => (category = c)}>{c}</button>
       {/each}
@@ -205,17 +207,30 @@
     border: none;
     background: transparent;
   }
+  /* One line of categories that scrolls sideways; it never shrinks in a short window (its chips were cut off) */
   .cats {
     display: flex;
+    flex-wrap: nowrap;
     gap: 6px;
     overflow-x: auto;
-    padding-bottom: 4px;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    padding-bottom: 8px;
+    min-height: 46px;
+  }
+  .now,
+  .tabs,
+  .colors,
+  .cats,
+  .field {
+    flex-shrink: 0;
   }
   .cats > * {
     flex: none;
   }
   .body {
-    height: 340px;
+    height: min(340px, 45vh);
+    min-height: 160px;
     overflow-y: auto;
   }
   .head {

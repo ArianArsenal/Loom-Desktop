@@ -2,6 +2,7 @@
   // A table: editable cells (stored as the phone's cell JSON), an optional bold header row, per-cell
   // colour, column widths and row heights, add a row or column, and delete a cell, row or column.
   // Wide tables scroll sideways.
+  import UiIcon from "../../ui/UiIcon.svelte";
   import { autosize } from "$lib/ui/autosize";
   import { encodeCell, parseCell, type Block } from "../../data/spaces";
   import Dialog from "../../ui/Dialog.svelte";
@@ -11,6 +12,8 @@
   let { block }: { block: Block } = $props();
   const ed = useEditor();
   const locked = $derived(ed.isReadOnly(block.id));
+  /** Locked: the cells can still be filled in, but rows and properties stay as they are */
+  const use = $derived(ed.canUse(block.id));
   const rows = $derived(block.tableData.length ? block.tableData : [["", "", ""]]);
   const cols = $derived(rows[0]?.length ?? 3);
   const widths = $derived(block.colWidths.length === cols ? block.colWidths : Array(cols).fill(120));
@@ -68,7 +71,7 @@
         {#if menuOpen}
           <div class="menu-pop" role="menu">
             <button type="button" role="menuitemcheckbox" aria-checked={block.isChecked} onclick={() => ((menuOpen = false), ed.update(block.id, { isChecked: !block.isChecked }))}>
-              <span class="check">{block.isChecked ? "✓" : ""}</span>Header row
+              <span class="check">{#if block.isChecked}<UiIcon name="check" size={16} />{/if}</span>Header row
             </button>
             <button type="button" role="menuitem" class="danger" onclick={() => ((menuOpen = false), snackbar.undo("Table deleted", ed.removeWithUndo(block.id)))}>Delete Table</button>
           </div>
@@ -101,7 +104,7 @@
                 aria-label="Row {r + 1}, column {c + 1}"
                 use:autosize={v.text}
                 value={v.text}
-                readonly={locked}
+                readonly={!use}
                 dir="auto"
                 oninput={(e) => setCell(r, c, { text: e.currentTarget.value }, `cell:${block.id}:${r}:${c}`)}></textarea>
             {/if}

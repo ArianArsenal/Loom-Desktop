@@ -1,6 +1,7 @@
 <script lang="ts">
   // Link and Web bookmark. Loom stays offline: the title and description are whatever was saved (by the
   // phone, or typed here), never fetched. Clicking opens the address in the browser.
+  import UiIcon from "../../ui/UiIcon.svelte";
   import { backupApi } from "../../api";
   import type { Block } from "../../data/spaces";
   import { snackbar } from "../../ui/snackbar.svelte";
@@ -43,7 +44,7 @@
   {:else}
     <div class="row-wrap">
       <button type="button" class="link" aria-label="Open {block.url}" onclick={() => open(block.url)}>
-        <span class="globe" aria-hidden="true">🔗</span>
+        <span class="globe" aria-hidden="true"><UiIcon name="web" size={20} /></span>
         <span class="spacer texts">
           <b>{block.content.trim() || domain(block.url)}</b>
           <span class="small muted">{block.url}</span>

@@ -1,5 +1,6 @@
 <script lang="ts">
   // Laptop shell: a left sidebar instead of the phone's bottom bar; each screen scrolls on its own.
+  import UiIcon from "$lib/ui/UiIcon.svelte";
   import "../app.css";
   import { goto } from "$app/navigation";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -15,7 +16,7 @@
   import { contextMenu } from "$lib/ui/rightClick.svelte";
   import { setupAutostartOnce, watchLaunches } from "$lib/launch";
   import { rest } from "$lib/health/rest.svelte";
-  import { isTestApp } from "$lib/flavor";
+  import { isTestApp, isFeaturesApp } from "$lib/flavor";
   import { syncAge } from "$lib/data/body";
   import { startReminders } from "$lib/reminders.svelte";
   import QuickSwitcher from "$lib/ui/QuickSwitcher.svelte";
@@ -28,6 +29,7 @@
   import LockScreen from "$lib/security/LockScreen.svelte";
   import UnlockDialog from "$lib/security/UnlockDialog.svelte";
   import Onboarding from "$lib/home/Onboarding.svelte";
+  import ProfileAvatar from "$lib/settings/ProfileAvatar.svelte";
 
   let { children } = $props();
 
@@ -35,14 +37,14 @@
     { href: "/", label: "Home", icon: "home" },
     { href: "/health", label: "Health", icon: "health" },
     { href: "/calendar", label: "Calendar", icon: "calendar" },
-    { href: "/diary", label: "Diary", icon: "diary" },
+    { href: "/diary", label: "Journal", icon: "diary" },
     { href: "/spaces", label: "Spaces", icon: "spaces" },
   ];
 
   let ready = $state(false);
   // Under the end-to-end tests: hand the test runner the app's clock and stores
   invoke<boolean>("test_mode").then((on) => {
-    if (on) (window as any).__loom = { clock, prefs, versions, goto };
+    if (on) (window as any).__loom = { clock, prefs, laptop, versions, goto };
     if (on) (window as any).__loomLock = lock;
   });
   Promise.all([prefs.load(), laptop.load()]).then(() => {
@@ -157,7 +159,7 @@
         title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         onclick={() => laptop.set("sidebar_collapsed", "bool", !collapsed)}><Icon name={collapsed ? "menu" : "menuOpen"} /></button>
       <span class="brand">Loom</span>
-      {#if isTestApp}<span class="test-badge" title="Loom Test Features: a separate copy for trying new features">TEST</span>{/if}
+      {#if isFeaturesApp}<span class="test-badge" title="Loom Test Features: a separate copy for trying new features">TEST</span>{/if}
     </div>
     {#each nav as item}
       <a
@@ -174,7 +176,7 @@
     <!-- A rest between sets keeps counting on every page: click to go back to Workouts -->
     {#if rest.running || rest.finished}
       <a href="/health" class={["rest-chip", { finished: rest.finished }]} aria-label={rest.finished ? "Rest over" : `Rest ${restLeft} left`} title={rest.finished ? "Rest over" : "Rest timer · open Workouts"}>
-        <span class="pill">⏱</span>
+        <span class="pill"><UiIcon name="timer-outline" tone="plain" size={16} /></span>
         <span class="label">{rest.finished ? "Rest over" : restLeft}</span>
       </a>
     {/if}
@@ -199,6 +201,13 @@
       </span>
       <span class="label">Settings</span>
     </a>
+    <!-- You: the profile picture (or the name's first letter) and the name; opens Settings ▸ Profile -->
+    {#if prefs.str("profile_photo") || prefs.str("user_name").trim()}
+      <a href="/settings" class="me" title={collapsed ? prefs.str("user_name").trim() || "Profile" : "Your profile"} aria-label="Your profile">
+        <span class="pill"><ProfileAvatar size={30} /></span>
+        <span class="label ellipsis" dir="auto">{prefs.str("user_name").trim() || "Profile"}</span>
+      </a>
+    {/if}
   </nav>
   <ContextMenu at={contextMenu.at} items={contextMenu.items} label={contextMenu.label} onclose={contextMenu.close} />
   {#if festiveOn()}<FestiveLights snow={laptop.bool("festive_snow", true)} />{/if}
@@ -282,6 +291,17 @@
     font-weight: 500;
     text-align: start;
     white-space: nowrap;
+  }
+  nav a.me {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
+    border-radius: 0;
+  }
+  nav a.me .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .pill {
     display: grid;

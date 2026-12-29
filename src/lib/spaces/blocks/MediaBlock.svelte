@@ -2,6 +2,8 @@
   // Image, video, audio and file blocks. Each is picked from a file (images also pasted) and copied into
   // Loom's media folder in the phone's url form, so backups carry it. Audio can also be recorded from the
   // microphone and played at 1×–2×; a file shows its name, opens in its own app, and PDFs preview here.
+  import UiIcon from "../../ui/UiIcon.svelte";
+  import Icon from "../../ui/Icon.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { backupApi } from "../../api";
   import type { Block } from "../../data/spaces";
@@ -109,7 +111,7 @@
           <span class="rec" aria-live="polite">● Recording {mmss(seconds)}</span>
           <button type="button" class="btn danger" onclick={stop}>Stop Recording</button>
         {:else if !locked}
-          <button type="button" class="btn" onclick={record}>🎤 Record</button>
+          <button type="button" class="btn" onclick={record}><UiIcon name="microphone" size={18} /> Record</button>
           <button type="button" class="btn tonal" onclick={pick}>Upload</button>
         {/if}
       {:else if !locked}
@@ -126,8 +128,8 @@
       {#if src}<button type="button" class="view" aria-label="View full screen" onclick={() => (big = true)}><img {src} alt={block.content} /></button>{/if}
       {#if !locked}
         <div class="tools">
-          <button type="button" class="pill" onclick={pick}>Replace image</button>
-          <button type="button" class="pill" onclick={remove}>Remove image</button>
+          <button type="button" class="tool" aria-label="Replace image" title="Replace image" onclick={pick}><Icon name="image" size={18} /></button>
+          <button type="button" class="tool del" aria-label="Remove image" title="Remove image" onclick={remove}><Icon name="delete" size={18} /></button>
         </div>
       {/if}
     </div>
@@ -149,7 +151,7 @@
     </div>
   {:else}
     <div class="filerow">
-      <span class="ic" aria-hidden="true">{extOf(block.url) === "pdf" ? "📕" : "📎"}</span>
+      <span class="ic" aria-hidden="true"><UiIcon name={extOf(block.url) === "pdf" ? "file-pdf-box" : "paperclip"} size={24} /></span>
       <span class="spacer">
         <b dir="auto">{fileName}</b>
         <span class="small muted block">{extOf(block.url).toUpperCase() || "File"}</span>
@@ -202,17 +204,30 @@
     max-height: 520px;
     border-radius: 12px;
   }
+  /* Under the picture (not over it), so a small picture's buttons never cover the row's handle on the left */
   .tools {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
     display: flex;
-    gap: 6px;
+    gap: 4px;
+    margin-top: 4px;
     opacity: 0;
   }
   .img:hover .tools,
   .tools:focus-within {
     opacity: 1;
+  }
+  .tool {
+    display: flex;
+    padding: 5px;
+    border: none;
+    border-radius: 8px;
+    color: var(--on-surface-variant);
+    background: var(--surface-container-high);
+  }
+  .tool:hover {
+    color: var(--on-surface);
+  }
+  .tool.del:hover {
+    color: var(--error);
   }
   .pill {
     padding: 5px 10px;

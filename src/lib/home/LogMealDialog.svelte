@@ -1,5 +1,6 @@
 <script lang="ts">
   // Log Meal: search the pantry (favourites and recent foods when empty) or enter macros by hand.
+  import UiIcon from "../ui/UiIcon.svelte";
   import { number } from "../numbers";
   import { addToPantry, fmtNum, isPersianFood, logFood, logManual, quickFoods, searchFoods, toggleFavorite, variantsOf, type FoodItem, type FoodLang } from "../data/food";
   import { laptop, prefs } from "../prefs.svelte";
@@ -162,7 +163,7 @@
               type="button"
               class="icon-btn"
               aria-label={favorites.has(f.name) ? "Remove from favourites" : "Add to favourites"}
-              onclick={() => toggleFavorite(f.name)}>{favorites.has(f.name) ? "★" : "☆"}</button>
+              onclick={() => toggleFavorite(f.name)}><UiIcon name={favorites.has(f.name) ? "star" : "star-outline"} tone={favorites.has(f.name) ? "gold" : "muted"} size={20} /></button>
           </div>
         {:else}
           {#if resultsFor === query.trim() && query.trim()}<p class="muted">No foods found.</p>{/if}

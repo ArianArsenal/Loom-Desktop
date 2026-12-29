@@ -19,6 +19,8 @@ const LIMIT = 200;
 export class Editor {
   blocks = $state.raw<Block[]>([]);
   readOnly = $state(false);
+  /** Nothing works at all, not even ticking a to-do (a space in the trash). readOnly alone still lets locked blocks be used. */
+  frozen = $state(false);
   /** The block (and caret offset) that should take focus once it's drawn */
   focusAt = $state<{ id: string; at: number | "end" } | null>(null);
   /** The block whose "/" menu is open */
@@ -159,6 +161,11 @@ export class Editor {
   isReadOnly(id: string): boolean {
     if (this.readOnly) return true;
     return !!this.#index().get(id)?.locked;
+  }
+  /** Locked blocks can still be used (tick a to-do, run a timer, move a kanban card, fill a table cell), just not
+   *  edited. Only a space in the trash stops that. */
+  canUse(_id: string): boolean {
+    return !this.frozen;
   }
   update = (id: string, patch: Partial<Block> | ((b: Block) => Block), group = "") => this.set(update(this.blocks, id, patch), group);
   insertAfter(afterId: string | null, nb: Block, focus = true) {

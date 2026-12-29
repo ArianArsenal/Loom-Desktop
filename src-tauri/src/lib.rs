@@ -165,7 +165,7 @@ async fn search_all(app: tauri::AppHandle, text: String) -> Res<Vec<Value>> {
         for n in diary.iter().filter(|x| x["isPrivate"] != Value::Bool(true)) {
             let body = format!("{} {} {}", s(n, "title"), s(n, "content"), s(n, "blocksJson"));
             if has(&body) {
-                out.push(serde_json::json!({ "kind": "diary", "id": n["id"], "date": s(n, "dateId"), "title": if s(n, "title").is_empty() { s(n, "dateId") } else { s(n, "title") }, "detail": format!("Diary · {}", s(n, "dateId")) }));
+                out.push(serde_json::json!({ "kind": "diary", "id": n["id"], "date": s(n, "dateId"), "title": if s(n, "title").is_empty() { s(n, "dateId") } else { s(n, "title") }, "detail": format!("Journal · {}", s(n, "dateId")) }));
             }
         }
         for t in &tasks {
@@ -254,7 +254,7 @@ async fn backup_merge(app: tauri::AppHandle, path: String, choices: std::collect
 #[tauri::command]
 async fn auto_backup_now(app: tauri::AppHandle) -> Res<String> {
     if is_test_app() && !test_mode() {
-        return Err("Weekly backups are off in Loom Test Features".into());
+        return Err(format!("Weekly backups are off in {}", test_app_name()));
     }
     in_background(app, move |a| autobackup::run_with(|| lock(a), &a.media_dir).map(|p| p.to_string_lossy().into_owned())).await
 }
@@ -316,10 +316,15 @@ fn is_test_app() -> bool {
     paths::IDENTIFIER != "com.arian.loom"
 }
 
+/// The side copy's name for messages and the tray (Loom Fresh or Loom Test Features)
+fn test_app_name() -> &'static str {
+    if paths::IDENTIFIER == "com.arian.loom.fresh" { "Loom Fresh" } else { "Loom Test Features" }
+}
+
 #[tauri::command]
 fn sync_open(app: tauri::AppHandle, hub: State<sync::net::Hub>) -> Res<sync::net::Status> {
     if is_test_app() && !test_mode() {
-        return Err("Sync is off in Loom Test Features".into());
+        return Err(format!("Sync is off in {}", test_app_name()));
     }
     // Tests run without announcing on the network (a device test can still announce from a copy of the data)
     let announce = std::env::var_os("LOOM_NO_MDNS").is_none();
@@ -460,6 +465,49 @@ async fn media_add_raw(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) 
     in_background(app, move |a| store_kind(&a.media_dir, &data, &ext, if kind.is_empty() { "image" } else { &kind })).await
 }
 
+/// The kind of picture these bytes are (by their first bytes, not by what the address says), or None
+fn image_ext(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("png")
+    } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if b.starts_with(b"GIF8") {
+        Some("gif")
+    } else if b.len() > 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some("webp")
+    } else if b.starts_with(b"BM") {
+        Some("bmp")
+    } else {
+        None
+    }
+}
+
+/// Downloads a picture from a web address (galleries: "Add from a link") into Loom's media folder, so it
+/// still shows offline. Uses the curl that comes with Windows and macOS; only http(s), at most 25 MB.
+#[tauri::command]
+async fn media_add_url(app: tauri::AppHandle, url: String) -> Res<String> {
+    let url = url.trim().to_string();
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Paste a web address that starts with https://".into());
+    }
+    in_background(app, move |a| {
+        let mut cmd = std::process::Command::new("curl");
+        cmd.args(["-fsSL", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", "30", "--max-filesize", "26214400", "-A", "Mozilla/5.0 (Loom)", "--", &url]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // no console window
+        }
+        let out = cmd.output().map_err(|_| "Downloading isn't available on this computer".to_string())?;
+        if !out.status.success() || out.stdout.is_empty() {
+            return Err("That picture couldn't be downloaded. Check the address, or save the picture and add it from a file.".into());
+        }
+        let ext = image_ext(&out.stdout).ok_or("That address isn't a picture (jpg, png, gif, webp or bmp). Right-click the picture on the website and copy the image address.")?;
+        store_media(&a.media_dir, &out.stdout, ext)
+    })
+    .await
+}
+
 /// Stores recorded or pasted bytes of a kind (a voice note from the microphone, a pasted photo).
 #[tauri::command]
 fn media_add_kind_bytes(app: State<App>, data: Vec<u8>, ext: String, kind: String) -> Res<String> {
@@ -557,7 +605,7 @@ async fn cli_repair(app: tauri::AppHandle) -> Res<()> {
 }
 fn cli_repair_now() -> Res<()> {
     if is_test_app() {
-        return Err("Loom Test Features never changes PATH".into());
+        return Err(format!("{} never changes PATH", test_app_name()));
     }
     let dir = std::env::current_exe().map_err(db::e)?.parent().ok_or("No folder")?.to_path_buf();
     let script = dir.join("path.ps1");
@@ -857,7 +905,7 @@ pub fn run() {
                 };
                 TrayIconBuilder::with_id("loom")
                     .icon(app.default_window_icon().cloned().ok_or("no icon")?)
-                    .tooltip(if is_test_app() { "Loom Test Features" } else { "Loom" })
+                    .tooltip(if is_test_app() { test_app_name() } else { "Loom" })
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(move |app, e| match e.id.as_ref() {
@@ -921,6 +969,7 @@ pub fn run() {
             media_add_bytes,
             media_add_kind,
             media_add_kind_bytes,
+            media_add_url,
             media_add_raw,
             open_external,
             startup_page,

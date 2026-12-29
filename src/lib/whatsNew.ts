@@ -7,12 +7,48 @@ export type Release = { version: string; date: string; summary: string; groups: 
 
 export const RELEASES: Release[] = [
   {
+    version: "1.1.0",
+    date: "2026-12-29",
+    summary: "Loom 1.1: clear coloured icons instead of emojis, a tidier look, and more to do in Habits, Journal and Spaces.",
+    groups: [
+      {
+        icon: "ui:palette-outline",
+        title: "A cleaner look",
+        items: [
+          "Clear coloured icons in place of emojis all over Loom.",
+          "Delete and Erase buttons are a clear red, and Settings is shorter and better lined up.",
+          "Add a profile picture in Settings: move and zoom it to fit. It shows in the sidebar too.",
+        ],
+      },
+      {
+        icon: "ui:check-circle-outline",
+        title: "Habits",
+        items: ["Group habits into areas, choose Every day in one click, and let a habit complete itself automatically."],
+      },
+      {
+        icon: "ui:book-open-variant",
+        title: "Journal",
+        items: ["The Diary is now called Journal, and its checklists work better."],
+      },
+      {
+        icon: "ui:folder-outline",
+        title: "Spaces",
+        items: [
+          "10 new page layouts, a sort menu for the list, and indenting blocks.",
+          "Add a picture to a gallery from a web link.",
+          "Locked cards on Home and Health still let you tick to-dos, run timers, move kanban cards and fill table cells.",
+          "The spaces list can always be opened again, and the tools for small pictures sit under the picture.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.0.0",
     date: "2026-12-27",
     summary: "Loom 1.0: faster, safer with your data, easier to use, and a lot of new things to do.",
     groups: [
       {
-        icon: "⌨️",
+        icon: "ui:keyboard-outline",
         title: "Find and move faster",
         items: [
           "Ctrl+K finds anything: pages, spaces, diary entries, tasks, habits and foods.",
@@ -22,7 +58,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "⏰",
+        icon: "ui:alarm",
         title: "Tasks and reminders",
         items: [
           "Give a task a due time and get a Windows notification at the time, or 15 minutes, an hour or a day before.",
@@ -31,7 +67,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "💪",
+        icon: "ui:arm-flex",
         title: "Health",
         items: [
           "Metric or Imperial (Settings ▸ Units): kg or lb, cm or feet and inches, also for measurements.",
@@ -41,7 +77,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "📅",
+        icon: "ui:calendar-month-outline",
         title: "Habits, birthdays and diary",
         items: [
           "Each habit has statistics: done % over a week, a month and a year, its longest streak, its best weekday and a month calendar.",
@@ -50,7 +86,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "🗂️",
+        icon: "ui:folder-outline",
         title: "Spaces",
         items: [
           "Find and replace in a space (Ctrl+F), with one Undo.",
@@ -62,7 +98,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "🔒",
+        icon: "ui:lock-outline",
         title: "Your data",
         items: [
           "Many fixes so nothing is lost: edits are saved when you close, imports and erases keep a safety copy you can restore, and numbers are read the same everywhere.",
@@ -70,7 +106,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "⚡",
+        icon: "ui:lightning-bolt-outline",
         title: "Faster and smoother",
         items: [
           "Big spaces, long lists and search are much quicker, and Loom uses less memory while it's in the background.",
@@ -79,7 +115,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "📱",
+        icon: "ui:cellphone",
         title: "With the phone",
         items: [
           "Most of the new things live on this computer for now. Encrypted items, new formula functions and extra repeat rules aren't understood by the phone yet.",
@@ -93,7 +129,7 @@ export const RELEASES: Release[] = [
     summary: "One icon picker everywhere, a lighter festive look, and these notes.",
     groups: [
       {
-        icon: "🎨",
+        icon: "ui:palette-outline",
         title: "Icons",
         items: [
           "Spaces and callouts now use the same icon picker as habits: Emojis, Doodles and 7,000+ Icons, all searchable.",
@@ -101,7 +137,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "🎄",
+        icon: "ui:pine-tree",
         title: "Festive look",
         items: [
           "Much lighter on your computer: the lights, snow and fireplace now use only a little of the graphics card.",
@@ -109,7 +145,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "📰",
+        icon: "ui:newspaper-variant-outline",
         title: "What's new",
         items: ["This list: see what changed in your version any time in Settings ▸ Updates."],
       },
@@ -121,7 +157,7 @@ export const RELEASES: Release[] = [
     summary: "Right-click anything, tidier Spaces, new habit icons, English foods and a Christmas look.",
     groups: [
       {
-        icon: "🖱️",
+        icon: "ui:mouse",
         title: "Right-click everything",
         items: [
           "Right-click (or press and hold) any item to edit or delete it: tasks, habits, meals, drinks, workouts, diary entries, space blocks and more.",
@@ -129,7 +165,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "🗂️",
+        icon: "ui:folder-outline",
         title: "Spaces",
         items: [
           "Spaces, Tasks and Diary each keep their own tags. Right-click a tag to rename, recolour or delete it.",
@@ -139,7 +175,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "✅",
+        icon: "ui:check-circle-outline",
         title: "Habits",
         items: [
           "Choose any emoji, doodle or icon for a habit, in any colour.",
@@ -147,12 +183,12 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "🍽️",
+        icon: "ui:silverware-fork-knife",
         title: "Food",
         items: ["5,400 English foods next to the Persian ones. Pick All, English or فارسی when you log a meal."],
       },
       {
-        icon: "🎄",
+        icon: "ui:pine-tree",
         title: "Festive look",
         items: ["Settings ▸ Appearance ▸ Festive: Christmas colours, twinkling lights, snow, and a fireplace and tree on Home."],
       },
@@ -164,7 +200,7 @@ export const RELEASES: Release[] = [
     summary: "Sync with your phone over Wi-Fi.",
     groups: [
       {
-        icon: "🔄",
+        icon: "ui:sync",
         title: "Phone sync",
         items: [
           "Settings ▸ Sync with your phone. Pair once with a 6-digit code, then press Sync on both.",
@@ -173,7 +209,7 @@ export const RELEASES: Release[] = [
         ],
       },
       {
-        icon: "📋",
+        icon: "ui:clipboard-text-outline",
         title: "Tasks",
         items: ["Deadlines in the Jalali or Gregorian calendar, tags on the list, and right-click to rename or delete a section."],
       },
@@ -185,42 +221,42 @@ export const RELEASES: Release[] = [
     summary: "Spaces shortcuts and fixes, and an app password.",
     groups: [
       {
-        icon: "⌨️",
+        icon: "ui:keyboard-outline",
         title: "Spaces",
         items: [
           "Keyboard shortcuts: undo and redo, select, copy and paste whole blocks, bold, italic and underline.",
           "Callouts can have any emoji and colour. Each date block can use Jalali or Gregorian.",
         ],
       },
-      { icon: "🔒", title: "Password", items: ["Settings ▸ Privacy: a password for private spaces and diary entries, and optionally when Loom starts."] },
+      { icon: "ui:lock-outline", title: "Password", items: ["Settings ▸ Privacy: a password for private spaces and diary entries, and optionally when Loom starts."] },
     ],
   },
   {
     version: "0.4.0",
     date: "2026-12-22",
     summary: "Updates from inside Loom.",
-    groups: [{ icon: "⬇️", title: "Updates", items: ["Loom checks for a new version and installs it for you, right here in Settings ▸ Updates."] }],
+    groups: [{ icon: "ui:download", title: "Updates", items: ["Loom checks for a new version and installs it for you, right here in Settings ▸ Updates."] }],
   },
   {
     version: "0.3.0",
     date: "2026-12-22",
     summary: "Import a backup without losing your data.",
-    groups: [{ icon: "📦", title: "Import", items: ["Add a backup to your data, choosing for each part: keep both, keep mine, or use the imported."] }],
+    groups: [{ icon: "ui:package-variant-closed", title: "Import", items: ["Add a backup to your data, choosing for each part: keep both, keep mine, or use the imported."] }],
   },
   {
     version: "0.2.0",
     date: "2026-12-22",
     summary: "Loom on the Mac.",
     groups: [
-      { icon: "💻", title: "Mac", items: ["One app for every Mac, with the Mac menu bar and shortcuts."] },
-      { icon: "🌱", title: "Starter data", items: ["A new install gets the built-in exercises, task sections, diary tags and skincare products, as on the phone."] },
+      { icon: "ui:laptop", title: "Mac", items: ["One app for every Mac, with the Mac menu bar and shortcuts."] },
+      { icon: "ui:sprout-outline", title: "Starter data", items: ["A new install gets the built-in exercises, task sections, diary tags and skincare products, as on the phone."] },
     ],
   },
   {
     version: "0.1.0",
     date: "2026-12-22",
     summary: "The first laptop version of Loom.",
-    groups: [{ icon: "✨", title: "Everything from the phone", items: ["Home, Health, Calendar, Habits, Diary, Spaces and Settings, with the same data as the phone app."] }],
+    groups: [{ icon: "ui:creation", title: "Everything from the phone", items: ["Home, Health, Calendar, Habits, Diary, Spaces and Settings, with the same data as the phone app."] }],
   },
 ];
 
