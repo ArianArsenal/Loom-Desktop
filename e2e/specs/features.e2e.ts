@@ -117,6 +117,10 @@ describe("New features", () => {
       const sealedSpace = await call<any[]>("space_blocks_get", { spaceId: "S" });
       expect(sealedSpace[0].type).toBe("ENCRYPTED");
       expect(JSON.stringify(sealedSpace)).not.toContain("classified");
+      // The salt is copied into the backed-up settings (so the phone can open them with the password)
+      const salts = await browser.execute(() => [(window as any).__loom.laptop.str("enc_salt"), (window as any).__loom.prefs.str("enc_salt")]);
+      expect(salts[0]).toBeTruthy();
+      expect(salts[1]).toBe(salts[0]);
       // Still readable here while unlocked, and plain text again when turned off
       await $('input[aria-label="Encrypt private entries and spaces"]').click();
       await browser.waitUntil(async () => !((await rows("diary_notes")).find((n) => n.id === 2)?.content ?? "").startsWith("LOOMENC1:"), { timeoutMsg: "entry not opened again" });

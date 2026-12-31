@@ -335,3 +335,52 @@ fn a_section_conflict_shows_section_names() {
     let f = &p.conflicts.iter().find(|c| c.list == "tasks").unwrap().fields[0];
     assert_eq!((f.phone.clone(), f.laptop.clone()), (json!("Uni"), json!("University")));
 }
+
+fn pref<'a>(r: &'a Row, key: &str) -> Option<&'a str> {
+    items_of(r, "preferences").find(|p| s(p, "key") == key).map(|p| s(p, "value"))
+}
+
+#[test]
+fn data_settings_travel_entry_by_entry_with_each_devices_ids() {
+    // The same journal entry is 3 on the phone and 8 on the laptop; another entry exists only on the laptop
+    let note = |id: i64, date: &str, title: &str| json!({"id": id, "title": title, "content": "", "timestamp": 1, "tag": "Work", "imagesJson": "[]",
+        "blocksJson": "[]", "isFavorite": false, "isPrivate": false, "isPinned": false, "isChecklistMode": false, "dateId": date, "mood": 0, "feelingsJson": "[]"});
+    let bday = |id: i64, name: &str| json!({"id": id, "name": name, "day": 1, "month": 2, "year": 1990});
+    let mut phone = root(json!({"diaryNotes": [note(3, "2026-12-01", "Monday")], "birthdays": [bday(1, "Me")],
+        "preferences": [
+            {"key": "workout_seconds", "type": "string", "value": "{\"2026-12-01\":600}"},
+            {"key": "app_theme", "type": "string", "value": "Dark"}
+        ]}));
+    let mut laptop = root(json!({"diaryNotes": [note(8, "2026-12-01", "Monday"), note(9, "2026-12-02", "Tuesday")], "birthdays": [bday(4, "Me")],
+        "preferences": [
+            {"key": "journal_tags", "type": "string", "value": "{\"8\":[\"Gym\"],\"9\":[\"Study\"]}"},
+            {"key": "private_tags", "type": "string", "value": "[\"Gym\"]"},
+            {"key": "my_birthday_id", "type": "int", "value": "4"},
+            {"key": "workout_seconds", "type": "string", "value": "{\"2026-12-02\":300}"}
+        ]}));
+    let mut state = State::default();
+    assert!(sync(&mut phone, &mut laptop, &mut state, |_| "phone").is_empty());
+
+    // The phone gets the tags under its own ids (3, and the new entry's id), the birthday as its own id
+    let tuesday = items_of(&phone, "diaryNotes").find(|n| s(n, "title") == "Tuesday").map(|n| num(n, "id") as i64).unwrap();
+    let tags: Value = serde_json::from_str(pref(&phone, "journal_tags").unwrap()).unwrap();
+    assert_eq!(tags, json!({"3": ["Gym"], tuesday.to_string(): ["Study"]}));
+    assert_eq!(pref(&phone, "private_tags"), Some("[\"Gym\"]"));
+    assert_eq!(pref(&phone, "my_birthday_id"), Some("1"));
+    // Days logged on each side are combined on both
+    let secs = |r: &Row| serde_json::from_str::<Value>(pref(r, "workout_seconds").unwrap()).unwrap();
+    assert_eq!(secs(&phone), json!({"2026-12-01": 600, "2026-12-02": 300}));
+    assert_eq!(secs(&laptop), json!({"2026-12-01": 600, "2026-12-02": 300}));
+    // Real settings stay on each device
+    assert_eq!(pref(&laptop, "app_theme"), None);
+    settled(&phone, &laptop, &state);
+
+    // A tag removed on the phone is removed on the laptop
+    let p = phone.get_mut("preferences").unwrap().as_array_mut().unwrap();
+    let i = p.iter().position(|x| x["key"] == "journal_tags").unwrap();
+    p[i]["value"] = json!(format!("{{\"{tuesday}\":[\"Study\"]}}"));
+    assert!(sync(&mut phone, &mut laptop, &mut state, |_| "phone").is_empty());
+    let tags: Value = serde_json::from_str(pref(&laptop, "journal_tags").unwrap()).unwrap();
+    assert_eq!(tags, json!({"9": ["Study"]}));
+    settled(&phone, &laptop, &state);
+}

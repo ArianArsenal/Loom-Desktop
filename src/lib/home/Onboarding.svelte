@@ -13,7 +13,11 @@
   let jalali = $state(false);
   // Under the end-to-end tests it opens only when a test asks (fresh test data would show it every time)
   (window as any).__loomOnboarding = () => ((step = 0), (open = true));
+  // Checked once when Loom opens (not again after Erase all, which would cover its Undo: it shows next time)
+  let checked = false;
   $effect(() => {
+    if (checked) return;
+    checked = true;
     if (laptop.bool("onboarding_done")) return;
     invoke<boolean>("test_mode").then((testing) => !testing && firstRun());
   });

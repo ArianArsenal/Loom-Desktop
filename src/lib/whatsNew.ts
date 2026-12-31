@@ -7,6 +7,45 @@ export type Release = { version: string; date: string; summary: string; groups: 
 
 export const RELEASES: Release[] = [
   {
+    version: "2.0.0",
+    date: "2027-01-01",
+    summary: "Loom 2.0: the phone, laptop and iPhone apps now do the same things, and Wi-Fi sync carries everything.",
+    groups: [
+      {
+        icon: "ui:sync",
+        title: "Phone sync",
+        items: [
+          "Sync with the new phone app 2.0 over your Wi-Fi: journal tags, private tags, voice notes, linked habits, workout time, progress photos, habit areas, your profile picture and birthday now go both ways.",
+          "Voice notes and the encryption key's salt are now in backups, so the phone opens your locked entries with the same password.",
+        ],
+      },
+      {
+        icon: "ui:dumbbell",
+        title: "Health",
+        items: [
+          "A workout timer, notes per exercise and warm-up sets (left out of records).",
+          "Progress photos under Measurements, and targets you type by hand stay exactly as typed.",
+        ],
+      },
+      {
+        icon: "ui:book-open-variant",
+        title: "Journal and Calendar",
+        items: [
+          "Several tags per entry, and private tags.",
+          "Mark your own birthday; birthdays show in the calendar you're looking at, with a quick Jalali switch.",
+        ],
+      },
+      {
+        icon: "ui:wrench-outline",
+        title: "Fixes",
+        items: [
+          "Voice notes saved by older versions show again, and the welcome check runs only once per start.",
+          "Gallery dates, deleting blocks of pinned cards, dragging a space under another, and pop-ups in your theme colours.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.1.0",
     date: "2026-12-29",
     summary: "Loom 1.1: clear coloured icons instead of emojis, a tidier look, and more to do in Habits, Journal and Spaces.",

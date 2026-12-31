@@ -3,7 +3,7 @@
 // memory while Loom is unlocked. A sealed entry keeps its date, mood and flags; its title, text and
 // blocks become "LOOMENC1:<iv>:<data>" (AES-256-GCM). A sealed space keeps one ENCRYPTED block.
 // Backups and phone sync carry them sealed: only this computer, with the password, can open them.
-import { laptop } from "../prefs.svelte";
+import { laptop, prefs } from "../prefs.svelte";
 import { db } from "../api";
 
 const PREFIX = "LOOMENC1:";
@@ -41,19 +41,23 @@ export async function openWith<T>(k: CryptoKey, text: string): Promise<T> {
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
+// The salt is also copied into the settings backups and sync carry, so the phone can open sealed items with the
+// same password (the salt alone opens nothing). This laptop's own copy counts: an imported backup with another salt
+// can't lock its items away. A laptop that had none (restored from a backup) takes the backed-up one.
+async function keepSalt(salt: string) {
+  if (laptop.str("enc_salt") !== salt) await laptop.set("enc_salt", "string", salt);
+  if (prefs.str("enc_salt") !== salt) await prefs.set("enc_salt", "string", salt);
+}
 /** After the password was entered: the key for this session (a new salt the first time) */
 export async function unlockWith(password: string) {
-  let salt = laptop.str("enc_salt");
-  if (!salt) {
-    salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-    await laptop.set("enc_salt", "string", salt);
-  }
+  const salt = laptop.str("enc_salt") || prefs.str("enc_salt") || b64(crypto.getRandomValues(new Uint8Array(16)));
+  await keepSalt(salt);
   key = await deriveKey(password, unb64(salt));
 }
 /** A new password: a new salt and key (call reseal… around it to re-encrypt) */
 export async function newKey(password: string) {
   const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-  await laptop.set("enc_salt", "string", salt);
+  await keepSalt(salt);
   key = await deriveKey(password, unb64(salt));
 }
 

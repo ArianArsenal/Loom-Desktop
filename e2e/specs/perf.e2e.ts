@@ -112,7 +112,8 @@ describe("Speed", () => {
     await call("db_upsert", { table: "notion_spaces", row: { id: "pb", title: "Perf B", icon: "📄", bannerUrl: "", updatedAt: Date.now() - 5, isPinned: false, tagsJson: "[]", isPrivate: false, isDeleted: false, deletedAt: 0 } });
     await call("space_blocks_set", { spaceId: "pa", blocks: Array.from({ length: 60 }, (_, i) => block(`a${i}`, i % 3 ? "TODO" : "TEXT", `Line ${i}`)) });
     await call("space_blocks_set", { spaceId: "pb", blocks: [block("b0", "TEXT", "Hello")] });
-    const t = await timeClick('nav a[href="/spaces"]', "!!document.querySelector('section[aria-label=\"Space\"] [data-block-text]')");
+    // Spaces opens on an empty page with the list (no space opened for you)
+    const t = await timeClick('nav a[href="/spaces"]', "!!document.querySelector('a[href=\"/spaces?id=pa\"]')");
     console.log("spaces ms", Math.round(t));
     expect(t).toBeLessThan(300);
     const sw = await timeClick('a[href="/spaces?id=pa"]', "!!document.querySelector('[data-block-text=\"a59\"]')");

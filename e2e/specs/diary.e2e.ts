@@ -284,8 +284,8 @@ describe("Diary", () => {
   });
 
   it("deletes an entry with Undo; its voice notes go with it", async () => {
-    const voice = () => browser.execute((d) => (window as any).__loom.laptop.json("diary_voice", {})[d] ?? [], today());
-    await browser.execute((d) => (window as any).__loom.laptop.setJson("diary_voice", { [d]: [{ url: "file:///data/user/0/com.example.loom/files/media_1.webm", name: "Morning" }] }), today());
+    const voice = () => browser.execute((d) => (window as any).__loom.prefs.json("diary_voice", {})[d] ?? [], today());
+    await browser.execute((d) => (window as any).__loom.prefs.setJson("diary_voice", { [d]: [{ url: "file:///data/user/0/com.example.loom/files/media_1.webm", name: "Morning" }] }), today());
     await openToday();
     await expect(editor().$('input[aria-label="Voice note name"]')).toHaveValue("Morning");
     await editor().$('button[aria-label="Delete entry"]').click();
@@ -300,6 +300,19 @@ describe("Diary", () => {
     await $("div.snack button").click();
     await browser.waitUntil(async () => (await todays())?.title === "A good Monday!");
     await browser.waitUntil(async () => (await voice()).length === 1);
+  });
+
+  it("shows voice notes an older version kept in laptop settings; changing the day moves them to the backed-up list", async () => {
+    await browser.execute((d) => (window as any).__loom.laptop.setJson("diary_voice", { [d]: [{ url: "file:///media/web_1.m4a", name: "From iPhone" }] }), today());
+    await openToday();
+    const names = () => editor().$$('input[aria-label="Voice note name"]');
+    await browser.waitUntil(async () => (await names().length) === 2);
+    await expect(names()[1]).toHaveValue("From iPhone");
+    await editor().$('button[aria-label="Remove From iPhone"]').click();
+    await browser.waitUntil(async () => (await names().length) === 1);
+    const left = await browser.execute((d) => [(window as any).__loom.prefs.json("diary_voice", {})[d], (window as any).__loom.laptop.json("diary_voice", {})[d]], today());
+    expect(left[0].map((v: any) => v.name)).toEqual(["Morning"]);
+    expect(left[1] ?? null).toBeNull();
   });
 
   it("right-click an entry in the list: pin, favourite, delete with Undo", async () => {

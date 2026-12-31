@@ -69,6 +69,18 @@ const DEFS: &[(&str, &str, Kind)] = &[
 ];
 /// Settings that are really data, so they travel (everything else in Settings stays per device)
 pub const SYNCED_PREFS: &[&str] = &["supplements_roster", "supplement_categories"];
+/// Settings that hold data by entry (merged entry by entry): (setting, the list its keys are ids of, or "" for
+/// keys that are days and the same on both). Ids differ per device, so keys are turned into sync ids and back.
+const DATA_MAPS: &[(&str, &str)] = &[
+    ("journal_tags", "diaryNotes"),
+    ("exercise_notes", "exercises"),
+    ("habit_links", "habits"),
+    ("workout_seconds", ""),
+    ("progress_photos", ""),
+    ("diary_voice", ""),
+];
+/// Settings that are data as a whole value (my_birthday_id holds a birthday's id)
+const DATA_PLAIN: &[&str] = &["private_tags", "habit_areas", "profile_photo", "enc_salt", "my_birthday_id"];
 /// pseudo lists: (sync list, backup.json key)
 const STORE_LISTS: &[(&str, &str)] = &[("supplements", "preferences"), ("templates", "templatePrefs")];
 
@@ -344,6 +356,8 @@ pub fn lift(phone: &Row, laptop: &Row, state_links: &Links, known_only: bool) ->
     lift_spaces(laptop, &mut out_l);
     lift_stores(phone, &mut out_p);
     lift_stores(laptop, &mut out_l);
+    lift_data(phone, &refs_p, &mut out_p);
+    lift_data(laptop, &refs_l, &mut out_l);
     Lifted { phone: out_p, laptop: out_l, links }
 }
 
@@ -413,6 +427,87 @@ fn lift_stores(root: &Row, out: &mut Items) {
             m.insert(k.to_string(), Row::from_iter([("type".into(), json!(s(p, "type"))), ("value".into(), json!(s(p, "value")))]));
         }
         out.insert((*list).into(), m);
+    }
+}
+
+/// The data settings as items: "m|setting|key" for one entry of a map, "p|setting" for a whole value.
+/// An entry whose item isn't known (not synced yet) is left out until it is.
+fn lift_data(root: &Row, refs: &HashMap<&str, HashMap<String, String>>, out: &mut Items) {
+    let mut m = BTreeMap::new();
+    for p in items_of(root, "preferences") {
+        let k = s(p, "key");
+        if let Some((_, list)) = DATA_MAPS.iter().find(|d| d.0 == k) {
+            let Ok(Value::Object(map)) = serde_json::from_str::<Value>(s(p, "value")) else { continue };
+            for (ek, ev) in map {
+                let key = if list.is_empty() { Some(ek.clone()) } else { refs.get(list).and_then(|r| r.get(&ek)).cloned() };
+                if let Some(key) = key {
+                    m.insert(format!("m|{k}|{key}"), Row::from_iter([("value".into(), ev)]));
+                }
+            }
+        } else if DATA_PLAIN.contains(&k) {
+            let mut v = s(p, "value").to_string();
+            if k == "my_birthday_id" {
+                match refs.get("birthdays").and_then(|r| r.get(&v)) {
+                    Some(u) => v = u.clone(),
+                    None => continue,
+                }
+            }
+            m.insert(format!("p|{k}"), Row::from_iter([("type".into(), json!(s(p, "type"))), ("value".into(), json!(v))]));
+        }
+    }
+    out.insert("data".into(), m);
+}
+
+/// Writes back the data settings that changed, each whole, with this device's own ids.
+fn lower_data(merged: &BTreeMap<String, BTreeMap<String, (Row, Row)>>, side: Side, now: &Items, local: &HashMap<&str, HashMap<String, String>>, ops: &mut Ops) {
+    let empty = BTreeMap::new();
+    let m = merged.get("data").unwrap_or(&empty);
+    let none: BTreeMap<String, Row> = BTreeMap::new();
+    let have = now.get("data").unwrap_or(&none);
+    let pick = |x: &(Row, Row)| if side == Side::Phone { x.0.clone() } else { x.1.clone() };
+    let setting = |k: &str| k.split('|').nth(1).unwrap_or("").to_string();
+    let mut touched = BTreeSet::new();
+    for (k, x) in m {
+        if have.get(k).is_none_or(|h| row_differs(&pick(x), h)) {
+            touched.insert(setting(k));
+        }
+    }
+    for k in have.keys().filter(|k| !m.contains_key(*k)) {
+        touched.insert(setting(k));
+    }
+    for name in touched {
+        if let Some((_, list)) = DATA_MAPS.iter().find(|d| d.0 == name) {
+            let prefix = format!("m|{name}|");
+            let mut obj = serde_json::Map::new();
+            for (k, x) in m.range(prefix.clone()..) {
+                let Some(key) = k.strip_prefix(&prefix) else { break };
+                let key = if list.is_empty() { Some(key.to_string()) } else { local.get(list).and_then(|l| l.get(key)).cloned() };
+                if let Some(key) = key {
+                    obj.insert(key, pick(x).get("value").cloned().unwrap_or(Value::Null));
+                }
+            }
+            if obj.is_empty() {
+                ops.del("preferences", json!(name));
+            } else {
+                ops.up("preferences", json!({"key": name, "type": "string", "value": Value::Object(obj).to_string()}));
+            }
+        } else {
+            match m.get(&format!("p|{name}")) {
+                Some(x) => {
+                    let r = pick(x);
+                    let mut v = s(&r, "value").to_string();
+                    if name == "my_birthday_id" {
+                        match local.get("birthdays").and_then(|l| l.get(&v)) {
+                            Some(id) => v = id.clone(),
+                            None => continue,
+                        }
+                    }
+                    ops.up("preferences", json!({"key": name, "type": s(&r, "type"), "value": v}));
+                }
+                None => ops.del("preferences", json!(name)),
+            }
+        }
+        ops.changed += 1;
     }
 }
 
@@ -712,7 +807,7 @@ fn merge_item(list: &str, bp: Option<&Row>, bl: Option<&Row>, p: Option<&Row>, l
 
 /// Lists in merge order (the order lists last so they see the final blocks)
 fn all_lists() -> Vec<&'static str> {
-    DEFS.iter().map(|d| d.0).chain(["spaces", "blocks", "order"]).chain(STORE_LISTS.iter().map(|s| s.0)).collect()
+    DEFS.iter().map(|d| d.0).chain(["spaces", "blocks", "order"]).chain(STORE_LISTS.iter().map(|s| s.0)).chain(["data"]).collect()
 }
 
 pub fn plan(phone: &Row, laptop: &Row, state: &State) -> Plan {
@@ -807,6 +902,19 @@ fn label(list: &str, uid: &str, r: &Row, plan: &Plan) -> String {
         }
         "supplements" => "Supplement list".into(),
         "templates" => "Space template".into(),
+        "data" => match uid.split('|').nth(1).unwrap_or("") {
+            "journal_tags" => "Tags of a journal entry".into(),
+            "exercise_notes" => "Note on an exercise".into(),
+            "habit_links" => "Habit that completes automatically".into(),
+            "workout_seconds" => format!("Workout time on {}", uid.rsplit('|').next().unwrap_or("")),
+            "progress_photos" => format!("Progress photo of {}", uid.rsplit('|').next().unwrap_or("")),
+            "diary_voice" => format!("Voice notes of {}", uid.rsplit('|').next().unwrap_or("")),
+            "private_tags" => "Private journal tags".into(),
+            "habit_areas" => "Habit areas".into(),
+            "profile_photo" => "Profile picture".into(),
+            "my_birthday_id" => "Your own birthday".into(),
+            _ => "Setting".into(),
+        },
         _ => list.to_string(),
     }
 }
@@ -1149,6 +1257,7 @@ pub fn lower(merged: &BTreeMap<String, BTreeMap<String, (Row, Row)>>, side: Side
             }
         }
     }
+    lower_data(merged, side, now, &local, &mut ops);
     ops
 }
 

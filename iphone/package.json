@@ -1,6 +1,6 @@
 {
   "name": "loom-iphone",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Loom for iPhone (and any phone): a web app added to the Home Screen. Separate from the desktop app in the folder above.",
   "type": "module",
   "private": true,
