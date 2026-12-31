@@ -1,0 +1,411 @@
+/* Loom's look on a laptop: the phone's Material 3 roles (theme.ts) and its shapes (24 dp cards,
+   12 dp fields and buttons). System font (Segoe UI on Windows covers Latin and Persian). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Each computer's own UI font: Segoe UI on Windows, San Francisco on a Mac (both cover Persian) */
+  font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mono: Consolas, "Cascadia Mono", "SF Mono", Menlo, monospace;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--on-background);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Drop-down lists follow the theme (they opened black in the light theme) */
+select option,
+select optgroup {
+  background-color: var(--surface-container-high);
+  color: var(--on-surface);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--primary-container);
+}
+
+/* Thin scrollbars like a modern Windows app */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline-variant) transparent;
+}
+
+/* --- Shared bits used across screens --- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.text {
+  background: transparent;
+  color: var(--primary);
+  padding: 0 10px;
+}
+.btn.danger {
+  background: var(--danger, #E53935);
+  color: #fff;
+}
+.btn.text.danger {
+  background: transparent;
+  color: var(--error);
+}
+.btn.tonal {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-surface-variant);
+}
+.icon-btn:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+
+.field {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: transparent;
+}
+.field:focus {
+  outline: none;
+  border: 2px solid var(--primary);
+  padding: 9px 13px;
+}
+textarea.field {
+  resize: vertical;
+}
+label.field-label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--on-surface-variant);
+  margin: 0 0 4px 4px;
+}
+.error-text {
+  color: var(--error);
+  font-size: 0.85rem;
+  margin: 4px 0 0 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-size: 0.9rem;
+}
+.chip.selected {
+  border-color: transparent;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--on-surface-variant);
+}
+.small {
+  font-size: 0.85rem;
+}
+
+.progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-container-highest);
+  overflow: hidden;
+}
+.progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--primary);
+  transition: width 0.25s ease;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spacer {
+  flex: 1;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+
+/* Printing a space (Spaces ▸ ⋮ ▸ Print / Export as PDF): only the page itself */
+@media print {
+  html[data-print-space] body * {
+    visibility: hidden;
+  }
+  html[data-print-space] section.card.page[data-space-page],
+  html[data-print-space] section.card.page[data-space-page] * {
+    visibility: visible;
+  }
+  html[data-print-space] section.card.page[data-space-page] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    box-shadow: none;
+    background: white;
+    color: black;
+  }
+  html[data-print-space] .tools,
+  html[data-print-space] .snack,
+  html[data-print-space] .find {
+    display: none !important;
+  }
+}
+
+/* Colours of Loom's own icons, by what they mean (UiIcon): a deeper shade on light, a lighter one on dark
+   (set per theme: the build turns light-dark() into something that needs a CSS color-scheme) */
+:root {
+  --tone-water: #2B9FD6;
+  --tone-drink: #C08A3E;
+  --tone-coffee: #8D6648;
+  --tone-wine: #B0475E;
+  --tone-sleep: #7C6BC4;
+  --tone-body: #1F9A8A;
+  --tone-journal: #A0724F;
+  --tone-workout: #E0663A;
+  --tone-food: #D48A1E;
+  --tone-apple: #D4534A;
+  --tone-done: #3C9A56;
+  --tone-birthday: #D6588A;
+  --tone-mood1: #DA5546;
+  --tone-mood2: #E38A35;
+  --tone-mood3: #C9A41E;
+  --tone-mood4: #7FAF3E;
+  --tone-mood5: #2FA866;
+  --tone-supplement: #C9557A;
+  --tone-skin: #CF7462;
+  --tone-task: #4E7FD1;
+  --tone-fast: #B7791F;
+  --tone-link: #3E86CF;
+  --tone-gold: #D19A0E;
+  --tone-fire: #E3622C;
+  --tone-protein: #C8574B;
+  --tone-carbs: #C08A3E;
+  --tone-fats: #C9A227;
+  --tone-sun: #E09A12;
+  --tone-calendar: #4E7FD1;
+  --tone-record: #D64545;
+  --tone-pdf: #D04A3C;
+  --tone-page: #5F7A8A;
+  --tone-habit: #8A5CC2;
+}
+:root[data-theme="dark"] {
+  --tone-water: #74C9F2;
+  --tone-drink: #E2B577;
+  --tone-coffee: #C49A78;
+  --tone-wine: #E08499;
+  --tone-sleep: #B4A6F0;
+  --tone-body: #62D0C1;
+  --tone-journal: #D6AB86;
+  --tone-workout: #F59C76;
+  --tone-food: #F2BA5C;
+  --tone-apple: #F08A80;
+  --tone-done: #7DCB90;
+  --tone-birthday: #F29BBE;
+  --tone-mood1: #F28B80;
+  --tone-mood2: #F4AE70;
+  --tone-mood3: #E8CC5C;
+  --tone-mood4: #A9D46E;
+  --tone-mood5: #6FD69A;
+  --tone-supplement: #EF8FAE;
+  --tone-skin: #F2A898;
+  --tone-task: #8FB2EE;
+  --tone-fast: #E2B25E;
+  --tone-link: #82B6EC;
+  --tone-gold: #F2C94C;
+  --tone-fire: #F79A6B;
+  --tone-protein: #EE8B80;
+  --tone-carbs: #E6BC7A;
+  --tone-fats: #EAD06A;
+  --tone-sun: #F5C451;
+  --tone-calendar: #8FB2EE;
+  --tone-record: #F28383;
+  --tone-pdf: #F08476;
+  --tone-page: #A2B8C4;
+  --tone-habit: #BE9BEA;
+}
+/* Cancel next to a red button: plain grey, so only the dangerous choice is coloured */
+.btn.text.neutral {
+  color: var(--on-surface-variant);
+}
+.btn.text.neutral:focus-visible {
+  outline-color: var(--outline);
+}
+
+/* ---- The web app on a phone (html[data-phone], set by src/lib/web/phone.svelte.ts). The desktop app never gets
+   these: they only apply in the web app, on a phone-sized screen. */
+html[data-web] {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+/* The page scrolls itself on a phone (the desktop app keeps the window still and scrolls inside it) */
+html[data-phone] body {
+  overflow: auto;
+  overscroll-behavior-y: none;
+}
+/* Pages and cards: less room around them, more for what's in them */
+html[data-phone] #main > * {
+  padding: 12px 14px 24px;
+}
+html[data-phone] #main section.card {
+  padding: 16px;
+  border-radius: 20px;
+}
+/* Safari zooms into any field with text under 16px: fields are 16px */
+html[data-phone] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-phone] textarea,
+html[data-phone] select,
+html[data-phone] [contenteditable="true"] {
+  font-size: max(16px, 1em);
+}
+/* Fingers, not a mouse: buttons at least 40px */
+html[data-phone] .icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+html[data-phone] .btn {
+  min-height: 40px;
+}
+/* Dialogs come up from the bottom, like an iPhone sheet, clear of the home bar */
+html[data-phone] dialog:not(.panel) {
+  width: 100% !important;
+  max-width: 100%;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
+  margin: auto 0 0;
+  border-radius: 24px 24px 0 0;
+  padding: 20px 18px calc(16px + env(safe-area-inset-bottom));
+  animation: loom-sheet-up 0.22s ease-out;
+}
+html[data-phone] dialog:not(.panel) form {
+  max-height: calc(100dvh - env(safe-area-inset-top) - 80px);
+}
+html[data-phone] dialog.panel {
+  width: 100% !important;
+  max-width: 100%;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@keyframes loom-sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0.6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-phone] dialog:not(.panel) {
+    animation: none;
+  }
+}
+/* Things that show on mouse-over on a computer are always shown on a touch screen */
+@media (hover: none) {
+  html[data-web] .hover-show {
+    opacity: 1 !important;
+  }
+}
+
+/* Spaces on a phone: less room around a page's blocks (the drag handle still fits beside them) */
+html[data-phone] #main section.card.page {
+  padding: 0 10px 24px 8px;
+}
+html[data-phone] #main .editor {
+  padding-left: 22px;
+}
+
+/* Holding a link or a button on a phone opens Loom's own menu, not iOS's link preview or text callout */
+html[data-phone] a,
+html[data-phone] button {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-phone] dialog button:focus-visible,
+html[data-phone] dialog [role="tab"]:focus-visible {
+  outline: none;
+}
+
+/* The iPhone keyboard is up: sheets sit above it, and the tab bar (under the keyboard anyway) steps aside */
+html[data-phone] dialog:not(.panel) {
+  margin-bottom: var(--keyboard, 0px);
+  max-height: calc(100dvh - var(--keyboard, 0px) - env(safe-area-inset-top) - 24px);
+}
+html[data-phone][data-keyboard] dialog:not(.panel) {
+  padding-bottom: 12px;
+}
+html[data-phone][data-keyboard] nav[aria-label="Main"] {
+  display: none;
+}

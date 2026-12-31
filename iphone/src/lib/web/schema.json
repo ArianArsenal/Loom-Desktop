@@ -1,0 +1,851 @@
+{
+ "roomVersion": 40,
+ "tables": [
+  {
+   "name": "daily_records",
+   "columns": [
+    {
+     "name": "dateId",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "waterIntakeMl",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "calories",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "protein",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "carbs",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "fats",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "completedSkincareRoutinesJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "completedSkincareStepsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "consumedFoodsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "waterLogsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "diaryEntry",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "weightLogKg",
+     "kind": "real",
+     "notNull": true
+    },
+    {
+     "name": "sleepHours",
+     "kind": "real",
+     "notNull": true
+    },
+    {
+     "name": "sleepRating",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "measurementsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "completedSupplementsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "waterGoalMl",
+     "kind": "int",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "dateId"
+   ],
+   "autoGenerate": false,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `daily_records` (`dateId` TEXT NOT NULL, `waterIntakeMl` INTEGER NOT NULL, `calories` INTEGER NOT NULL, `protein` INTEGER NOT NULL, `carbs` INTEGER NOT NULL, `fats` INTEGER NOT NULL, `completedSkincareRoutinesJson` TEXT NOT NULL, `completedSkincareStepsJson` TEXT NOT NULL, `consumedFoodsJson` TEXT NOT NULL, `waterLogsJson` TEXT NOT NULL, `diaryEntry` TEXT NOT NULL, `weightLogKg` REAL NOT NULL, `sleepHours` REAL NOT NULL, `sleepRating` INTEGER NOT NULL, `measurementsJson` TEXT NOT NULL, `completedSupplementsJson` TEXT NOT NULL, `waterGoalMl` INTEGER NOT NULL, PRIMARY KEY(`dateId`))"
+   ]
+  },
+  {
+   "name": "tasks",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "title",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "description",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "targetDate",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "isCompleted",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "status",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "priority",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "tagsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "sectionId",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "subtasksJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "isRecurring",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "recurringInterval",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "completionDateMillis",
+     "kind": "int",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `targetDate` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `status` TEXT NOT NULL, `priority` INTEGER NOT NULL, `tagsJson` TEXT NOT NULL, `sectionId` INTEGER NOT NULL, `subtasksJson` TEXT NOT NULL, `isRecurring` INTEGER NOT NULL, `recurringInterval` TEXT NOT NULL, `completionDateMillis` INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_tasks_targetDate` ON `tasks` (`targetDate`)",
+    "CREATE INDEX IF NOT EXISTS `index_tasks_isCompleted_completionDateMillis` ON `tasks` (`isCompleted`, `completionDateMillis`)"
+   ]
+  },
+  {
+   "name": "task_sections",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "orderIndex",
+     "kind": "int",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `task_sections` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL)"
+   ]
+  },
+  {
+   "name": "exercises",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "dateId",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "exerciseName",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "sets",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "reps",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "weight",
+     "kind": "real",
+     "notNull": true
+    },
+    {
+     "name": "weightListJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "isTimeBased",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "durationInSeconds",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "presetName",
+     "kind": "text",
+     "notNull": false
+    },
+    {
+     "name": "isCompleted",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "setLogJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "sessionId",
+     "kind": "text",
+     "notNull": false
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `exercises` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `dateId` TEXT NOT NULL, `exerciseName` TEXT NOT NULL, `sets` INTEGER NOT NULL, `reps` INTEGER NOT NULL, `weight` REAL NOT NULL, `weightListJson` TEXT NOT NULL, `isTimeBased` INTEGER NOT NULL, `durationInSeconds` INTEGER NOT NULL, `presetName` TEXT, `isCompleted` INTEGER NOT NULL, `setLogJson` TEXT NOT NULL, `sessionId` TEXT)",
+    "CREATE INDEX IF NOT EXISTS `index_exercises_dateId` ON `exercises` (`dateId`)"
+   ]
+  },
+  {
+   "name": "workout_presets",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "presetName",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "exercises",
+     "kind": "json",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `workout_presets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `presetName` TEXT NOT NULL, `exercises` TEXT NOT NULL)"
+   ]
+  },
+  {
+   "name": "exercise_templates",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "category",
+     "kind": "text",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `exercise_templates` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL)"
+   ]
+  },
+  {
+   "name": "diary_notes",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "title",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "content",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "timestamp",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "tag",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "imageUri",
+     "kind": "text",
+     "notNull": false
+    },
+    {
+     "name": "imagesJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "blocksJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "isFavorite",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "isPrivate",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "isPinned",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "isChecklistMode",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "dateId",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "mood",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "feelingsJson",
+     "kind": "text",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `diary_notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `tag` TEXT NOT NULL, `imageUri` TEXT, `imagesJson` TEXT NOT NULL, `blocksJson` TEXT NOT NULL, `isFavorite` INTEGER NOT NULL, `isPrivate` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `isChecklistMode` INTEGER NOT NULL, `dateId` TEXT NOT NULL, `mood` INTEGER NOT NULL, `feelingsJson` TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_diary_notes_timestamp` ON `diary_notes` (`timestamp`)",
+    "CREATE INDEX IF NOT EXISTS `index_diary_notes_dateId` ON `diary_notes` (`dateId`)"
+   ]
+  },
+  {
+   "name": "note_tags",
+   "columns": [
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "colorHex",
+     "kind": "text",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "name"
+   ],
+   "autoGenerate": false,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `note_tags` (`name` TEXT NOT NULL, `colorHex` TEXT NOT NULL, PRIMARY KEY(`name`))"
+   ]
+  },
+  {
+   "name": "skincare_products",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "brand",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "details",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "timeOfUseEmoji",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "frequency",
+     "kind": "text",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `skincare_products` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `brand` TEXT NOT NULL, `details` TEXT NOT NULL, `timeOfUseEmoji` TEXT NOT NULL, `frequency` TEXT NOT NULL)"
+   ]
+  },
+  {
+   "name": "skincare_routines",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "productsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "isPinnedToHome",
+     "kind": "bool",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `skincare_routines` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `productsJson` TEXT NOT NULL, `isPinnedToHome` INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_skincare_routines_isPinnedToHome` ON `skincare_routines` (`isPinnedToHome`)"
+   ]
+  },
+  {
+   "name": "food_items",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "servingUnit",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "calories",
+     "kind": "real",
+     "notNull": true
+    },
+    {
+     "name": "protein",
+     "kind": "real",
+     "notNull": true
+    },
+    {
+     "name": "carbs",
+     "kind": "real",
+     "notNull": true
+    },
+    {
+     "name": "fats",
+     "kind": "real",
+     "notNull": true
+    },
+    {
+     "name": "isUserCreated",
+     "kind": "bool",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `food_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `servingUnit` TEXT NOT NULL, `calories` REAL NOT NULL, `protein` REAL NOT NULL, `carbs` REAL NOT NULL, `fats` REAL NOT NULL, `isUserCreated` INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_food_items_name` ON `food_items` (`name`)",
+    "CREATE INDEX IF NOT EXISTS `index_food_items_isUserCreated` ON `food_items` (`isUserCreated`)"
+   ]
+  },
+  {
+   "name": "food_items_fts",
+   "columns": [
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [],
+   "autoGenerate": false,
+   "fts": true,
+   "sql": [
+    "CREATE VIRTUAL TABLE IF NOT EXISTS `food_items_fts` USING FTS4(`name` TEXT NOT NULL, content=`food_items`)",
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_food_items_fts_BEFORE_UPDATE BEFORE UPDATE ON `food_items` BEGIN DELETE FROM `food_items_fts` WHERE `docid`=OLD.`rowid`; END",
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_food_items_fts_BEFORE_DELETE BEFORE DELETE ON `food_items` BEGIN DELETE FROM `food_items_fts` WHERE `docid`=OLD.`rowid`; END",
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_food_items_fts_AFTER_UPDATE AFTER UPDATE ON `food_items` BEGIN INSERT INTO `food_items_fts`(`docid`, `name`) VALUES (NEW.`rowid`, NEW.`name`); END",
+    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_food_items_fts_AFTER_INSERT AFTER INSERT ON `food_items` BEGIN INSERT INTO `food_items_fts`(`docid`, `name`) VALUES (NEW.`rowid`, NEW.`name`); END"
+   ]
+  },
+  {
+   "name": "habits",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "emoji",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "area",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "timeOfDay",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "daysOfWeek",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "orderIndex",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "archived",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "createdAt",
+     "kind": "int",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `habits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `area` TEXT NOT NULL, `timeOfDay` TEXT NOT NULL, `daysOfWeek` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, `archived` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_habits_archived` ON `habits` (`archived`)"
+   ]
+  },
+  {
+   "name": "habit_checks",
+   "columns": [
+    {
+     "name": "habitId",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "dateId",
+     "kind": "text",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "habitId",
+    "dateId"
+   ],
+   "autoGenerate": false,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `habit_checks` (`habitId` INTEGER NOT NULL, `dateId` TEXT NOT NULL, PRIMARY KEY(`habitId`, `dateId`), FOREIGN KEY(`habitId`) REFERENCES `habits`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE INDEX IF NOT EXISTS `index_habit_checks_dateId` ON `habit_checks` (`dateId`)"
+   ]
+  },
+  {
+   "name": "fasting_sessions",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "startMillis",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "endMillis",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "goalHours",
+     "kind": "int",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `fasting_sessions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startMillis` INTEGER NOT NULL, `endMillis` INTEGER NOT NULL, `goalHours` INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS `index_fasting_sessions_endMillis` ON `fasting_sessions` (`endMillis`)"
+   ]
+  },
+  {
+   "name": "birthdays",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "name",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "calendar",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "month",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "day",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "year",
+     "kind": "int",
+     "notNull": false
+    },
+    {
+     "name": "note",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "remindDaysBefore",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "createdAt",
+     "kind": "int",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": true,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `birthdays` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `calendar` TEXT NOT NULL, `month` INTEGER NOT NULL, `day` INTEGER NOT NULL, `year` INTEGER, `note` TEXT NOT NULL, `remindDaysBefore` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)"
+   ]
+  },
+  {
+   "name": "notion_spaces",
+   "columns": [
+    {
+     "name": "id",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "title",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "icon",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "bannerUrl",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "updatedAt",
+     "kind": "int",
+     "notNull": true
+    },
+    {
+     "name": "isPinned",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "tagsJson",
+     "kind": "text",
+     "notNull": true
+    },
+    {
+     "name": "isPrivate",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "isDeleted",
+     "kind": "bool",
+     "notNull": true
+    },
+    {
+     "name": "deletedAt",
+     "kind": "int",
+     "notNull": true
+    }
+   ],
+   "primaryKey": [
+    "id"
+   ],
+   "autoGenerate": false,
+   "fts": false,
+   "sql": [
+    "CREATE TABLE IF NOT EXISTS `notion_spaces` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `icon` TEXT NOT NULL, `bannerUrl` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `tagsJson` TEXT NOT NULL, `isPrivate` INTEGER NOT NULL, `isDeleted` INTEGER NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+    "CREATE INDEX IF NOT EXISTS `index_notion_spaces_isDeleted` ON `notion_spaces` (`isDeleted`)"
+   ]
+  }
+ ]
+}

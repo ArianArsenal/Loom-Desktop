@@ -1,0 +1,50 @@
+# Loom for iPhone: the web app in iphone/ (its own copy of the pages, separate from the desktop app), published on GitHub Pages
+# (https://arianarsenal.github.io/Loom-Desktop/). Runs when a web version is tagged (web-v1.0.0, …) or by hand,
+# so changes to the desktop app don't reach phones until a web version is published on purpose.
+name: Web app
+
+on:
+  push:
+    tags: ["web-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: iphone/package-lock.json
+      - run: npm ci
+        working-directory: iphone
+      - run: npx vitest run
+        working-directory: iphone
+      - run: node scripts/build-web.mjs
+        working-directory: iphone
+        env:
+          LOOM_WEB_BASE: /Loom-Desktop
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: iphone/build-web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
