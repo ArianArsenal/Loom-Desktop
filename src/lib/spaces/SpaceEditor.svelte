@@ -36,7 +36,9 @@
     if (!(t instanceof Element)) return false;
     if (t.closest("dialog")) return false; // dialogs keep their own keys
     if (root?.contains(t)) return true;
-    if (compact) return false;
+    // A pinned card (Home, Health): after drag-picking blocks nothing has focus, so keys on the page go to the
+    // card whose blocks are picked
+    if (compact) return editor.selected.length > 0 && (t === document.body || t === document.documentElement);
     return t === document.body || !!t.closest("[data-space-page]");
   }
   const lineOf = (t: EventTarget | null) => (t instanceof Element ? t.closest<HTMLElement>("[data-block-text]")?.dataset.blockText : undefined) ?? null;

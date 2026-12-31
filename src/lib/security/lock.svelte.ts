@@ -89,6 +89,12 @@ class Lock {
     this.asking?.resolve(false);
     return new Promise((resolve) => (this.asking = { reason, resolve }));
   }
+  /** Always asks for the password (when one is set), even while unlocked: for changing what is private */
+  confirm(reason: string): Promise<boolean> {
+    if (!this.hasPassword) return Promise.resolve(true);
+    this.asking?.resolve(false);
+    return new Promise((resolve) => (this.asking = { reason, resolve }));
+  }
   answer(ok: boolean) {
     const a = this.asking;
     this.asking = null;

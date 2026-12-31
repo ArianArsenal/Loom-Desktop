@@ -6,6 +6,8 @@
   import type { NoteTag } from "../home/homeData.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import { snackbar } from "../ui/snackbar.svelte";
+  import { isPrivateTag, setTagPrivate } from "../data/journalTags";
+  import { lock } from "../security/lock.svelte";
 
   let { scope }: { scope: TagScope } = $props();
   const SWATCHES = ["#4CAF50", "#2196F3", "#9C27B0", "#F44336", "#FF9800", "#6C98C6", "#009688", "#795548"];
@@ -16,6 +18,9 @@
   let name = $state("");
   let color = $state(SWATCHES[1]);
   let existing = $state<string[]>([]);
+  // Journal tags can be private (every entry with the tag is private and needs the password)
+  let priv = $state(false);
+  let wasPriv = false;
   let done: ((name: string) => void) | undefined;
   let undone: ((name: string) => void) | undefined;
   export async function openNew(oncreated?: (name: string) => void) {
@@ -24,11 +29,15 @@
     editing = null;
     name = "";
     color = SWATCHES[1];
+    priv = wasPriv = false;
     existing = await namesIn(scope);
     formOpen = true;
   }
   /** `onedited(newName)` after saving; `onundone(newName)` when its Undo puts the old name back */
   export async function openEdit(tag: NoteTag, onedited?: (name: string) => void, onundone?: (name: string) => void) {
+    // A private tag needs the password to change, every time
+    if (scope === "diary" && isPrivateTag(tag.name) && !(await lock.confirm(`"${tag.name}" is a private tag. Enter your password to edit it.`))) return;
+    priv = wasPriv = scope === "diary" && isPrivateTag(tag.name);
     done = onedited;
     undone = onundone;
     editing = tag;
@@ -43,14 +52,17 @@
     formOpen = false;
     if (!editing) {
       await createTag(scope, n, color.toUpperCase());
+      if (priv) await setTagPrivate(n, true);
       done?.(n);
       return;
     }
     const was = editing;
     const undo = await editTag(scope, was, n, color.toUpperCase());
+    const undoPriv = priv !== wasPriv ? await setTagPrivate(n, priv) : null;
     done?.(n);
     const back = undone;
-    snackbar.undo("Tag saved", async () => {
+    snackbar.undo(priv !== wasPriv ? (priv ? "Tag saved; its entries are private now" : "Tag saved; its entries are no longer private") : "Tag saved", async () => {
+      await undoPriv?.();
       await undo();
       back?.(n);
     });
@@ -61,7 +73,8 @@
   let toDelete = $state<NoteTag | null>(null);
   let deleted: (() => void) | undefined;
   let restored: (() => void) | undefined;
-  export function confirmDelete(tag: NoteTag, ondeleted?: () => void, onrestored?: () => void) {
+  export async function confirmDelete(tag: NoteTag, ondeleted?: () => void, onrestored?: () => void) {
+    if (scope === "diary" && isPrivateTag(tag.name) && !(await lock.confirm(`"${tag.name}" is a private tag. Enter your password to delete it.`))) return;
     toDelete = tag;
     deleted = ondeleted;
     restored = onrestored;
@@ -79,7 +92,10 @@
     });
   }
   const whatKeeps = $derived(
-    scope === "diary" ? 'Entries with this tag keep their text and move to "Personal".' : scope === "space" ? "Spaces with this tag keep everything else; only the tag comes off." : "Tasks with this tag keep everything else; only the tag comes off.",
+    scope === "diary"
+      ? toDelete && isPrivateTag(toDelete.name)
+        ? "Entries keep their text and other tags (or move to \"Personal\"), and are no longer private unless another tag is."
+        : 'Entries keep their text and other tags (or move to "Personal").' : scope === "space" ? "Spaces with this tag keep everything else; only the tag comes off." : "Tasks with this tag keep everything else; only the tag comes off.",
   );
 </script>
 
@@ -100,6 +116,12 @@
     <input type="color" aria-label="Any colour" bind:value={color} />
   </div>
   <p class="preview" style:color style:border-color={color}>{name.trim() || "Tag"}</p>
+  {#if scope === "diary"}
+    <label class="row priv">
+      <input type="checkbox" bind:checked={priv} disabled={!lock.hasPassword && !priv} />
+      <span>Private tag<span class="small muted block">{lock.hasPassword ? "Entries with this tag are private and need your password" : "Set a password in Settings ▸ Privacy first"}</span></span>
+    </label>
+  {/if}
 </Dialog>
 
 <Dialog bind:open={delOpen} title={`Delete tag "${toDelete?.name ?? ""}"?`} confirmText="Delete" destructive onconfirm={doDelete}>
@@ -107,6 +129,14 @@
 </Dialog>
 
 <style>
+  .priv {
+    gap: 10px;
+    align-items: flex-start;
+    margin-top: 12px;
+  }
+  .priv input {
+    margin-top: 3px;
+  }
   .swatches {
     display: flex;
     flex-wrap: wrap;

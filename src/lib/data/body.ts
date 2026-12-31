@@ -28,10 +28,11 @@ export function cyclingDay(dateId: string, trained: boolean): "Train" | "Rest" {
   return trained ? "Train" : "Rest";
 }
 export const setCyclingDay = (dateId: string, tab: "Train" | "Rest") => laptop.set("calorie_cycling_day", "string", `${dateId}:${tab}`);
-/** With calorie cycling on, 10 % of calories move between training and rest days, through carbs only. */
+/** With calorie cycling on (and targets not typed by hand), 10 % of calories move between training and rest days, through carbs only. */
 export function targetsFor(dateId: string, trained: boolean): Targets {
   const t = baseTargets();
-  if (!prefs.bool("bio_calorie_cycling")) return t;
+  // Targets typed by hand are used exactly as typed, every day
+  if (!prefs.bool("bio_calorie_cycling") || targetsByHand()) return t;
   const shift = Math.round(t.calories * 0.1) * (cyclingDay(dateId, trained) === "Train" ? 1 : -1);
   return { ...t, calories: t.calories + shift, carbs: Math.max(0, t.carbs + Math.trunc(shift / 4)) };
 }

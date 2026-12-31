@@ -37,7 +37,7 @@
   import { snackbar } from "../ui/snackbar.svelte";
   import DayMetricsDialogs from "./DayMetricsDialogs.svelte";
 
-  let { dateId, birthdays = [], tasks, onclose }: { dateId: string; birthdays?: Birthday[]; tasks: Task[]; onclose: () => void } = $props();
+  let { dateId, birthdays = [], mine = null, tasks, onclose }: { dateId: string; birthdays?: Birthday[]; mine?: { turns: number | null } | null; tasks: Task[]; onclose: () => void } = $props();
 
   // ---- The day's data
   let record = $state<DailyRecord>(emptyRecord(""));
@@ -175,6 +175,9 @@
     <h2 class="spacer" dir={jalali ? "rtl" : "auto"}>{homeDateLabel(dateId)}</h2>
     <button class="icon-btn" aria-label="Close day" onclick={onclose}><Icon name="close" size={20} /></button>
   </header>
+  {#if mine}
+    <p class="my-day"><UiIcon name="party-popper" size={22} /><span><b>Your birthday!</b>{#if mine.turns}{` You turn ${mine.turns}.`}{/if}</span></p>
+  {/if}
   {#if birthdays.length}
     <p class="bday">{#each birthdays as b, i (b.id)}{#if i} · {/if}<UiIcon name="cake-variant-outline" size={16} /> <span dir="auto">{b.name}</span>{#if turns(b, dateId)}{` turns ${turns(b, dateId)}`}{/if}{/each}</p>
   {/if}
@@ -434,6 +437,15 @@
     font-size: 1.05rem;
     color: var(--primary);
     margin: 0;
+  }
+  .my-day {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--tone-birthday) 22%, transparent), color-mix(in srgb, var(--tone-gold) 22%, transparent));
   }
   .bday {
     color: var(--primary);

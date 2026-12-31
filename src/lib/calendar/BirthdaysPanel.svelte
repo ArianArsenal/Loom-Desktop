@@ -16,7 +16,7 @@
   import { snackbar } from "../ui/snackbar.svelte";
   import { open as pickFile } from "@tauri-apps/plugin-dialog";
   import { invoke } from "@tauri-apps/api/core";
-  import { parseBirthdays, type Found } from "../data/birthdays";
+  import { isMine, parseBirthdays, setMyBirthday, type Found } from "../data/birthdays";
 
   let { open = $bindable(false), birthdays }: { open?: boolean; birthdays: Birthday[] } = $props();
 
@@ -31,12 +31,13 @@
   // ---- Editor
   let editOpen = $state(false);
   let editing = $state<Birthday | null>(null);
-  let f = $state({ name: "", calendar: GREGORIAN, month: 1, day: "", year: "", note: "", remind: 0 });
+  let f = $state({ name: "", calendar: GREGORIAN, month: 1, day: "", year: "", note: "", remind: 0, me: false });
   function openEditor(b: Birthday | null) {
     editing = b;
     f = {
       name: b?.name ?? "", calendar: b?.calendar ?? (isJalali() ? JALALI : GREGORIAN), month: b?.month ?? 1,
       day: b ? String(b.day) : "", year: b?.year != null ? String(b.year) : "", note: b?.note ?? "", remind: b?.remindDaysBefore ?? 0,
+      me: !!b && isMine(b, birthdays),
     };
     editOpen = true;
   }
@@ -71,10 +72,13 @@
 
   async function save() {
     if (!canSave) return;
-    await saveBirthday({
+    const saved = await saveBirthday({
       id: editing?.id ?? 0, createdAt: editing?.createdAt ?? Date.now(),
       name: f.name, calendar: f.calendar, month: f.month, day: day!, year: f.year.trim() ? Number(f.year.trim()) : null, note: f.note, remindDaysBefore: f.remind,
     });
+    // Ticked: this one is yours. Unticked on yours: nobody in the list is (-1 also stops the "(Me)" name match)
+    if (f.me) await setMyBirthday(saved.id);
+    else if (editing && isMine(editing, birthdays)) await setMyBirthday(-1);
     editOpen = false;
   }
 </script>
@@ -97,7 +101,7 @@
         <button class="entry" onclick={() => openEditor(b)}>
           <span class="emoji" aria-hidden="true"><UiIcon name={u.daysLeft === 0 ? "party-popper" : "cake-variant-outline"} size={22} /></span>
           <span class="spacer">
-            <b dir="auto">{b.name}</b>
+            <b dir="auto">{b.name}</b>{#if isMine(b, birthdays)}<span class="you">You</span>{/if}
             <span class="small muted block">{dateLabel(b)}{u.turns ? ` · turns ${u.turns}` : ""}</span>
             {#if b.note.trim()}<span class="small muted block note" dir="auto">{b.note}</span>{/if}
           </span>
@@ -134,6 +138,7 @@
   <label class="field-label" for="b-year">Year (optional)</label>
   <input id="b-year" class="field" inputmode="numeric" bind:value={f.year} />
   <p class={yearOk ? "small muted" : "error-text"}>{f.calendar === JALALI ? "e.g. 1378" : "e.g. 1999"}</p>
+  <label class="row me"><input type="checkbox" bind:checked={f.me} /> This is me <span class="small muted">(your birthday gets a special day in Calendar)</span></label>
   <label class="field-label" for="b-note">Note / gift ideas</label>
   <input id="b-note" class="field" bind:value={f.note} dir="auto" />
   <span class="field-label">Remind me</span>
@@ -159,6 +164,19 @@
 </Dialog>
 
 <style>
+  .you {
+    margin-inline-start: 6px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    background: var(--tertiary-container);
+    color: var(--on-surface);
+  }
+  .row.me {
+    gap: 6px;
+    margin: 10px 0 4px;
+  }
   .found {
     max-height: 50vh;
     overflow: auto;

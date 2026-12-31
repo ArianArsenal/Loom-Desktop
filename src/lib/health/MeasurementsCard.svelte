@@ -7,6 +7,7 @@
   import Dialog from "../ui/Dialog.svelte";
   import { health } from "./healthData.svelte";
   import MeasurementsDialog from "./MeasurementsDialog.svelte";
+  import ProgressPhotos from "./ProgressPhotos.svelte";
 
   const history = $derived(historyOf(health.history));
   const latest = $derived(latestMeasurements(history));
@@ -52,6 +53,7 @@
         histOpen = true;
       }}>History</button>
   {/if}
+  <ProgressPhotos />
 </Card>
 
 <MeasurementsDialog bind:open={logOpen} dateId={clock.today} />

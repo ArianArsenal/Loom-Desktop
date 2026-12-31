@@ -10,6 +10,7 @@
   import EntryEditor from "$lib/diary/EntryEditor.svelte";
   import TagDialogs from "$lib/diary/TagDialogs.svelte";
   import { placeTags, scoped } from "$lib/data/tags";
+  import { extrasAll, isPrivateTag, tagsOfEntry } from "$lib/data/journalTags";
   import { list, versions } from "$lib/data/live.svelte";
   import {
     DEFAULT_TAG, deleteEntry, entryDateLabel, entryPreview, filterEntries, isSealed, moodLabel, newEntry, restoreEntry, sortEntries,
@@ -46,7 +47,8 @@
   let needPassword = $state(false);
   let query = $state("");
   let tagFilter = $state<string | null>(null);
-  const shown = $derived(filterEntries(notes, query, tagFilter));
+  const extras = $derived(extrasAll());
+  const shown = $derived(filterEntries(notes, query, tagFilter, extras));
   const pinned = $derived(shown.filter((n) => n.isPinned));
   const rest = $derived(shown.filter((n) => !n.isPinned));
   // Years of entries: the newest are drawn, older ones a page at a time
@@ -139,17 +141,14 @@
   const tagItems = (t: NoteTag) => [
     { label: "Edit", run: () => tagDialogs.openEdit(
       t,
-      (to) => { if (tagFilter === t.name) tagFilter = to; editor?.retag(t.name, to); },
-      (to) => { if (tagFilter === to) tagFilter = t.name; editor?.retag(to, t.name); },
+      (to) => { if (tagFilter === t.name) tagFilter = to; editor?.follow(t.name, to); },
+      (to) => { if (tagFilter === to) tagFilter = t.name; editor?.follow(to, t.name); },
     ) },
-    { label: "Delete", danger: true, run: () => {
-      const had = open?.tag === t.name;
-      tagDialogs.confirmDelete(
-        t,
-        () => { if (tagFilter === t.name) tagFilter = null; if (had) editor?.retag(t.name, DEFAULT_TAG); },
-        () => { if (had) editor?.retag(DEFAULT_TAG, t.name); },
-      );
-    } },
+    { label: "Delete", danger: true, run: () => tagDialogs.confirmDelete(
+      t,
+      () => { if (tagFilter === t.name) tagFilter = null; editor?.follow(t.name, null); },
+      () => editor?.follow(),
+    ) },
   ];
 </script>
 
@@ -169,7 +168,7 @@
           aria-pressed={tagFilter === t.name}
           title="Right-click or hold to edit or delete"
           {@attach rightClick(() => tagItems(t), `Tag ${t.name}`)}
-          onclick={() => (tagFilter = tagFilter === t.name ? null : t.name)}>{t.name}</button>
+          onclick={() => (tagFilter = tagFilter === t.name ? null : t.name)}>{t.name}{#if isPrivateTag(t.name)}<Icon name="lock" size={13} />{/if}</button>
       {/each}
       </div>
       <button type="button" class="icon-btn add-tag" aria-label="New tag" title="New tag (right-click a tag to edit or delete it)" onclick={() => tagDialogs.openNew()}><Icon name="add" size={20} /></button>
@@ -206,7 +205,7 @@
                 {#if n.title.trim()}<span class="title" dir="auto">{n.title}</span>{/if}
                 {#if preview.trim()}<span class="small muted preview" dir="auto">{preview}</span>{/if}
               {/if}
-              {#if !(n.isPrivate || isSealed(n))}<span class="chip-tag">{n.tag}</span>{/if}
+              {#if !(n.isPrivate || isSealed(n))}<span class="chip-tag">{n.tag}{#if tagsOfEntry(n, extras).length > 1}{` +${tagsOfEntry(n, extras).length - 1}`}{/if}</span>{/if}
             </button>
           {/each}
         {/if}

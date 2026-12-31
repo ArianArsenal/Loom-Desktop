@@ -6,6 +6,7 @@ import { decodeList, list, remove, save } from "./live.svelte";
 import type { DailyRecord } from "./records";
 import { isScheduledOn, startDate, type Habit, type HabitCheck } from "./habits";
 import { doneSets, type Exercise } from "./workouts";
+import { extrasAll, tagsOfEntry } from "./journalTags";
 
 export interface DiaryNote {
   id: number;
@@ -63,14 +64,15 @@ export function entryPreview(n: DiaryNote): string {
 /** Lower case, and Arabic ي/ك/ى read as Persian ی/ک so search finds both spellings. */
 export const normalize = (t: string) => t.toLowerCase().replaceAll("ي", "ی").replaceAll("ك", "ک").replaceAll("ى", "ی");
 
-/** Search: private bodies are left out so it can't reveal what they say; the tag counts too. */
-export function filterEntries(notes: DiaryNote[], query: string, tag: string | null): DiaryNote[] {
+/** Search: private bodies are left out so it can't reveal what they say; the tags count too (any of them). */
+export function filterEntries(notes: DiaryNote[], query: string, tag: string | null, extras = extrasAll()): DiaryNote[] {
   const q = normalize(query.trim());
   return notes.filter((n) => {
-    if (tag && n.tag !== tag) return false;
+    const tags = tagsOfEntry(n, extras);
+    if (tag && !tags.includes(tag)) return false;
     if (!q) return true;
     const text = normalize(n.isPrivate || isSealed(n) ? "" : `${n.title} ${entryPreview(n)}`);
-    return text.includes(q) || normalize(n.tag).includes(q);
+    return text.includes(q) || tags.some((t) => normalize(t).includes(q));
   });
 }
 

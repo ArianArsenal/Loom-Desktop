@@ -12,6 +12,8 @@ export interface SetLog {
   weight: number;
   seconds: number;
   done: boolean;
+  /** A warm-up set: shown lighter, left out of records, volume and medals (laptop for now) */
+  warm?: boolean;
 }
 export interface Exercise {
   id: number;
@@ -63,7 +65,7 @@ export const MAX_SETS = 50;
 /** The sets of an exercise; rows from before per-set logging are expanded from sets × reps (× weights). */
 export function setsOf(e: Exercise): SetLog[] {
   const logged = decodeList<Partial<SetLog>>(e.setLogJson);
-  if (logged.length) return logged.map((s) => ({ reps: s.reps ?? 0, weight: s.weight ?? 0, seconds: s.seconds ?? 0, done: s.done ?? false }));
+  if (logged.length) return logged.map((s) => ({ reps: s.reps ?? 0, weight: s.weight ?? 0, seconds: s.seconds ?? 0, done: s.done ?? false, ...(s.warm ? { warm: true } : {}) }));
   const perSet = decodeList<number>(e.weightListJson);
   return Array.from({ length: Math.min(Math.max(e.sets, 0), MAX_SETS) }, (_, i) => ({
     reps: e.isTimeBased ? 0 : e.reps,
@@ -96,7 +98,8 @@ export function applySets(e: Exercise, sets: SetLog[]): Exercise {
   };
 }
 
-export const doneSets = (e: Exercise) => setsOf(e).filter((s) => s.done);
+// Warm-up sets do not count for records, volume or medals
+export const doneSets = (e: Exercise) => setsOf(e).filter((s) => s.done && !s.warm);
 /** Epley estimate of the one-rep max. */
 export const oneRepMaxOf = (weight: number, reps: number) => (reps <= 0 || weight <= 0 ? 0 : weight * (1 + reps / 30));
 

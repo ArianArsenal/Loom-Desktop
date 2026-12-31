@@ -3,7 +3,7 @@
   import { clock, formatClock, shortDateLabel } from "../dates.svelte";
   import { prefs } from "../prefs.svelte";
   import { habitsToday } from "../data/habits";
-  import { occurrencesBetween, turns } from "../data/birthdays";
+  import { isMine, occurrencesBetween, ownBirthdayOn, turns } from "../data/birthdays";
   import UiIcon from "../ui/UiIcon.svelte";
   import { LINK_LABELS, linkOf } from "../data/links";
   import { decodeList, save, remove } from "../data/live.svelte";
@@ -135,7 +135,8 @@
   /** Overdue tasks left out of the list */
   const overdueMore = $derived(dueTasks.more);
   // Today's birthdays, shown above the list (nothing to tick)
-  const birthdays = $derived(occurrencesBetween(home.birthdays, clock.today, clock.today).get(clock.today) ?? []);
+  const birthdays = $derived((occurrencesBetween(home.birthdays, clock.today, clock.today).get(clock.today) ?? []).filter((b) => !isMine(b, home.birthdays)));
+  const mine = $derived(ownBirthdayOn(home.birthdays, clock.today));
   // The part of the day we're in is highlighted; finished parts fold up
   const currentSlot = $derived<Slot>(clock.hour >= 5 && clock.hour < 12 ? "Morning" : clock.hour >= 12 && clock.hour < 18 ? "Afternoon" : "Evening");
   let opened = $state<Record<string, boolean>>({});
@@ -145,6 +146,9 @@
   {#snippet action()}
     <span class="muted small">{done} of {items.length} done</span>
   {/snippet}
+  {#if mine}
+    <p class="my-day"><UiIcon name="party-popper" size={22} /><span><b>Happy birthday!</b>{#if mine.turns}{` You turn ${mine.turns} today.`}{/if}</span></p>
+  {/if}
   {#if birthdays.length}
     <p class="bday">{#each birthdays as b, i (b.id)}{#if i} · {/if}<UiIcon name="cake-variant-outline" size={16} /> <span dir="auto">{b.name}</span>{#if turns(b, clock.today)}{` turns ${turns(b, clock.today)}`}{/if}{/each}</p>
   {/if}
@@ -193,6 +197,15 @@
 <style>
   .progress {
     margin-bottom: 8px;
+  }
+  .my-day {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--tone-birthday) 22%, transparent), color-mix(in srgb, var(--tone-gold) 22%, transparent));
   }
   .bday {
     margin: 0 0 10px;

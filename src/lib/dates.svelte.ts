@@ -4,7 +4,11 @@ import { prefs } from "./prefs.svelte";
 import { fromGregorian, monthNames, persianDigits, iso } from "./jalali";
 
 export const rolloverHour = () => prefs.int("day_rollover_hour", 2);
-export const isJalali = () => prefs.str("calendar_system", "Gregorian") === "Jalali";
+/** The Calendar page's quick switch: shows the other calendar there without changing Settings. It stays
+ * switched (until clicked back or Loom closes) but only counts while the Calendar page is open. */
+export const calendarPeek = $state({ flipped: false, onCalendar: false });
+export const settingsJalali = () => prefs.str("calendar_system", "Gregorian") === "Jalali";
+export const isJalali = () => settingsJalali() !== (calendarPeek.flipped && calendarPeek.onCalendar);
 
 export const dateIdOf = (d: Date) => iso(d.getFullYear(), d.getMonth() + 1, d.getDate());
 /** The logical day a moment belongs to. */

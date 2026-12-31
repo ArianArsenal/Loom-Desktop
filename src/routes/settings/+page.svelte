@@ -2,6 +2,7 @@
   import { fromWeight, imperial, showHeight, showWeight, toWeight, weightUnit } from "$lib/units";
   // Settings, in one column: profile, appearance, date & time, startup, backup (by hand and weekly),
   // about, and erasing everything. Security, reminders and Health Connect stay on the phone.
+  import UiIcon from "$lib/ui/UiIcon.svelte";
   import { number } from "$lib/numbers";
   import { ageFrom } from "$lib/data/body";
   import { isTestApp } from "$lib/flavor";
@@ -14,7 +15,7 @@
   import { onDestroy } from "svelte";
   import { backupApi } from "$lib/api";
   import { bio, saveBio } from "$lib/data/body";
-  import { dateIdOf, isJalali, weekStartKey } from "$lib/dates.svelte";
+  import { dateIdOf, settingsJalali, weekStartKey } from "$lib/dates.svelte";
   import { autostart, refreshAll } from "$lib/launch";
   import { isMac } from "$lib/platform";
   import { laptop, prefs } from "$lib/prefs.svelte";
@@ -228,6 +229,7 @@
   let dataFolder = $state("");
   getVersion().then((v) => (version = v));
   invoke<string>("data_folder").then((d) => (dataFolder = d));
+  const openDataFolder = () => invoke("open_data_folder").catch((e) => snackbar.show(String(e)));
 
   // ---- Danger zone
   let eraseOpen = $state(false);
@@ -352,7 +354,7 @@
   <Card title="Date & time">
     <label class="switch-row">
       <span>Jalali calendar<span class="muted small sub">Solar Hijri dates</span></span>
-      <input type="checkbox" aria-label="Jalali calendar" checked={isJalali()} onchange={(e) => prefs.set("calendar_system", "string", e.currentTarget.checked ? "Jalali" : "Gregorian")} />
+      <input type="checkbox" aria-label="Jalali calendar" checked={settingsJalali()} onchange={(e) => prefs.set("calendar_system", "string", e.currentTarget.checked ? "Jalali" : "Gregorian")} />
     </label>
     <p class="label">Week starts on</p>
     <div class="chips" role="radiogroup" aria-label="Week starts on">
@@ -452,8 +454,9 @@
   <Card title="About">
     <div class="about">
       <span class="muted">Version</span><span>Loom {version}</span>
-      <span class="muted">Data folder</span><span class="path" title={dataFolder}>{dataFolder}</span>
+      <span class="muted">Data folder</span><button class="path link" title="Open {dataFolder}" onclick={openDataFolder}>{dataFolder}</button>
     </div>
+    <button class="btn tonal open-folder" onclick={openDataFolder}><UiIcon name="folder-outline" />Open data folder</button>
   </Card>
 
   <section class="card danger-zone" aria-label="Danger zone">
@@ -715,6 +718,21 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 8px 24px;
+  }
+  .path.link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--primary);
+    text-align: start;
+    font: inherit;
+    cursor: pointer;
+  }
+  .path.link:hover {
+    text-decoration: underline;
+  }
+  .open-folder {
+    margin-top: 10px;
   }
   .path {
     overflow: hidden;

@@ -16,6 +16,34 @@
   import TrophyRoom from "./TrophyRoom.svelte";
   import { health } from "./healthData.svelte";
   import { REST_CHOICES, rest } from "./rest.svelte";
+  import UiIcon from "../ui/UiIcon.svelte";
+  import { clock } from "../dates.svelte";
+  import { clearDay, clearTimer, clockText, elapsedMs, finishTimer, pauseTimer, restoreDay, restoreTimer, resumeTimer, secondsOn, startTimer, timer } from "./workoutExtras";
+
+  // Session timer: counted to the millisecond, so Pause and Resume carry on from the exact second
+  const session = $derived(timer());
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!session?.since) return;
+    now = Date.now();
+    const t = setInterval(() => (now = Date.now()), 250);
+    return () => clearInterval(t);
+  });
+  const sessionText = $derived(clockText(elapsedMs(session, session?.since ? now : 0) / 1000));
+  const savedToday = $derived(secondsOn(clock.today));
+  async function finishSession() {
+    const s = await finishTimer();
+    if (s > 0) snackbar.show(`Workout time saved: ${clockText(s)}`);
+  }
+  async function clearSession() {
+    const t = await clearTimer();
+    if (t) snackbar.undo("Timer cleared", () => restoreTimer(t));
+  }
+  async function clearSaved() {
+    const day = clock.today, s = savedToday;
+    await clearDay(day);
+    snackbar.undo("Workout time cleared", () => restoreDay(day, s));
+  }
 
   let logOpen = $state(false);
   let logTab = $state<"exercise" | "routine">("exercise");
@@ -87,6 +115,27 @@
     </button>
     <button class="btn" onclick={() => openLog("exercise")}>+ Log</button>
   {/snippet}
+
+  <div class={["session", { running: !!session?.since, paused: !!session && !session.since }]} aria-label="Workout timer">
+    <UiIcon name="timer-outline" size={18} />
+    {#if session}
+      <span class="time" role="timer" aria-live="off">{sessionText}</span>
+      {#if !session.since}<span class="muted small">paused</span>{/if}
+      <span class="spacer"></span>
+      {#if session.since}
+        <button class="btn text" onclick={() => pauseTimer()}>Pause</button>
+      {:else}
+        <button class="btn text" onclick={() => resumeTimer()}>Resume</button>
+        <button class="btn text neutral" onclick={clearSession}>Clear</button>
+      {/if}
+      <button class="btn text" onclick={finishSession}>Finish</button>
+    {:else}
+      <span class="muted small">{savedToday ? `Workout time today: ${clockText(savedToday)}` : "Time this workout"}</span>
+      <span class="spacer"></span>
+      {#if savedToday}<button class="btn text neutral" onclick={clearSaved}>Clear</button>{/if}
+      <button class="btn text" onclick={() => startTimer(clock.today)}>{savedToday ? "Start again" : "Start"}</button>
+    {/if}
+  </div>
 
   {#if health.today.length === 0}
     <p class="muted">No exercises logged today.</p>
@@ -176,6 +225,29 @@
 </Dialog>
 
 <style>
+  .session {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    margin-bottom: 8px;
+    padding: 0 4px 0 10px;
+    border-radius: 12px;
+    color: var(--on-surface-variant);
+  }
+  .session.running,
+  .session.paused {
+    background: var(--surface-container-high);
+    color: var(--on-surface);
+  }
+  .session .time {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .session .btn {
+    min-height: 32px;
+    padding: 0 10px;
+  }
   .start {
     padding-left: 0;
   }

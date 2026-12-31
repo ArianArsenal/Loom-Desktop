@@ -10,6 +10,7 @@
   import { gallerySettings, jalaliOf, type Block, type GalleryItem } from "../../data/spaces";
   import { dateIdOf, yearDateLabel } from "../../dates.svelte";
   import DateSystemToggle from "../DateSystemToggle.svelte";
+  import DatePicker from "../../ui/DatePicker.svelte";
   import Dialog from "../../ui/Dialog.svelte";
   import Icon from "../../ui/Icon.svelte";
   import { rightClick } from "../../ui/rightClick.svelte";
@@ -78,6 +79,13 @@
   const shown = $derived(lightbox === null ? null : block.galleryItems[lightbox]);
   const jalali = $derived(jalaliOf(block));
   const dateOf = (t: number) => yearDateLabel(dateIdOf(new Date(t)), jalali);
+  // Click a date to move the photo to any day (its time of day stays)
+  let dating = $state<GalleryItem | null>(null);
+  function setDate(item: GalleryItem, day: string) {
+    const old = new Date(item.timestamp);
+    const [y, m, d] = day.split("-").map(Number);
+    setItem(item.id, { timestamp: new Date(y, m - 1, d, old.getHours(), old.getMinutes(), old.getSeconds()).getTime() });
+  }
 </script>
 
 <div class="gallery" role="group" aria-label="Gallery {block.content}" tabindex="-1" {onpaste}>
@@ -111,7 +119,10 @@
           <button type="button" class="view" aria-label="View {item.title || `photo ${i + 1}`}" onclick={() => (lightbox = i)}>
             {#if isColor(item.url)}<span class="solid" style:background={item.url}></span>{:else}<MediaImage url={item.url} alt={item.title} />{/if}
           </button>
-          {#if s.showDate}<span class="badge date">{dateOf(item.timestamp)}</span>{/if}
+          {#if s.showDate}
+            {#if locked}<span class="badge date">{dateOf(item.timestamp)}</span>
+            {:else}<button type="button" class="badge date pick-date" title="Change the date" aria-label="Date {dateOf(item.timestamp)}, change it" onclick={() => (dating = item)}>{dateOf(item.timestamp)}</button>{/if}
+          {/if}
           {#if !locked}<button type="button" class="badge del" aria-label="Remove {item.title || `photo ${i + 1}`}" onclick={() => remove(item)}><UiIcon name="close" size={16} /></button>{/if}
           {#if s.showTitle || s.showComment || s.showNumbers}
             <div class="caption">
@@ -165,11 +176,27 @@
       {#if isColor(shown.url)}<span class="solid" style:background={shown.url}></span>{:else}<MediaImage url={shown.url} alt={shown.title} fit="contain" />{/if}
     </div>
     {#if shown.comment}<p dir="auto">{shown.comment}</p>{/if}
-    <p class="small muted">{dateOf(shown.timestamp)}</p>
+    {#if locked}<p class="small muted">{dateOf(shown.timestamp)}</p>
+    {:else}<button type="button" class="btn text small lightbox-date" title="Change the date" onclick={() => (dating = shown)}>{dateOf(shown.timestamp)}</button>{/if}
   {/if}
 </Dialog>
 
+{#if dating}
+  <DatePicker open title="Photo date" {jalali} value={dateIdOf(new Date(dating.timestamp))} onclose={() => (dating = null)} onpick={(d) => { const it = dating!; dating = null; setDate(it, d); }} />
+{/if}
+
 <style>
+  .pick-date {
+    cursor: pointer;
+  }
+  .pick-date:hover,
+  .pick-date:focus-visible {
+    background: rgba(0, 0, 0, 0.75);
+    text-decoration: underline;
+  }
+  .lightbox-date {
+    padding-inline: 0;
+  }
   .gallery {
     margin: 6px 0;
     outline: none;

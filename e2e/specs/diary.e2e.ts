@@ -154,8 +154,12 @@ describe("Diary", () => {
     await expect(editor().$('button[aria-label="Photo"]')).toBeExisting();
   });
 
-  it("creates a tag with a colour and uses it; deleting it moves entries to Personal, with Undo", async () => {
-    const tagPick = () => editor().$('button[aria-label^="Tag: "]');
+  it("creates a tag and adds it (several tags; the first gives the colour); deleting it moves entries to Personal, with Undo", async () => {
+    const tagPick = () => editor().$('button[aria-label^="Tags: "]');
+    const extras = async () => {
+      const id = (await todays()).id;
+      return (await browser.execute(() => (window as any).__loom.prefs.json("journal_tags", {})))[String(id)] ?? [];
+    };
     await tagPick().click();
     await btn(openMenu(), "New tag…").click();
     const d = await topDialog();
@@ -163,10 +167,16 @@ describe("Diary", () => {
     await expect(btn(d, "Create")).toBeDisabled();
     await d.$("#tag-name").setValue("Thesis");
     await btn(d, "Create").click();
-    await browser.waitUntil(async () => (await todays()).tag === "Thesis");
-    await expect(tagPick()).toHaveAttribute("aria-label", "Tag: Thesis");
-    // Right-click a tag in the dropdown: its menu (Edit, Delete)
+    // Added next to the tag it had
+    await browser.waitUntil(async () => (await extras()).includes("Thesis"), { timeoutMsg: "tag not added" });
+    expect((await todays()).tag).toBe("Personal");
+    await expect(tagPick()).toHaveAttribute("aria-label", "Tags: Personal, Thesis");
+    // Unpicking the first: the next one gives the colour (and is what the phone sees)
     await tagPick().click();
+    await openMenu().$(`.//button[contains(normalize-space(),"Personal")]`).click();
+    await browser.waitUntil(async () => (await todays()).tag === "Thesis", { timeoutMsg: "first tag not moved" });
+    await expect(tagPick()).toHaveAttribute("aria-label", "Tags: Thesis");
+    // Right-click a tag in the dropdown: its menu (Edit, Delete)
     await openMenu().$(`.//button[normalize-space()="Thesis"]`).click({ button: "right" });
     await btn($('div[role="menu"][aria-label="Tag Thesis"]'), "Delete").click();
     await btn(await topDialog(), "Delete").click();
@@ -174,7 +184,7 @@ describe("Diary", () => {
     await $("div.snack button").click();
     await browser.waitUntil(async () => (await todays()).tag === "Thesis");
     // The open entry shows (and keeps) the restored tag
-    await expect(tagPick()).toHaveAttribute("aria-label", "Tag: Thesis");
+    await expect(tagPick()).toHaveAttribute("aria-label", "Tags: Thesis");
     await browser.pause(800);
     expect((await todays()).tag).toBe("Thesis");
     // Renamed from the list while this entry is open: the entry follows, even after more typing
@@ -183,7 +193,7 @@ describe("Diary", () => {
     const e = await topDialog();
     await e.$("#tag-name").setValue("Writing");
     await btn(e, "Save").click();
-    await expect(tagPick()).toHaveAttribute("aria-label", "Tag: Writing");
+    await expect(tagPick()).toHaveAttribute("aria-label", "Tags: Writing");
     await editor().$('input[aria-label="Title"]').addValue("!");
     await browser.waitUntil(async () => (await todays()).title === "A good Monday!");
     expect((await todays()).tag).toBe("Writing");

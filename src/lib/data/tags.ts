@@ -5,6 +5,7 @@
 import type { NoteTag } from "../home/homeData.svelte";
 import { laptop } from "../prefs.svelte";
 import { decodeList, list, remove, save } from "./live.svelte";
+import { extrasAll, hasPrivateTag, privateTags, setExtrasAll, setPrivateTags, tagsOfEntry } from "./journalTags";
 
 export type TagScope = "space" | "task" | "diary";
 export const SCOPES: TagScope[] = ["space", "task", "diary"];
@@ -31,7 +32,7 @@ export const colorOf = (tags: NoteTag[], name: string, fallback = "var(--primary
 
 type Spaceish = { id: string; tagsJson: string };
 type Taskish = { id: number; tagsJson: string };
-type Noteish = { id: number; tag: string };
+type Noteish = { id: number; tag: string; isPrivate: boolean };
 async function usage() {
   const [spaces, tasks, notes] = await Promise.all([
     list<Spaceish & Record<string, unknown>>("notion_spaces"),
@@ -105,12 +106,32 @@ async function retag(scope: TagScope, from: string, to: string | null) {
         changed.push(() => save("tasks", { ...t }));
       }
     }
-  if (scope === "diary")
-    for (const n of u.notes)
-      if (n.tag === from) {
-        await save("diary_notes", { ...n, tag: to ?? DEFAULT_DIARY_TAG });
+  if (scope === "diary") {
+    // Entries can have several tags (the first gives the colour) and a tag can be private: the renamed tag
+    // takes its place, a deleted one comes off (the next tag becomes the first, else "Personal"), and an
+    // entry is private exactly when one of its tags is
+    const extrasBefore = extrasAll();
+    const privBefore = privateTags();
+    const privAfter = privBefore.flatMap((t) => (t === from ? (to ? [to] : []) : [t]));
+    const extras = { ...extrasBefore };
+    for (const n of u.notes) {
+      const all = tagsOfEntry(n, extrasBefore);
+      if (!all.includes(from)) continue;
+      const next = [...new Set(all.flatMap((x) => (x === from ? (to ? [to] : []) : [x])))];
+      const tag = next[0] ?? DEFAULT_DIARY_TAG;
+      const rest = next.slice(1);
+      if (rest.length) extras[String(n.id)] = rest;
+      else delete extras[String(n.id)];
+      const isPrivate = hasPrivateTag(all, privBefore) || hasPrivateTag(next, privAfter) ? hasPrivateTag(next, privAfter) : n.isPrivate;
+      if (tag !== n.tag || isPrivate !== n.isPrivate) {
+        await save("diary_notes", { ...n, tag, isPrivate });
         changed.push(() => save("diary_notes", { ...n }));
       }
+    }
+    await setExtrasAll(extras);
+    await setPrivateTags(privAfter);
+    changed.push(() => setExtrasAll(extrasBefore), () => setPrivateTags(privBefore));
+  }
   return changed;
 }
 

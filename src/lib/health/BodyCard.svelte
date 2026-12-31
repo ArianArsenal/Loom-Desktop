@@ -17,7 +17,8 @@
   const phaseWeeks = $derived(prefs.int("bio_phase_weeks", 12));
   const phaseStart = $derived(prefs.int("bio_phase_start", 0));
   const startWeight = $derived(prefs.values["bio_phase_start_weight"] ? prefs.int("bio_phase_start_weight") : null);
-  const cycling = $derived(prefs.bool("bio_calorie_cycling"));
+  // Hand-typed targets are shown exactly as typed, so cycling only changes targets worked out from the body
+  const cycling = $derived(prefs.bool("bio_calorie_cycling") && !targetsByHand());
   const target = $derived(baseTargets());
   const logged = $derived(health.record.weightLogKg);
   const bmr = $derived(bmrOf(b));
@@ -182,7 +183,7 @@
     <button type="button" role="radio" aria-checked={byHand} class={{ on: byHand }} onclick={() => (byHand = true)}>Set by hand</button>
   </div>
   {#if byHand}
-    <p class="small muted">Your coach's or plan's numbers. Weigh-ins and profile changes won't change them.</p>
+    <p class="small muted">Your coach's or plan's numbers, used exactly as typed every day. Weigh-ins, profile changes and calorie cycling won't change them.</p>
     {#each [["calories", "Calories (kcal)"], ["protein", "Protein (g)"], ["carbs", "Carbs (g)"], ["fats", "Fat (g)"]] as [k, label]}
       <label class="field-label" for="tg-{k}">{label}</label>
       <input id="tg-{k}" class="field" inputmode="decimal" bind:value={tf[k as keyof typeof tf]} />

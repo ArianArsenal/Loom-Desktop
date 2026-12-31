@@ -9,6 +9,8 @@
   import Menu from "../ui/Menu.svelte";
   import { health } from "./healthData.svelte";
   import { rest } from "./rest.svelte";
+  import ExerciseExtras from "./ExerciseExtras.svelte";
+  import { noteOf } from "./workoutExtras";
 
   let {
     exercise,
@@ -27,6 +29,8 @@
   } = $props();
 
   let expanded = $state(false);
+  let extrasOpen = $state(false);
+  const note = $derived(noteOf(exercise.id));
 
   const sets = $derived(setsOf(exercise));
   const prior = $derived(statsBeforeToday(health.exercises, exercise.exerciseName));
@@ -62,6 +66,7 @@
         {#if isPr}<span class="pr">New PR</span>{/if}
       </span>
       <span class="muted small">{sets.filter((s) => s.done).length}/{sets.length} sets · {setSummary(sets, exercise.isTimeBased)}</span>
+      {#if note}<span class="small note" dir="auto">{note}</span>{/if}
     </button>
     <span class={["chev", { up: expanded }]} aria-hidden="true"><Icon name="expand" size={20} /></span>
     <Menu label="Options for {exercise.exerciseName}">
@@ -71,6 +76,11 @@
             close();
             onedit();
           }}><Icon name="edit" size={18} />Edit</button>
+        <button
+          onclick={() => {
+            close();
+            extrasOpen = true;
+          }}><Icon name="label" size={18} />{exercise.isTimeBased ? "Note…" : "Note & warm-ups…"}</button>
         <button
           class="danger"
           onclick={() => {
@@ -83,8 +93,8 @@
   {#if expanded}
     <div class="sets">
       {#each sets as s, i (i)}
-        <div class={["set", { done: s.done }]}>
-          <span class="label">Set {i + 1}</span>
+        <div class={["set", { done: s.done, warm: s.warm }]}>
+          <span class="label">{#if s.warm}Warm-up{:else}Set {i + 1}{/if}</span>
           {#if exercise.isTimeBased}
             <input
               class="cell"
@@ -125,7 +135,7 @@
         </div>
       {/each}
       <div class="row more">
-        <button class="btn text" disabled={sets.length >= MAX_SETS} onclick={() => onupdate([...sets, sets.at(-1) ? { ...sets.at(-1)!, done: false } : { reps: 10, weight: 0, seconds: 0, done: false }])}>
+        <button class="btn text" disabled={sets.length >= MAX_SETS} onclick={() => onupdate([...sets, sets.at(-1) ? { ...sets.at(-1)!, done: false, warm: undefined } : { reps: 10, weight: 0, seconds: 0, done: false }])}>
           <Icon name="add" size={18} />Add set</button>
         {#if sets.length > 1}<button class="btn text" onclick={() => onupdate(sets.slice(0, -1))}>Remove last</button>{/if}
       </div>
@@ -133,7 +143,24 @@
   {/if}
 </div>
 
+<ExerciseExtras bind:open={extrasOpen} {exercise} {onupdate} />
+
 <style>
+  .note {
+    max-width: 100%;
+    color: var(--on-surface-variant);
+    font-style: italic;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .set.warm .label {
+    font-style: italic;
+    color: var(--on-surface-variant);
+  }
+  .set.warm .cell {
+    opacity: 0.7;
+  }
   .head {
     display: flex;
     align-items: center;

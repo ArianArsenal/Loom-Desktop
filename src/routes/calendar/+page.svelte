@@ -6,18 +6,23 @@
   import { page } from "$app/state";
   import BirthdaysPanel from "$lib/calendar/BirthdaysPanel.svelte";
   import DayCard from "$lib/calendar/DayCard.svelte";
-  import { daysLeftLabel, occurrencesBetween, sortedBirthdays, type Birthday } from "$lib/data/birthdays";
+  import { daysLeftLabel, isMine, occurrencesBetween, ownBirthdayOn, sortedBirthdays, type Birthday } from "$lib/data/birthdays";
   import { activity, dayLabel, daysOf, monthOffsetOf, overview, visibleMonth } from "$lib/data/calendar";
   import { list, versions } from "$lib/data/live.svelte";
   import type { DailyRecord } from "$lib/data/records";
   import type { Task } from "$lib/data/tasks";
-  import { addDays, clock, homeDateLabel, isJalali, parseDateId, persianWeekdayLetters, weekOf, weekStartDay } from "$lib/dates.svelte";
+  import { addDays, calendarPeek, clock, homeDateLabel, isJalali, parseDateId, persianWeekdayLetters, weekOf, weekStartDay } from "$lib/dates.svelte";
   import { health } from "$lib/health/healthData.svelte";
   import { laptop } from "$lib/prefs.svelte";
   import Icon from "$lib/ui/Icon.svelte";
 
   health.track();
 
+  // The quick switch only counts while this page is open
+  $effect(() => {
+    calendarPeek.onCalendar = true;
+    return () => (calendarPeek.onCalendar = false);
+  });
   const jalali = $derived(isJalali());
   let offset = $state(0);
   const month = $derived(visibleMonth(clock.today, offset, jalali));
@@ -36,12 +41,12 @@
     const d = page.url.searchParams.get("date");
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) pick(d, true);
   });
-  // Switching calendar systems jumps back to the current month
+  // Switching calendar systems keeps the chosen day in view (its month in the other calendar)
   let lastSystem = isJalali();
   $effect(() => {
     if (jalali !== lastSystem) {
       lastSystem = jalali;
-      offset = 0;
+      offset = monthOffsetOf(clock.today, selected ?? focusDay, jalali);
     }
   });
 
@@ -78,6 +83,15 @@
   const cakes = $derived(occurrencesBetween(birthdays, addDays(range.from, -7), addDays(range.to, 7)));
   const upcoming = $derived(sortedBirthdays(birthdays, clock.today).slice(0, 4));
   const birthdayToday = $derived(upcoming[0]?.daysLeft === 0);
+  // Your own birthday in the visible range (a special day)
+  const myDays = $derived.by(() => {
+    const out = new Map<string, { turns: number | null }>();
+    for (let d = addDays(range.from, -7); d <= addDays(range.to, 7); d = addDays(d, 1)) {
+      const m = ownBirthdayOn(birthdays, d);
+      if (m) out.set(d, m);
+    }
+    return out;
+  });
   let birthdaysOpen = $state(false);
 
   // ---- Grid
@@ -94,7 +108,7 @@
   const dayAria = (id: string) => {
     const n = level.get(id) ?? 0;
     const people = cakes.get(id);
-    return homeDateLabel(id) + (n > 0 ? ", has logs" : "") + (people ? `, birthday: ${people.map((b) => b.name).join(", ")}` : "");
+    return homeDateLabel(id) + (myDays.has(id) ? ", your birthday" : "") + (n > 0 ? ", has logs" : "") + (people ? `, birthday: ${people.map((b) => b.name).join(", ")}` : "");
   };
 
   /** Hover text for a day: what was logged (the shade's reasons) */
@@ -154,6 +168,12 @@
         {#if offset !== 0 || selected !== clock.today}<button class="btn text today-btn" onclick={goToday}>Today</button>{/if}
       </div>
       <button
+        class={["btn", "text", "peek", { on: calendarPeek.flipped }]}
+        aria-pressed={calendarPeek.flipped}
+        aria-label={jalali ? "Show the Gregorian calendar" : "Show the Jalali calendar"}
+        title={calendarPeek.flipped ? "Back to your Settings calendar" : "Quick look in the other calendar (Settings stays the same)"}
+        onclick={() => (calendarPeek.flipped = !calendarPeek.flipped)}>{jalali ? "Gregorian" : "شمسی"}</button>
+      <button
         class="icon-btn"
         aria-label={weekView ? "Show month" : "Show week"}
         title={weekView ? "Show month" : "Show week"}
@@ -172,7 +192,7 @@
         {:else}
           {@const n = level.get(id) ?? 0}
           <button
-            class={["day", { sel: id === selected, has: n > 0, today: id === clock.today }]}
+            class={["day", { sel: id === selected, has: n > 0, today: id === clock.today, mine: myDays.has(id) }]}
             style:background={id === selected ? undefined : n > 0 ? shade(n) : undefined}
             data-day={id}
             aria-label={dayAria(id)}
@@ -189,7 +209,8 @@
                 {#if w.kcal}<span class="wi"><UiIcon name="silverware-fork-knife" size={12} /> {w.kcal.toLocaleString("en")} kcal</span>{/if}
               </span>
             {/if}
-            {#if cakes.has(id)}<span class="cakeMark" aria-hidden="true"><Icon name="cake" size={14} /></span>{/if}
+            {#if myDays.has(id)}<span class="cakeMark mineMark" aria-hidden="true"><UiIcon name="party-popper" size={16} /></span>
+            {:else if cakes.has(id)}<span class="cakeMark" aria-hidden="true"><Icon name="cake" size={14} /></span>{/if}
           </button>
         {/if}
       {/each}
@@ -230,7 +251,7 @@
 
   {#if selected}
     <div class="side">
-      <DayCard dateId={selected} birthdays={cakes.get(selected) ?? []} {tasks} onclose={() => (selected = null)} />
+      <DayCard dateId={selected} birthdays={(cakes.get(selected) ?? []).filter((b) => !isMine(b, birthdays))} mine={myDays.get(selected) ?? null} {tasks} onclose={() => (selected = null)} />
     </div>
   {/if}
 </div>
@@ -238,6 +259,15 @@
 <BirthdaysPanel bind:open={birthdaysOpen} {birthdays} />
 
 <style>
+  .peek {
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 999px;
+  }
+  .peek.on {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
   /* The calendar and the day card fill the window and share its height */
   .cal {
     box-sizing: border-box;
@@ -374,6 +404,12 @@
   }
   .day.has {
     font-weight: 700;
+  }
+  .day.mine:not(.sel) {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--tone-birthday) 30%, transparent), color-mix(in srgb, var(--tone-gold) 30%, transparent)) !important;
+  }
+  .mineMark {
+    color: var(--tone-birthday);
   }
   .day.today:not(.sel) {
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);

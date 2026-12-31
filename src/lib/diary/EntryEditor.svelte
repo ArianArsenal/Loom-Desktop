@@ -30,6 +30,7 @@
   import { moveVoice } from "./voice";
   import { rightClick } from "../ui/rightClick.svelte";
   import TagDialogs from "./TagDialogs.svelte";
+  import { hasPrivateTag, isPrivateTag, setExtraTags, tagsOfEntry } from "../data/journalTags";
 
   let {
     entry,
@@ -73,6 +74,11 @@
     }
   }));
 
+  // The entry's other tags (the first one, note.tag, gives the colour and is what the phone sees)
+  let extra = $state<string[]>(untrack(() => tagsOfEntry(entry).slice(1)));
+  let savedExtra = untrack(() => JSON.stringify(extra));
+  const allTags = $derived([note.tag, ...extra.filter((t) => t !== note.tag)]);
+
   const draft = (): DiaryNote => ({ ...note, blocksJson: JSON.stringify(blocks), feelingsJson: JSON.stringify(feelings) });
   let lastSaved = untrack(() => JSON.stringify(draft()));
   /** When it was last saved (shown as "Last edited"; follows the autosave) */
@@ -88,9 +94,14 @@
       if (deleted) return;
       const d = draft();
       const text = JSON.stringify(d);
-      if (d.id !== 0 && text === lastSaved) return;
+      const tagsText = JSON.stringify(extra);
+      if (d.id !== 0 && text === lastSaved && tagsText === savedExtra) return;
       if (d.id === 0 && !hasContent(d) && !force) return;
       const row = await saveEntry(d);
+      if (tagsText !== savedExtra || d.id === 0) {
+        await setExtraTags(row.id, [...extra]);
+        savedExtra = tagsText;
+      }
       lastSaved = JSON.stringify({ ...d, id: row.id });
       savedAt = row.timestamp;
       if (note.id === 0) note.id = row.id;
@@ -103,6 +114,7 @@
     JSON.stringify(note);
     JSON.stringify(blocks);
     JSON.stringify(feelings);
+    JSON.stringify(extra);
     const t = setTimeout(saveNow, 500);
     return () => clearTimeout(t);
   });
@@ -125,8 +137,22 @@
     Object.assign(note, p);
   }
   /** A tag was renamed or deleted elsewhere: this entry follows (or the next save would bring it back) */
-  export function retag(from: string, to: string) {
-    if (note.tag === from) note.tag = to;
+  export function retag(from: string, to: string | null) {
+    const next = [...new Set(allTags.flatMap((t) => (t === from ? (to ? [to] : []) : [t])))];
+    note.tag = next[0] ?? DEFAULT_TAG;
+    extra = next.slice(1);
+  }
+  /** After a tag was edited or deleted (which may change this entry's tags and privacy): take them from what's saved */
+  export async function follow(from?: string, to: string | null = null) {
+    if (!note.id) return void (from && retag(from, to));
+    await saving;
+    const row = (await list<DiaryNote>("diary_notes", { eq: { id: note.id } }))[0];
+    if (!row) return;
+    note.tag = row.tag;
+    note.isPrivate = row.isPrivate;
+    extra = tagsOfEntry(row).slice(1);
+    savedExtra = JSON.stringify(extra);
+    lastSaved = JSON.stringify(draft());
   }
 
   // ---- The day's facts
@@ -316,6 +342,22 @@
     note.isPrivate = !note.isPrivate;
     if (note.isPrivate && note.id) lock.allow(note.id); // stays open for you until Loom closes
   }
+  /** Picks or unpicks a tag. The first picked gives the colour. A private tag makes the entry private; taking the
+   * last private tag off makes it not private (after the password). */
+  async function toggleTag(name: string) {
+    const had = allTags.includes(name);
+    let next = had ? allTags.filter((t) => t !== name) : [...allTags, name];
+    if (!next.length) next = [DEFAULT_TAG];
+    const wasPriv = hasPrivateTag(allTags), nowPriv = hasPrivateTag(next);
+    if (nowPriv && !wasPriv && !lock.hasPassword) return void (needPassword = true);
+    if (wasPriv && !nowPriv && note.isPrivate && !(await lock.confirm("Taking this tag off makes the entry not private. Enter your password."))) return;
+    note.tag = next[0];
+    extra = next.slice(1);
+    if (nowPriv !== wasPriv) {
+      note.isPrivate = nowPriv;
+      if (nowPriv && note.id) lock.allow(note.id);
+    }
+  }
   // An entry's tag that isn't in the tag list (e.g. "Personal" after importing a backup without it) still shows
   const missingTag = $derived(note.tag && !tags.some((t) => t.name === note.tag) ? note.tag : null);
   let tagDialogs: TagDialogs;
@@ -377,8 +419,8 @@
           {/each}
         {/snippet}
       </Menu>
-      <Menu label="Tag: {note.tag}" btnClass="chip pick tag-pick">
-        {#snippet face()}<span class="dot" style:background={currentColor}></span><span class="pick-text">{note.tag}</span><Icon name="expand" size={18} />{/snippet}
+      <Menu label="Tags: {allTags.join(', ')}" btnClass="chip pick tag-pick">
+        {#snippet face()}<span class="dot" style:background={currentColor}></span><span class="pick-text">{note.tag}</span>{#if allTags.length > 1}<span class="more-tags">+{allTags.length - 1}</span>{/if}<Icon name="expand" size={18} />{/snippet}
         {#snippet items(close)}
           {#if missingTag}
             <button type="button" role="menuitemradio" aria-checked="true" title="This tag isn't in your tag list; pick another to change it"><span class="tick"><Icon name="check" size={18} /></span>{missingTag}</button>
@@ -386,21 +428,18 @@
           {#each tags as t (t.name)}
             <button
               type="button"
-              role="menuitemradio"
-              aria-checked={note.tag === t.name}
-              title="Right-click or hold to edit or delete"
-              onclick={() => { note.tag = t.name; close(); }}
+              role="menuitemcheckbox"
+              aria-checked={allTags.includes(t.name)}
+              title="Pick several; the first gives the colour. Right-click or hold to edit or delete"
+              onclick={() => toggleTag(t.name)}
               {@attach rightClick(() => [
-                { label: "Edit", run: () => tagDialogs.openEdit(t, (to) => retag(t.name, to), (to) => retag(to, t.name)) },
-                { label: "Delete", danger: true, run: () => {
-                  const had = note.tag === t.name;
-                  tagDialogs.confirmDelete(t, () => { if (had) note.tag = DEFAULT_TAG; }, () => { if (had) note.tag = t.name; });
-                } },
+                { label: "Edit", run: () => tagDialogs.openEdit(t, (to) => follow(t.name, to), (to) => follow(to, t.name)) },
+                { label: "Delete", danger: true, run: () => tagDialogs.confirmDelete(t, () => follow(t.name, null), () => follow()) },
               ], `Tag ${t.name}`)}>
-              <span class="tick">{#if note.tag === t.name}<Icon name="check" size={18} />{/if}</span><span class="dot" style:background={tagColor(t)}></span>{t.name}
+              <span class="tick">{#if allTags.includes(t.name)}<Icon name="check" size={18} />{/if}</span><span class="dot" style:background={tagColor(t)}></span>{t.name}{#if isPrivateTag(t.name)}<span class="tag-lock" title="Private tag"><Icon name="lock" size={14} /></span>{/if}
             </button>
           {/each}
-          <button type="button" onclick={() => { close(); tagDialogs.openNew((name) => (note.tag = name)); }}><span class="tick"><Icon name="add" size={18} /></span>New tag…</button>
+          <button type="button" onclick={() => { close(); tagDialogs.openNew((name) => toggleTag(name)); }}><span class="tick"><Icon name="add" size={18} /></span>New tag…</button>
         {/snippet}
       </Menu>
     </div>
@@ -482,6 +521,15 @@
 </Dialog>
 
 <style>
+  .more-tags {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--on-surface-variant);
+  }
+  .tag-lock {
+    margin-inline-start: auto;
+    color: var(--on-surface-variant);
+  }
   .editor {
     display: flex;
     flex-direction: column;

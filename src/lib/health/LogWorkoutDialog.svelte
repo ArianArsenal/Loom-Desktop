@@ -15,6 +15,8 @@
   import ExercisePicker from "./ExercisePicker.svelte";
   import { ExerciseForm } from "./exerciseForm.svelte";
   import { health } from "./healthData.svelte";
+  import { noteOf } from "./workoutExtras";
+  import { historyOf } from "../data/workouts";
 
   let {
     open = $bindable(false),
@@ -125,6 +127,8 @@
     load(undefined);
     snackbar.undo(`Deleted ${p.presetName}`, () => restorePreset(p));
   }
+  // The newest note written on this exercise, shown while logging it again
+  const lastNote = $derived(form.name.trim() ? historyOf(health.exercises, form.name).map((e) => noteOf(e.id)).find(Boolean) ?? "" : "");
 </script>
 
 <Dialog bind:open title="Log Workout" width={600}>
@@ -159,6 +163,7 @@
         <button type="button" class="btn text" onclick={() => (historyOpen = true)}>History</button>
       </div>
     {/if}
+    {#if lastNote}<p class="small last-note" dir="auto">Your note: {lastNote}</p>{/if}
     <ExerciseFields {form} {showErrors} />
   {:else}
     <label class="field-label" for="routine-pick">Routine</label>
@@ -242,6 +247,11 @@
 </Dialog>
 
 <style>
+  .last-note {
+    margin: 0 0 8px;
+    color: var(--on-surface-variant);
+    font-style: italic;
+  }
   .tabs {
     display: flex;
     border-bottom: 1px solid var(--outline-variant);

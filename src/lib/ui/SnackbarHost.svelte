@@ -33,15 +33,18 @@
     max-width: calc(100vw - 32px);
     padding: 10px 10px 10px 18px;
     border-radius: 12px;
-    background: var(--on-surface);
-    color: var(--surface);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    /* In the theme's own colours (a raised card), not the reversed light-on-dark of Android */
+    background: var(--surface-container-highest);
+    color: var(--on-surface);
+    border: 1px solid var(--outline-variant);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
     z-index: 100;
   }
   span {
     flex: 1;
   }
   .btn.text {
-    color: var(--primary-container);
+    color: var(--primary);
+    font-weight: 600;
   }
 </style>

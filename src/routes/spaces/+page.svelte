@@ -151,24 +151,86 @@
   // ---- Move to… another parent (or the top): the link blocks move with it
   let moveFor = $state<Space | null>(null);
   let moveTo = $state("");
+  /** Moves a space under another (a link block at the end of it) or to the top (""), taking its links out of
+   * the spaces it was under. Gives back Undo. */
+  async function moveSpace(s: Space, to: string): Promise<() => Promise<void>> {
+    const before = new Map<string, Block[]>();
+    const blocksOf = async (p: string) => (p === openId && editor ? editor.blocks : await loadBlocks(p));
+    const put = async (p: string, b: Block[]) => (p === openId && editor ? editor.set(b) : saveBlocks(p, b));
+    const drop = (blocks: Block[]) => flatten(blocks).filter((x) => x.block.type === "SPACE" && x.block.url === s.id).reduce((t, x) => removeBlock(t, x.block.id), blocks);
+    for (const p of parentsOf.get(s.id) ?? []) {
+      const b = await blocksOf(p);
+      before.set(p, b);
+      await put(p, drop(b));
+    }
+    if (to) {
+      const b = before.get(to) ?? (await blocksOf(to));
+      if (!before.has(to)) before.set(to, b);
+      await put(to, [...drop(b), newBlock("SPACE", { url: s.id, content: s.title })]);
+    }
+    versions.bump("space_blocks");
+    return async () => {
+      for (const [p, b] of before) await put(p, b);
+      versions.bump("space_blocks");
+    };
+  }
   async function runMove() {
     const s = moveFor!;
     moveFor = null;
-    const drop = (blocks: Block[]) => flatten(blocks).filter((x) => x.block.type === "SPACE" && x.block.url === s.id).reduce((t, x) => removeBlock(t, x.block.id), blocks);
-    for (const p of parentsOf.get(s.id) ?? []) {
-      if (p === openId && editor) editor.set(drop(editor.blocks));
-      else {
-        const b = await loadBlocks(p);
-        await saveBlocks(p, drop(b));
-      }
-    }
-    if (moveTo) {
-      const link = newBlock("SPACE", { url: s.id, content: s.title });
-      if (moveTo === openId && editor) editor.set([...editor.blocks, link]);
-      else await saveBlocks(moveTo, [...(await loadBlocks(moveTo)), link]);
-    }
-    versions.bump("space_blocks");
+    await moveSpace(s, moveTo);
     snackbar.show(moveTo ? `Moved under “${live.find((x) => x.id === moveTo)?.title || "Untitled"}”` : "Moved to the top level");
+  }
+
+  // ---- Drag a space onto another in the list to make it a sub-space (a link to it goes at the end of the other);
+  // onto the empty part of the list to bring it back to the top. Pointer-based (the window takes native drags for files).
+  let drag = $state<{ s: Space; x: number; y: number; over: string | null; moving: boolean } | null>(null);
+  let dragJustEnded = false;
+  /** The space and everything under it (it can't go inside its own sub-space) */
+  function familyOf(id: string): Set<string> {
+    const out = new Set([id]);
+    const q = [id];
+    while (q.length) for (const k of children.get(q.shift()!) ?? []) if (!out.has(k)) (out.add(k), q.push(k));
+    return out;
+  }
+  function dragStart(e: PointerEvent, s: Space) {
+    if (e.button !== 0 || filtering) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const family = familyOf(s.id);
+    const move = (ev: PointerEvent) => {
+      if (!drag && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const row = el?.closest<HTMLElement>("[data-space-row]")?.dataset.spaceRow ?? null;
+      const inList = !!el?.closest("[data-space-list]");
+      const over = row ? (family.has(row) ? null : row) : inList ? "" : null;
+      drag = { s, x: ev.clientX, y: ev.clientY, over, moving: true };
+    };
+    const up = async () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      removeEventListener("pointercancel", cancel);
+      const d = drag;
+      drag = null;
+      if (!d) return;
+      dragJustEnded = true;
+      setTimeout(() => (dragJustEnded = false), 0);
+      if (d.over === null) return;
+      const was = parentsOf.get(s.id) ?? [];
+      if (d.over === "" && !was.length) return;
+      if (d.over && was.length === 1 && was[0] === d.over) return;
+      const undo = await moveSpace(s, d.over);
+      const name = d.over ? live.find((x) => x.id === d.over)?.title || "Untitled" : "";
+      if (d.over) expanded[d.over] = true;
+      snackbar.undo(d.over ? `“${s.title || "Untitled"}” is now under “${name}”` : `“${s.title || "Untitled"}” moved to the top level`, undo);
+    };
+    const cancel = () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      removeEventListener("pointercancel", cancel);
+      drag = null;
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+    addEventListener("pointercancel", cancel);
   }
   // Grouped by tag (a laptop setting): a space with two tags shows under both; "No tag" last
   const grouped = $derived(laptop.bool("spaces_group_by_tag"));
@@ -457,7 +519,8 @@
   const relTime = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 </script>
 
-<div class={["spaces", { "list-hidden": listHidden }]}>
+{#if drag}<div class="drag-ghost" style:left="{drag.x + 12}px" style:top="{drag.y + 8}px" aria-hidden="true"><SpaceIcon icon={drag.s.icon} size={16} />{drag.s.title || "Untitled"}{#if drag.over === ""}<span class="small muted"> · to the top</span>{/if}</div>{/if}
+<div class={["spaces", { "list-hidden": listHidden, "space-dragging": !!drag }]}>
   {#if !listHidden}
   <section class="card listing" aria-label="Spaces list">
     <header class="row">
@@ -496,7 +559,7 @@
       </Menu>
     </div>
 
-    <nav class="tree" aria-label="Spaces">
+    <nav class={["tree", { "drop-top": drag?.over === "" }]} aria-label="Spaces" data-space-list>
       {#if loaded && !live.length}
         <p class="muted empty">No spaces yet. Make one with “+ New”.</p>
       {:else if loaded && !shown.length}
@@ -504,11 +567,15 @@
       {/if}
       {#snippet item(s: Space, depth: number, seen: Set<string>)}
         {@const kids = filtering ? [] : (children.get(s.id) ?? []).filter((k) => !seen.has(k))}
-        <div class="item-row" style:padding-left="{depth * 16}px">
+        <div class={["item-row", { "drop-on": drag?.over === s.id, dragging: drag?.s.id === s.id }]} style:padding-left="{depth * 16}px" data-space-row={s.id}>
           {#if kids.length}
             <button class={["fold", { open: expanded[s.id] }]} aria-label={expanded[s.id] ? "Hide linked spaces" : "Show linked spaces"} aria-expanded={!!expanded[s.id]} onclick={() => (expanded[s.id] = !expanded[s.id])}>▶</button>
           {:else}<span class="fold-gap"></span>{/if}
           <a href="/spaces?id={s.id}" class={["item", { sel: s.id === openId }]} aria-current={s.id === openId ? "page" : undefined}
+            title="Drag onto another space to put it under that one"
+            draggable="false"
+            onpointerdown={(e) => dragStart(e, s)}
+            onclick={(e) => { if (dragJustEnded) e.preventDefault(); }}
             {@attach rightClick(() => spaceItems(s), "Space options")}>
             <SpaceIcon icon={s.icon} size={20} />
             <span class="name" dir="auto">{s.title || "Untitled"}</span>
@@ -835,6 +902,34 @@
   .empty {
     text-align: center;
     margin-top: 24px;
+  }
+  .item-row.drop-on .item {
+    background: var(--secondary-container);
+    box-shadow: inset 0 0 0 2px var(--primary);
+  }
+  .item-row.dragging {
+    opacity: 0.5;
+  }
+  .space-dragging .tree {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .tree.drop-top {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 50%, transparent);
+    border-radius: 12px;
+  }
+  .drag-ghost {
+    position: fixed;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--surface-container-highest);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+    pointer-events: none;
+    font-size: 0.9rem;
   }
   .item-row {
     display: flex;

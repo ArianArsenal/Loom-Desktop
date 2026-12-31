@@ -377,6 +377,19 @@ fn data_folder() -> String {
     paths::data_dir().to_string_lossy().into_owned()
 }
 
+/// Opens Loom's data folder in Explorer (Finder on a Mac), Settings ▸ About.
+#[tauri::command]
+fn open_data_folder() -> Res<()> {
+    let dir = paths::data_dir();
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener).arg(dir).spawn().map(|_| ()).map_err(db::e)
+}
+
 /// Where a phone media url (file:///…/files/media_x) lives on this computer, or None.
 #[tauri::command]
 fn media_path(app: State<App>, url: String) -> Option<String> {
@@ -966,6 +979,7 @@ pub fn run() {
             erase_all,
             safety_copies,
             data_folder,
+            open_data_folder,
             media_add_bytes,
             media_add_kind,
             media_add_kind_bytes,

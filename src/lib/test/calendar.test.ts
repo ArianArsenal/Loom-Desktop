@@ -1,7 +1,7 @@
 // Ported from BirthdayMathTest, HabitMathTest (week counts) and MacroAdjustmentTest, plus the
 // Calendar's month, activity and day-task rules.
 import { describe, expect, it } from "vitest";
-import { dateLabel, nextOccurrence, occurrencesBetween, sortedBirthdays, turns, upcoming, type Birthday } from "../data/birthdays";
+import { dateLabel, nextOccurrence, occurrencesBetween, sortedBirthdays, turns, upcoming, gregorianMonths, type Birthday } from "../data/birthdays";
 import { activity, monthOffsetOf, overview, tasksOfDay, visibleMonth } from "../data/calendar";
 import { withAdjustment, type ConsumedFoodLog } from "../data/food";
 import { daysText, habitStats, moved, type Habit } from "../data/habits";
@@ -44,9 +44,16 @@ describe("Birthdays", () => {
     expect(turns(list[0], today)).toBeNull();
   });
   it("keeps a Jalali label in order inside English text", () => {
-    const label = dateLabel(b({ calendar: "Jalali", month: 9, day: 12, year: 1378 }));
+    const label = dateLabel(b({ calendar: "Jalali", month: 9, day: 12, year: 1378 }), true);
     expect(label.startsWith("⁧") && label.endsWith("⁩")).toBe(true);
-    expect(dateLabel(b({ month: 3, day: 12, year: 1999 })).startsWith("12 ")).toBe(true);
+    expect(dateLabel(b({ month: 3, day: 12, year: 1999 }), false).startsWith("12 ")).toBe(true);
+  });
+  it("shows every birthday in the calendar being shown", () => {
+    // 15 Dey 1382 is 5 January 2004
+    expect(dateLabel(b({ calendar: "Jalali", month: 10, day: 15, year: 1382 }), false)).toBe(`5 ${gregorianMonths[0]} 2004`);
+    expect(dateLabel(b({ month: 1, day: 5, year: 2004 }), true)).toBe("\u2067۱۵ دی ۱۳۸۲\u2069");
+    // Without a year: the day it falls on next
+    expect(dateLabel(b({ calendar: "Jalali", month: 10, day: 15 }), false, "2026-12-30").startsWith("5 ")).toBe(true);
   });
 });
 

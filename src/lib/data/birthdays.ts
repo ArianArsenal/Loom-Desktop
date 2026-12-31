@@ -1,8 +1,9 @@
 // Birthdays (port of data/birthdays/BirthdayMath.kt and the Birthday entity). Each birthday keeps
 // its own calendar: a Jalali birthday comes back on the same Jalali day every year.
-import { addDays, parseDateId } from "../dates.svelte";
+import { addDays, clock, isJalali, parseDateId } from "../dates.svelte";
 import { fromGregorian, monthLength, monthNames as jalaliMonths, persianDigits, toGregorian } from "../jalali";
 import { remove, save } from "./live.svelte";
+import { laptop, prefs } from "../prefs.svelte";
 
 export interface Birthday {
   id: number;
@@ -87,17 +88,55 @@ export function occurrencesBetween(list: Birthday[], from: string, to: string): 
 
 const RLI = String.fromCharCode(0x2067);
 const PDI = String.fromCharCode(0x2069);
-/** "12 March 1999", or "۱۲ آذر ۱۳۷۸" kept in order inside English text. */
-export const dateLabel = (b: Birthday) =>
-  isJ(b)
-    ? RLI + persianDigits(`${b.day} ${jalaliMonths[b.month - 1]}` + (b.year != null ? ` ${b.year}` : "")) + PDI
-    : `${b.day} ${gregorianMonths[b.month - 1]}` + (b.year != null ? ` ${b.year}` : "");
+/** "12 March 1999", or "۱۲ آذر ۱۳۷۸" kept in order inside English text. Shown in the calendar Loom is showing
+ * (Settings, or the Calendar page's quick switch), whichever calendar the birthday was typed in. Without a year,
+ * a birthday from the other calendar shows the day it falls on next. */
+export function dateLabel(b: Birthday, jalali = isJalali(), today = clock.today): string {
+  const text = (j: boolean, day: number, month: number, year: number | null) =>
+    j
+      ? RLI + persianDigits(`${day} ${jalaliMonths[month - 1]}` + (year != null ? ` ${year}` : "")) + PDI
+      : `${day} ${gregorianMonths[month - 1]}` + (year != null ? ` ${year}` : "");
+  if (isJ(b) === jalali) return text(jalali, b.day, b.month, b.year ?? null);
+  const greg =
+    b.year != null
+      ? isJ(b)
+        ? toGregorian(b.year, b.month, Math.min(b.day, monthLength(b.year, b.month)))
+        : iso(b.year, b.month, Math.min(b.day, gregLength(b.year, b.month)))
+      : nextOccurrence(b, today);
+  if (jalali) {
+    const j = fromGregorian(greg);
+    return text(true, j.day, j.month, b.year != null ? j.year : null);
+  }
+  return text(false, Number(greg.slice(8, 10)), Number(greg.slice(5, 7)), b.year != null ? Number(greg.slice(0, 4)) : null);
+}
 
 export const daysLeftLabel = (days: number) => (days === 0 ? "Today" : days === 1 ? "Tomorrow" : `in ${days} days`);
 
 /** "🎂 Sara turns 27 · 🎂 Ali" */
 export const birthdayLine = (people: Birthday[], date: string) =>
   people.map((b) => `🎂 ${b.name}` + ((t) => (t ? ` turns ${t}` : ""))(turns(b, date))).join(" · ");
+
+// ---- Your own birthday: the one marked "This is me" (or named "… (Me)"), else the birth date in your profile
+export const myBirthdayId = () => prefs.int("my_birthday_id", 0);
+export const setMyBirthday = (id: number) => prefs.set("my_birthday_id", "int", id);
+/** The birthday in the list that is yours, if any */
+export function myBirthday(list: Birthday[]): Birthday | null {
+  const id = myBirthdayId();
+  if (id > 0) return list.find((b) => b.id === id) ?? null;
+  if (id < 0) return null;
+  return list.find((b) => /\(\s*me\s*\)/i.test(b.name)) ?? null;
+}
+/** Your birthday on this day (with the age you turn), or null */
+export function ownBirthdayOn(list: Birthday[], dateId: string): { turns: number | null } | null {
+  const mine = myBirthday(list);
+  if (mine) return nextOccurrence(mine, dateId) === dateId ? { turns: turns(mine, dateId) } : null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(laptop.str("birth_date"));
+  if (!m) return null;
+  const me: Birthday = { id: -1, name: "", calendar: GREGORIAN, month: +m[2], day: +m[3], year: +m[1], note: "", remindDaysBefore: 0, createdAt: 0 };
+  return nextOccurrence(me, dateId) === dateId ? { turns: turns(me, dateId) } : null;
+}
+/** Whether this birthday is yours */
+export const isMine = (b: Birthday, list: Birthday[]) => myBirthday(list)?.id === b.id;
 
 export const saveBirthday = (b: Birthday) => save<Birthday>("birthdays", { ...b, name: b.name.trim(), note: b.note.trim(), year: b.year ?? null });
 export const deleteBirthday = (b: Birthday) => remove("birthdays", { id: b.id });
